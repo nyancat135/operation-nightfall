@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { applyPbr } from './textures.js';
+import { getGunMats } from './gunKit.js';
 
 /* ------------------------------------------------------------------ */
 /* Medkit prop: opens, pills in a blister pack, a bottle and bandage.  */
@@ -31,15 +32,15 @@ function sph(parent, mat, r, x, y, z, seg = 14) {
 function buildHand(M, side) {
   const h = new THREE.Group();
   const sx = side === 'right' ? 1 : -1;
-  rbox(h, M.glove, 0.072, 0.05, 0.085, 0, 0, 0, 0.018);
-  rbox(h, M.glovePad, 0.058, 0.014, 0.05, 0, 0.026, -0.008, 0.007);
+  rbox(h, M.skin, 0.072, 0.05, 0.085, 0, 0, 0, 0.018);
+  rbox(h, M.skinShade, 0.058, 0.014, 0.05, 0, 0.026, -0.008, 0.007);
   for (let i = 0; i < 4; i++) {
-    rbox(h, M.glove, 0.0155, 0.04, 0.05, -0.025 + i * 0.0165, 0.004, -0.058, 0.007, 0.5);
-    rbox(h, M.glovePad, 0.014, 0.018, 0.028, -0.025 + i * 0.0165, 0.027, -0.05, 0.006, 0.5);
+    rbox(h, M.skin, 0.0155, 0.04, 0.05, -0.025 + i * 0.0165, 0.004, -0.058, 0.007, 0.5);
+    rbox(h, M.skinShade, 0.014, 0.018, 0.028, -0.025 + i * 0.0165, 0.027, -0.05, 0.006, 0.5);
   }
-  rbox(h, M.glove, 0.022, 0.044, 0.052, sx * 0.042, 0.008, -0.022, 0.009, 0, 0, sx * -0.5);
-  rbox(h, M.glovePad, 0.08, 0.022, 0.032, 0, -0.03, 0.01, 0.008);
-  rbox(h, M.glovePad, 0.084, 0.07, 0.03, 0, 0, 0.062, 0.01);
+  rbox(h, M.skin, 0.022, 0.044, 0.052, sx * 0.042, 0.008, -0.022, 0.009, 0, 0, sx * -0.5);
+  rbox(h, M.skinShade, 0.08, 0.022, 0.032, 0, -0.03, 0.01, 0.008);
+  rbox(h, M.cuff, 0.084, 0.07, 0.03, 0, 0, 0.062, 0.01);
   rbox(h, M.sleeve, 0.094, 0.086, 0.3, 0, -0.004, 0.23, 0.028);
   rbox(h, M.sleeveCamo, 0.1, 0.092, 0.08, 0, -0.004, 0.39, 0.03);
   return h;
@@ -62,12 +63,11 @@ export function buildMedkitModel({ hands = true } = {}) {
     cap: std(0xe9e6dc, 0.1, 0.5),
     label: std(0xf1ede2, 0.05, 0.6),
     bandage: std(0xe8dfcb, 0.0, 0.9),
-    glove: std(0x1c1e22, 0.05, 0.86),
-    glovePad: std(0x2c3038, 0.1, 0.7),
-    sleeve: std(0x4c5238, 0.05, 0.88),
-    sleeveCamo: std(0x3b422e, 0.04, 0.9),
     led: std(0x9ff2c4, 0.0, 0.3, { emissive: 0x3dff9c, emissiveIntensity: 1.8 }),
   };
+  // Hands share the first-person arm materials, so they follow the chosen soldier.
+  const GM = getGunMats();
+  M.skin = GM.skin; M.skinShade = GM.skinShade; M.cuff = GM.cuff; M.sleeve = GM.sleeve; M.sleeveCamo = GM.sleeveCamo;
   applyPbr(M.case, 'polymer', { normalScale: 0.7 });
   applyPbr(M.caseDark, 'polymer', { normalScale: 0.7 });
   applyPbr(M.trim, 'polymer', { normalScale: 0.6 });
@@ -78,10 +78,6 @@ export function buildMedkitModel({ hands = true } = {}) {
   applyPbr(M.glass, 'metal', { normalScale: 0.2 });
   applyPbr(M.label, 'fabric', { normalScale: 0.5 });
   applyPbr(M.bandage, 'fabric', { normalScale: 0.9 });
-  applyPbr(M.glove, 'fabric', { normalScale: 0.9 });
-  applyPbr(M.glovePad, 'rubber', { normalScale: 0.8 });
-  applyPbr(M.sleeve, 'fabric', { normalScale: 0.9 });
-  applyPbr(M.sleeveCamo, 'camo', { normalScale: 0.9 });
 
   const root = new THREE.Group();
 

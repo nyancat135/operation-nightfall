@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, loadGunPack, getPackModelStats } from './weapons.js';
+import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, loadGunPack, getPackModelStats } from './weapons.js';
 import { GG_DEFS } from './gunPack.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
@@ -38,6 +38,11 @@ const ASSETS = {
   collision: `${BASE}assets/collision.glb`,
 };
 const CHAR_KEY = 'nightfall_character_v1';
+// First-person arm colours for each soldier: skin, shaded skin, sleeve, bare forearm, cuff.
+const HAND_LOOKS = {
+  man: { skin: '#c9a27a', skinShade: '#a07c58', sleeve: '#4f5459', forearm: '#4f5459', cuff: '#33302c' },
+  woman: { skin: '#e8c6a8', skinShade: '#c49f80', sleeve: '#2a2a2c', forearm: '#e8c6a8', cuff: '#1e1e20' },
+};
 const ZOMBIE_SCALE = 1.15;
 const WALK_SPEED = 2.5;
 const SPRINT_SPEED = 6.3;
@@ -1103,6 +1108,7 @@ function applyPlayerModel(gender) {
     }
   });
   playerRoot.add(playerModel);
+  setHandLook(HAND_LOOKS[g] || HAND_LOOKS.man);
   rig.bones = findRigBones(playerModel);
   rig.ready = !!(rig.bones.rArm && rig.bones.rFore && rig.bones.rHand && rig.bones.lArm && rig.bones.lFore && rig.bones.lHand);
 
@@ -1364,7 +1370,13 @@ function updateWeaponModels() {
 }
 
 function selectWeapon(i) {
-  if (i < 0 || i >= WEAPON_DEFS.length) return;
+  if (gameMode === 'battlefield') {
+    // Slot 1 is the pistol, slot 2 is the last gun picked up on the map.
+    if (i < 0 || i > 1) return;
+    const idx = bf.carried[i];
+    if (idx < 0) { showToast('BATTLEFIELD · Pick up a gun first.', 1400); return; }
+    i = idx;
+  } else if (i < 0 || i >= WEAPON_DEFS.length) return;
   if (gameMode === 'gungame') {
     if (weapon.index !== i && !gg.won) showToast('GUN GAME · Each kill gives you the next gun.', 1500);
     return;
@@ -1413,6 +1425,11 @@ function toggleHolster() {
 }
 
 function cycleWeapon(dir) {
+  if (gameMode === 'battlefield') {
+    const cur = bf.carried.indexOf(weapon.index);
+    selectWeapon(cur === 0 && bf.carried[1] >= 0 ? 1 : 0);
+    return;
+  }
   const n = WEAPON_DEFS.length;
   const next = (weapon.index + dir + n) % n;
   selectWeapon(next);
@@ -1682,7 +1699,7 @@ function damageFalloff(def, dist) {
 function hitEnemy(origin, dir, maxDist) {
   let best = null;
   for (const e of enemies) {
-    if (e.dead) continue;
+    if (e.dead || e.team === 'blue') continue;
     const parts = [
       { x: e.x, y: e.y + 1.62, z: e.z, r: 0.24, head: true },
       { x: e.x, y: e.y + 1.15, z: e.z, r: 0.42, head: false },
@@ -1982,9 +1999,9 @@ function updateThirdPersonGun(dt) {
     const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const bobAmt = player.grounded ? Math.min(1, speed / SPRINT_SPEED) : 0;
-    const px = lerp(-0.095, -0.045, ads) + weapon.sprintK * 0.02 + Math.cos(view.bob) * 0.008 * bobAmt * (1 - ads * 0.6);
-    const py = lerp(1.32, 1.405, ads) - drawK * 0.32 - weapon.sprintK * 0.07 - reloadK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.01 * bobAmt * (1 - ads * 0.6);
-    const pz = lerp(0.07, 0.10, ads) - weapon.sprintK * 0.02 - weapon.kick * 0.03;
+    const px = lerp(-0.165, -0.045, ads) + weapon.sprintK * 0.02 + Math.cos(view.bob) * 0.008 * bobAmt * (1 - ads * 0.6);
+    const py = lerp(1.30, 1.405, ads) - drawK * 0.32 - weapon.sprintK * 0.07 - reloadK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.01 * bobAmt * (1 - ads * 0.6);
+    const pz = lerp(0.13, 0.10, ads) - weapon.sprintK * 0.02 - weapon.kick * 0.03;
     const rx = upPitch + readyK * 0.24 + weapon.sprintK * 0.28 + weapon.kick * 0.05 - reloadK * 0.3;
     const ry = aimYaw + Math.PI + readyK * 0.2 + weapon.sprintK * 0.22 - reloadK * 0.15;
     const rz = reloadK * 0.55 + weapon.sprintK * 0.2;
@@ -2505,6 +2522,11 @@ const MAP_INFO = {
     lede: 'Build your own match in the Sandbox Yard. Choose bots, difficulty, behaviour, weapons, speed, health, respawn, time of day, weather and training dummies right here, then deploy.',
     toast: 'Sandbox active. Press P for the map menu to change the setup.',
   },
+  battlefield: {
+    name: 'Battlefield', sub: 'BATTLEFIELD', hostile: true,
+    lede: 'Big open war map: hills, buildings, cover, three capture flags and guns to find. You start with a pistol. Pick up guns, hold flags and lead Blue team to 30 points.',
+    toast: 'BATTLEFIELD · You start with a pistol. Find guns on crates and tables, capture flags A, B and C, first team to 30 wins.',
+  },
 };
 const COMPOUND_ATMOSPHERE = {
   fog: { color: 0xd27c48, density: 0.0058 },
@@ -2599,7 +2621,7 @@ loadSandboxConfig();
 /* ------------------------------------------------------------------ */
 /* Game modes: Classic, Zombie Endless, Zombie Waves, Nightmare        */
 /* ------------------------------------------------------------------ */
-const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true };
+const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true, battlefield: true };
 const MODE_KEY = 'nightfall_mode_v1';
 let gameMode = 'classic';
 try {
@@ -2607,7 +2629,7 @@ try {
   if (savedMode && GAME_MODES[savedMode]) gameMode = savedMode;
 } catch (e) { /* ignore */ }
 function saveGameMode() { try { localStorage.setItem(MODE_KEY, gameMode); } catch (e) { /* ignore */ } }
-function isZombieMode() { return gameMode !== 'classic'; }
+function isZombieMode() { return gameMode === 'endless' || gameMode === 'waves' || gameMode === 'nightmare' || gameMode === 'gungame'; }
 let currentMapSpawns = [];
 let zombieSerial = 0;
 let zombieKills = 0;
@@ -2617,6 +2639,7 @@ let endlessT = 0, endlessNext = 0;
 
 function modeNoteText() {
   if (gameMode === 'classic') return '';
+  if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
   if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and any Sandbox bots you set in the setup panel count too. Uses Sandbox Yard.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
@@ -2630,7 +2653,9 @@ function updateModeUi() {
   if (modeNote) modeNote.textContent = modeNoteText();
   document.body.classList.toggle('mode-zombie', isZombieMode());
   document.body.classList.toggle('gungame', gameMode === 'gungame');
-  if (gameMode !== 'gungame' && ggWinOpen) hideGunGameWin();
+  document.body.classList.toggle('mode-battlefield', gameMode === 'battlefield');
+  if (gameMode !== 'gungame' && gameMode !== 'battlefield' && ggWinOpen) hideGunGameWin();
+  if (gameMode !== 'battlefield' && bf.wonOpen) { bf.wonOpen = false; hideGunGameWin(); }
   updateEnterLabel();
 }
 function waveParams(n) {
@@ -2698,10 +2723,12 @@ function sandboxAtmosphere() {
   return atm;
 }
 function updateWeaponLockUi() {
+  const bfMode = gameMode === 'battlefield';
   const allowed = isSandboxMap() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all) : null;
   for (const b of document.querySelectorAll('#weaponSlots .wslot')) {
     const i = Number(b.dataset.slot);
-    b.classList.toggle('locked', !!allowed && !allowed.includes(i));
+    const locked = bfMode ? (i > 1 || (i === 1 && bf.carried[1] < 0)) : (!!allowed && !allowed.includes(i));
+    b.classList.toggle('locked', locked);
   }
 }
 function spawnSandboxDummies() {
@@ -2824,6 +2851,7 @@ function shuffleSpawns(spawns) {
 }
 
 function clearMapContent() {
+  bfClear();
   removeSupplyDrop();
   if (mapRoot && mapRoot.parent) mapRoot.parent.remove(mapRoot);
   if (enemyRoot) { scene.remove(enemyRoot); enemyRoot = null; }
@@ -2847,6 +2875,7 @@ function clearMapContent() {
 }
 
 function loadMap(id) {
+  if (gameMode === 'battlefield') { id = 'battlefield'; selectedMapId = 'battlefield'; }
   if (isZombieMode() && (!isMapId(id) || id === 'compound')) { id = 'sandbox'; selectedMapId = 'sandbox'; }
   if (gameMode !== 'gungame') {
     resetGunGameRun();
@@ -2885,7 +2914,10 @@ function loadMap(id) {
     }
     currentMapSpawns = m.enemySpawns || [];
     setupGrid(m.grid);
-    if (currentMapId === 'sandbox') {
+    if (currentMapId === 'battlefield') {
+      applyMapAtmosphere(m);
+      setupBattlefield(m);
+    } else if (currentMapId === 'sandbox') {
       applyMapAtmosphere(sandboxAtmosphere());
       setupSandbox(m);
     } else {
@@ -3122,13 +3154,13 @@ function charGltfForEnemy(zombieMode) {
   return charGltfs[charChoice === 'man' ? 'woman' : 'man'] || charGltfs.man;
 }
 
-function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
+function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, team = null) {
   const root = new THREE.Group();
   const gltf = charGltfForEnemy(zombieMode);
   const model = skeletonClone(gltf.scene);
   const mats = [];
-  // Zombies keep their own painted colours. Armed bots get a warm enemy tint.
-  const tint = zombieMode ? null : new THREE.Color(0.86, 0.5, 0.44);
+  // Zombies keep their own painted colours. Red team bots get a warm tint, blue team bots a cool tint.
+  const tint = zombieMode ? null : team === 'blue' ? new THREE.Color(0.62, 0.72, 1.0) : new THREE.Color(0.86, 0.5, 0.44);
   model.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
       o.castShadow = !isTouch && !zombieMode;
@@ -3148,7 +3180,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
   if (zombieMode) model.scale.setScalar(ZOMBIE_SCALE);
   root.add(model);
   const hand = findRigBones(model).rHand;
-  const botGunIdx = sandboxMode ? pickBotGunIndex() : 1;
+  const botGunIdx = team ? (team === 'blue' ? 0 : 1) : sandboxMode ? pickBotGunIndex() : 1;
   const botGunTune = SANDBOX_GUN_TUNE[WEAPON_DEFS[botGunIdx].id] || SANDBOX_GUN_TUNE.m4;
   const diff = SANDBOX_DIFF[sandbox.difficulty] || SANDBOX_DIFF.normal;
   let botBeh = sandbox.behaviour;
@@ -3190,15 +3222,28 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
     zombie: !!zombieMode, modelName: gltf.variant || '', spawnK: 0, deathT: 0, deathFall: 0, deathSink: 0,
     zDmg: 8, zSpeed: 1.2, zAtk: 0, zWind: 0, zStagger: 0, zSide: 1, zSideT: 0,
     beh: zombieMode ? 'rush' : sandboxMode ? botBeh : 'patrol',
-    accMul: sandboxMode ? diff.acc * botGunTune.acc : 1,
-    dmgMul: sandboxMode ? diff.dmg * botGunTune.dmg : 1,
-    reactMul: sandboxMode ? diff.react : 1,
-    fireMul: sandboxMode ? diff.fire * botGunTune.gap : 1,
-    spdMul: sandboxMode ? diff.speed : 1,
-    sight: sandboxMode ? diff.sight : 28,
+    team: team || null,
+    // Classic (normal) bots are weaker: slower to react, less accurate and lower damage.
+    // Sandbox bots keep their own Easy / Normal / Hard settings. Battlefield bots use their own tune.
+    accMul: team ? 0.5 : sandboxMode ? diff.acc * botGunTune.acc : 0.52,
+    dmgMul: team ? 0.5 : sandboxMode ? diff.dmg * botGunTune.dmg : 0.58,
+    reactMul: team ? 1.5 : sandboxMode ? diff.react : 1.65,
+    fireMul: team ? 1.4 : sandboxMode ? diff.fire * botGunTune.gap : 1.5,
+    spdMul: team ? 0.95 : sandboxMode ? diff.speed : 0.92,
+    sight: team ? 30 : sandboxMode ? diff.sight : 24,
     burstRange: botGunTune.burst,
-    botSound: sandboxMode ? botGunTune.sound : 'ak',
+    botSound: team ? (team === 'blue' ? 'm4' : 'ak') : sandboxMode ? botGunTune.sound : 'ak',
+    bfScanT: 0, bfTarget: null, bfGoal: null, bfGoalT: 0, ring: null,
   };
+  if (team) {
+    // Team ring under the bot: blue for friendly, red for enemy.
+    const ringMat = new THREE.MeshBasicMaterial({ color: team === 'blue' ? 0x3f8cff : 0xff4a3a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 20), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    root.add(ring);
+    e.ring = ring;
+  }
   if (sandboxMode) {
     e.maxHp = diff.hp;
     e.hp = diff.hp;
@@ -3260,10 +3305,16 @@ function spawnRespawnFx(x, z, tint = 0x8fe6ff) {
 
 function respawnEnemy(e) {
   if (e.zombie) { e.respawn = 99999; return; }
+  if (e.team) {
+    const list = e.team === 'blue' ? bf.blueSpawns : bf.redSpawns;
+    const s = list[Math.floor(Math.random() * list.length)] || [e.spawnX, e.spawnZ];
+    e.spawnX = s[0]; e.spawnZ = s[1];
+  }
   e.dead = false;
   e.hp = e.maxHp;
   e.x = e.spawnX;
   e.z = e.spawnZ;
+  e.y = e.team ? groundHeight(e.x, e.z) : 0;
   e.yaw = 0;
   e.alerted = false;
   e.reactT = 0;
@@ -3279,11 +3330,11 @@ function respawnEnemy(e) {
   setEnemyFlash(e, 0);
   e.root.visible = true;
   e.root.rotation.set(0, 0, 0);
-  e.root.position.set(e.x, 0, e.z);
+  e.root.position.set(e.x, e.y, e.z);
   e.root.scale.setScalar(1);
   if (e.mixer) e.mixer.stopAllAction();
   playEnemyAction(e, 'Pick Up', 0.05);
-  spawnRespawnFx(e.x, e.z, 0xffc47a);
+  spawnRespawnFx(e.x, e.z, e.team === 'blue' ? 0x7fb6ff : 0xffc47a);
 }
 
 function turnToward(a, b, maxStep) {
@@ -3339,7 +3390,7 @@ function applyEnemyHit(e, dmg, isHead, point) {
   e.flash = 1;
   e.hitT = 0.22;
   e.alerted = true;
-  e.reactT = Math.min(e.reactT, 0.15);
+  e.reactT = Math.min(e.reactT, e.sandbox ? 0.15 : 0.55);
   hits += 1;
   hitMarkerT = 0.22;
   hitMarkerEl.classList.toggle('head', !!isHead);
@@ -3361,7 +3412,14 @@ function applyEnemyHit(e, dmg, isHead, point) {
     // Small death burst: a few sparks, a puff of dust, and a short flash.
     spawnDeathBurst(e.x, e.y, e.z, e.zombie ? 0xa8e66a : 0xff8a4a);
     const left = enemies.filter((x) => !x.dead).length;
-    if (e.zombie) {
+    if (e.team) {
+      e.respawn = 5;
+      if (e.team === 'red') {
+        bf.kills += 1;
+        bfAddScore('blue', 1, 'KILL');
+        showToast(isHead ? 'Headshot! Enemy down. +1 point' : 'Enemy down. +1 point', 1200);
+      }
+    } else if (e.zombie) {
       zombieKills += 1;
       waveKilled += 1;
       e.respawn = 99999;
@@ -3539,7 +3597,9 @@ function startWave(n) {
 }
 
 function updateGameModes(dt) {
-  if (!started || !isZombieMode()) return;
+  if (!started) return;
+  if (gameMode === 'battlefield') { updateBattlefield(dt); return; }
+  if (!isZombieMode()) return;
   if (gameMode === 'gungame' && gg.won) return;
   if (gameMode === 'endless' || gameMode === 'gungame') {
     endlessT += dt;
@@ -3646,6 +3706,12 @@ function updateEnemies(dt) {
       updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist);
       e.root.position.set(e.x, 0, e.z);
       e.root.rotation.set(0, e.yaw, 0);
+      continue;
+    }
+    if (e.team) {
+      updateBattlefieldBot(e, dt);
+      e.root.position.set(e.x, e.y, e.z);
+      e.root.rotation.y = e.yaw;
       continue;
     }
     e.bar.group.position.set(e.x, e.y + 2.06, e.z);
@@ -3768,6 +3834,11 @@ function applyPlayerDamage(dmg) {
   playHurt();
   if (player.hp <= 0) {
     player.downT = 2.4;
+    if (gameMode === 'battlefield') {
+      player.downT = 3.0;
+      bf.deaths += 1;
+      bfAddScore('red', 1, 'YOU ARE DOWN');
+    }
     if (currentMapId === 'sandbox') {
       sandboxDeaths += 1;
       if (!sandbox.respawn) player.downT = 99999;
@@ -3779,6 +3850,540 @@ function applyPlayerDamage(dmg) {
     if (emoteMenuOpen) closeEmoteMenu(false);
     if (currentMapId === 'sandbox' && !sandbox.respawn) showToast('You are down. Press T to respawn.', 4000);
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Battlefield mode: Blue (you + friendly bots) vs Red (enemy bots)    */
+/* ------------------------------------------------------------------ */
+const BF_GOAL = 30;
+const BF_PISTOL = WEAPON_DEFS.length; // Gun Game pistol 1 (index 7)
+const BF_TEAM_COLORS = { neutral: 0xcfd3d8, blue: 0x3f8cff, red: 0xff4a3a };
+const bf = {
+  active: false, blue: 0, red: 0, won: null, wonOpen: false,
+  flags: [], pickups: [], root: null, trickleT: 0, kills: 0, deaths: 0,
+  carried: [BF_PISTOL, -1], blueSpawns: [], redSpawns: [], promptIdx: -1, markerEls: [],
+};
+const bfBarEl = $('#bfBar');
+const bfBlueScoreEl = $('#bfBlueScore');
+const bfRedScoreEl = $('#bfRedScore');
+const bfBlueFillEl = $('#bfBlueFill');
+const bfRedFillEl = $('#bfRedFill');
+const bfGoalEl = $('#bfGoal');
+const bfFlagEls = [...document.querySelectorAll('.bf-flag')];
+const bfMarkersEl = $('#bfMarkers');
+const pickupPromptEl = $('#pickupPrompt');
+const pickupTextEl = $('#pickupText');
+const winKickerEl = $('#winKicker');
+const winTitleEl = $('#winTitle');
+const winSubEl = $('#winSub');
+const winStatL1El = $('#winStatL1');
+const winStatL2El = $('#winStatL2');
+
+function bfState() {
+  return {
+    active: bf.active, mode: gameMode, map: currentMapId, blue: bf.blue, red: bf.red, goal: BF_GOAL, won: bf.won, wonOpen: bf.wonOpen,
+    kills: bf.kills, deaths: bf.deaths, carried: [...bf.carried], weaponIndex: weapon.index, weaponName: weapon.def.name,
+    flags: bf.flags.map((f) => ({ id: f.id, x: f.x, z: f.z, owner: f.owner, progress: +f.progress.toFixed(2), contested: f.contested })),
+    pickups: bf.pickups.map((p) => ({ x: p.x, z: p.z, def: p.def, name: p.name, taken: p.taken, respawn: +p.respawn.toFixed(1) })),
+    prompt: bf.promptIdx >= 0 ? bf.pickups[bf.promptIdx].name : '',
+    bots: enemies.filter((e) => e.team).map((e) => ({ team: e.team, hp: Math.round(e.hp), dead: e.dead, x: +e.x.toFixed(1), z: +e.z.toFixed(1), respawn: +e.respawn.toFixed(1) })),
+    playerHp: Math.round(player.hp), downT: +player.downT.toFixed(2), playerX: +player.pos.x.toFixed(1), playerZ: +player.pos.z.toFixed(1),
+    hud: {
+      barVisible: !!(bfBarEl && !bfBarEl.classList.contains('hidden')),
+      blueText: bfBlueScoreEl ? bfBlueScoreEl.textContent : '', redText: bfRedScoreEl ? bfRedScoreEl.textContent : '',
+      promptVisible: !!(pickupPromptEl && !pickupPromptEl.classList.contains('hidden')), promptText: pickupTextEl ? pickupTextEl.textContent : '',
+      markers: bf.markerEls.length,
+    },
+  };
+}
+
+function bfPaintFlag(f) {
+  const col = BF_TEAM_COLORS[f.owner] || BF_TEAM_COLORS.neutral;
+  if (f.clothMat) f.clothMat.color.setHex(col);
+  if (f.ringMat) f.ringMat.color.setHex(col);
+  if (f.beaconMat) f.beaconMat.color.setHex(col);
+}
+
+function bfClear() {
+  bf.active = false;
+  bf.wonOpen = false;
+  if (bf.root) { scene.remove(bf.root); bf.root = null; }
+  bf.flags = []; bf.pickups = []; bf.promptIdx = -1; bf.markerEls = [];
+  if (bfBarEl) bfBarEl.classList.add('hidden');
+  if (bfMarkersEl) { bfMarkersEl.classList.add('hidden'); bfMarkersEl.innerHTML = ''; }
+  if (pickupPromptEl) pickupPromptEl.classList.add('hidden');
+}
+
+function bfEquip(idx, silent = false) {
+  const d = ALL_WEAPON_DEFS[idx];
+  if (!d) return;
+  weapon.index = idx;
+  ammo[idx].mag = d.magSize || 0;
+  ammo[idx].reserve = d.reserve || 0;
+  weapon.reloading = 0;
+  weapon.autoReloadAt = 0;
+  weapon.drawT = DRAW_TIME;
+  weapon.drawn = true;
+  weapon.ads = 0;
+  weapon.cooldown = Math.max(weapon.cooldown, 0.2);
+  if (emote) { emote = null; updateEmoteButtons(); }
+  if (!silent) playDraw();
+  updateWeaponModels();
+  pulseWeaponPanel();
+}
+
+function setupBattlefield(m) {
+  bfClear();
+  bf.active = true;
+  bf.blue = 0; bf.red = 0; bf.won = null; bf.wonOpen = false; bf.trickleT = 0; bf.kills = 0; bf.deaths = 0;
+  bf.carried = [BF_PISTOL, -1];
+  bf.blueSpawns = (m.blueSpawns || [[0, 47]]).map((s) => [s[0], s[1]]);
+  bf.redSpawns = (m.redSpawns || [[0, -47]]).map((s) => [s[0], s[1]]);
+  bf.root = new THREE.Group();
+  bf.root.name = 'BattlefieldObjects';
+  scene.add(bf.root);
+  // Capture flags (the map builds the poles, cloths and rings; the mode recolours them).
+  bf.flags = (m.flags || []).map((f) => ({ id: f.id, x: f.x, z: f.z, y: f.y || 0, r: f.r || 6, owner: 'neutral', progress: 0, contested: false, cloth: f.cloth, clothMat: f.clothMat, ringMat: f.ringMat, beaconMat: f.beaconMat }));
+  for (const f of bf.flags) bfPaintFlag(f);
+  // Gun pickups on crates and tables.
+  bf.pickups = (m.pickups || []).map((p, i) => {
+    const def = ALL_WEAPON_DEFS[p.def];
+    const gy = groundHeight(p.x, p.z);
+    const g = new THREE.Group();
+    g.position.set(p.x, gy + p.y, p.z);
+    const model = buildWeaponModel(def);
+    model.scale.setScalar(1.15);
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    model.rotation.set(0, Math.PI * 0.5, 0.3);
+    g.add(model);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.78, 24), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, gy + 0.07, p.z);
+    bf.root.add(g, ring);
+    return { x: p.x, z: p.z, y: gy + p.y, def: p.def, name: def.name, group: g, ring, ringMat, taken: false, respawn: 0, idx: i };
+  });
+  // Teams: 4 friendly blue bots and 6 enemy red bots.
+  enemyRoot = new THREE.Group();
+  enemyRoot.name = 'Enemies';
+  scene.add(enemyRoot);
+  for (let i = 0; i < 4; i++) {
+    const s = bf.blueSpawns[i % bf.blueSpawns.length];
+    const e = createEnemy({ x: s[0], z: s[1], patrol: [[s[0], s[1]]] }, i, false, false, 'blue');
+    e.y = groundHeight(e.x, e.z);
+    e.root.position.set(e.x, e.y, e.z);
+  }
+  for (let i = 0; i < 6; i++) {
+    const s = bf.redSpawns[i % bf.redSpawns.length];
+    const e = createEnemy({ x: s[0], z: s[1], patrol: [[s[0], s[1]]] }, 100 + i, false, false, 'red');
+    e.y = groundHeight(e.x, e.z);
+    e.root.position.set(e.x, e.y, e.z);
+  }
+  bfEquip(BF_PISTOL, true);
+  updateWeaponLockUi();
+  updateBattlefieldHud();
+}
+
+function bfTryPickup() {
+  if (gameMode !== 'battlefield' || !bf.active || player.downT > 0) return false;
+  const i = bf.promptIdx;
+  if (i < 0) return false;
+  return bfTakePickup(i);
+}
+
+function bfTakePickup(i) {
+  const p = bf.pickups[i];
+  if (!p || p.taken) return false;
+  p.taken = true;
+  p.respawn = 25;
+  p.group.visible = false;
+  p.ring.visible = false;
+  bf.carried[1] = p.def;
+  bfEquip(p.def);
+  updateWeaponLockUi();
+  playPickup();
+  showToast(`PICKED UP ${p.name} · Press 2 to switch back to it`, 2000);
+  bf.promptIdx = -1;
+  updateBattlefieldHud();
+  return true;
+}
+
+function bfAddScore(team, n, why = '') {
+  if (gameMode !== 'battlefield' || !bf.active || bf.won) return;
+  if (team === 'blue') bf.blue = Math.min(BF_GOAL, bf.blue + n);
+  else bf.red = Math.min(BF_GOAL, bf.red + n);
+  if (why) showToast(`${team === 'blue' ? 'BLUE' : 'RED'} +${n} · ${why}`, 1100);
+  updateBattlefieldHud();
+  if (bf.blue >= BF_GOAL) bfWin('blue');
+  else if (bf.red >= BF_GOAL) bfWin('red');
+}
+
+function bfWin(team) {
+  if (bf.won) return;
+  bf.won = team;
+  bf.wonOpen = true;
+  ggWinOpen = true;
+  mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  const win = team === 'blue';
+  if (winKickerEl) winKickerEl.textContent = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED`;
+  if (winTitleEl) winTitleEl.textContent = win ? 'VICTORY!' : 'DEFEAT';
+  if (winSubEl) winSubEl.textContent = win ? 'Blue team reached the score goal first. Good fight, soldier.' : 'Red team reached the score goal first. Try again and hold the flags.';
+  if (winStatL1El) winStatL1El.textContent = 'BLUE SCORE';
+  if (winStatL2El) winStatL2El.textContent = 'YOUR KILLS';
+  if (ggWinScoreEl) ggWinScoreEl.textContent = String(bf.blue);
+  if (ggWinKillsEl) ggWinKillsEl.textContent = String(bf.kills);
+  if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.setAttribute('aria-hidden', 'false'); }
+  document.body.classList.add('gg-won');
+  playFanfare();
+  updateBattlefieldHud();
+}
+
+function bfRestart() {
+  if (gameMode !== 'battlefield') return;
+  hideGunGameWin();
+  bf.wonOpen = false;
+  resetScore();
+  bf.blue = 0; bf.red = 0; bf.won = null; bf.trickleT = 0; bf.kills = 0; bf.deaths = 0;
+  bf.carried = [BF_PISTOL, -1];
+  for (const f of bf.flags) { f.owner = 'neutral'; f.progress = 0; f.contested = false; bfPaintFlag(f); }
+  for (const p of bf.pickups) { p.taken = false; p.respawn = 0; p.group.visible = true; p.ring.visible = true; }
+  for (const e of enemies) {
+    if (!e.team) continue;
+    e.dead = false; e.hp = e.maxHp; e.deathT = 0; e.deathFall = 0; e.deathSink = 0; e.spawnK = 0; e.burstLeft = 0; e.alerted = false; e.reactT = 0; e.fireTimer = 1.2; e.bfTarget = null; e.bfGoal = null;
+    const list = e.team === 'blue' ? bf.blueSpawns : bf.redSpawns;
+    const s = list[Math.floor(Math.random() * list.length)];
+    e.x = s[0]; e.z = s[1]; e.y = groundHeight(e.x, e.z); e.spawnX = e.x; e.spawnZ = e.z;
+    e.root.visible = true; e.root.rotation.set(0, 0, 0); e.root.position.set(e.x, e.y, e.z); e.root.scale.setScalar(1);
+    if (e.mixer) e.mixer.stopAllAction();
+    playEnemyAction(e, 'Idle', 0.05);
+  }
+  bfEquip(BF_PISTOL, true);
+  updateWeaponLockUi();
+  player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer();
+  updateBattlefieldHud();
+  showToast('BATTLEFIELD · New match. You start with a pistol. First team to 30 wins!', 3000);
+  if (started && !isTouch && !NOLOCK) requestLock();
+}
+
+function updateBattlefield(dt) {
+  if (!bf.active) return;
+  const px = player.pos.x, pz = player.pos.z;
+  // Flags: a team captures a flag by standing in its ring while the other team is not there.
+  for (const f of bf.flags) {
+    let blue = 0, red = 0;
+    if (player.downT <= 0 && Math.hypot(px - f.x, pz - f.z) < f.r) blue += 1;
+    for (const e of enemies) {
+      if (!e.team || e.dead) continue;
+      if (Math.hypot(e.x - f.x, e.z - f.z) < f.r) { if (e.team === 'blue') blue += 1; else red += 1; }
+    }
+    f.contested = blue > 0 && red > 0;
+    if (!f.contested && (blue > 0 || red > 0)) {
+      const dir = blue > 0 ? 1 : -1;
+      const rate = 0.25 + 0.05 * Math.min(3, (blue > 0 ? blue : red) - 1);
+      f.progress = THREE.MathUtils.clamp(f.progress + dir * rate * dt, -1, 1);
+      const newOwner = f.progress >= 1 ? 'blue' : f.progress <= -1 ? 'red' : 'neutral';
+      if (newOwner !== f.owner) {
+        const was = f.owner;
+        f.owner = newOwner;
+        bfPaintFlag(f);
+        if (newOwner === 'blue' || newOwner === 'red') bfAddScore(newOwner, 2, `FLAG ${f.id} CAPTURED`);
+        else if (was !== 'neutral') showToast(`FLAG ${f.id} NEUTRALISED`, 1000);
+      }
+    }
+    if (f.cloth) f.cloth.rotation.y = Math.sin(elapsed * 1.6 + f.x) * 0.18;
+  }
+  // Each flag a team holds gives 1 point every 6 seconds.
+  bf.trickleT += dt;
+  if (bf.trickleT >= 6) {
+    bf.trickleT -= 6;
+    const b = bf.flags.filter((f) => f.owner === 'blue').length;
+    const r = bf.flags.filter((f) => f.owner === 'red').length;
+    if (b > 0) bfAddScore('blue', b);
+    if (r > 0) bfAddScore('red', r);
+  }
+  // Pickups: respawn timers, bob animation and the pickup prompt.
+  let best = -1, bestD = 2.7;
+  for (const p of bf.pickups) {
+    if (p.taken) {
+      p.respawn -= dt;
+      if (p.respawn <= 0) { p.taken = false; p.group.visible = true; p.ring.visible = true; }
+      continue;
+    }
+    p.group.rotation.y += dt * 0.9;
+    p.group.position.y = p.y + Math.sin(elapsed * 2.2 + p.idx) * 0.06;
+    const d = Math.hypot(px - p.x, pz - p.z);
+    if (d < bestD && player.downT <= 0) { bestD = d; best = p.idx; }
+  }
+  bf.promptIdx = best;
+  if (pickupPromptEl) {
+    const show = best >= 0 && !bf.won;
+    pickupPromptEl.classList.toggle('hidden', !show);
+    if (show) {
+      const txt = `PICK UP ${bf.pickups[best].name}`;
+      if (pickupTextEl.textContent !== txt) pickupTextEl.textContent = txt;
+    }
+  }
+  updateBattlefieldHud();
+}
+
+function updateBattlefieldHud() {
+  const on = gameMode === 'battlefield' && bf.active;
+  if (bfBarEl) {
+    bfBarEl.classList.toggle('hidden', !on);
+    bfBarEl.setAttribute('aria-hidden', on ? 'false' : 'true');
+  }
+  if (bfMarkersEl) bfMarkersEl.classList.toggle('hidden', !on);
+  if (!on) {
+    if (pickupPromptEl) pickupPromptEl.classList.add('hidden');
+    return;
+  }
+  if (bfBlueScoreEl && bfBlueScoreEl.textContent !== String(bf.blue)) bfBlueScoreEl.textContent = String(bf.blue);
+  if (bfRedScoreEl && bfRedScoreEl.textContent !== String(bf.red)) bfRedScoreEl.textContent = String(bf.red);
+  if (bfBlueFillEl) bfBlueFillEl.style.width = `${Math.round((bf.blue / BF_GOAL) * 100)}%`;
+  if (bfRedFillEl) bfRedFillEl.style.width = `${Math.round((bf.red / BF_GOAL) * 100)}%`;
+  if (bfGoalEl) bfGoalEl.textContent = `FIRST TO ${BF_GOAL}`;
+  for (const el of bfFlagEls) {
+    const f = bf.flags.find((x) => x.id === el.dataset.flag);
+    const owner = f ? f.owner : 'neutral';
+    el.classList.toggle('blue', owner === 'blue');
+    el.classList.toggle('red', owner === 'red');
+  }
+  // Objective markers over the flags (screen space).
+  if (bfMarkersEl) {
+    if (bf.markerEls.length !== bf.flags.length) {
+      bfMarkersEl.innerHTML = '';
+      bf.markerEls = bf.flags.map((f) => {
+        const el = document.createElement('div');
+        el.className = 'bf-marker';
+        el.innerHTML = `<span class="bf-m-letter">${f.id}</span><span class="bf-m-dist"></span>`;
+        bfMarkersEl.appendChild(el);
+        return el;
+      });
+    }
+    const w = window.innerWidth, h = window.innerHeight;
+    for (let i = 0; i < bf.flags.length; i++) {
+      const f = bf.flags[i];
+      const el = bf.markerEls[i];
+      tmpV1.set(f.x, f.y + 7.6, f.z);
+      const dist = Math.hypot(player.pos.x - f.x, player.pos.z - f.z);
+      tmpV1.project(camera);
+      const behind = tmpV1.z > 1;
+      const sx = (tmpV1.x * 0.5 + 0.5) * w;
+      const sy = (-tmpV1.y * 0.5 + 0.5) * h;
+      const cx = Math.max(26, Math.min(w - 26, sx));
+      const cy = Math.max(60, Math.min(h - 60, sy));
+      el.style.transform = `translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px) translate(-50%, -50%)`;
+      el.style.opacity = behind ? '0.55' : '1';
+      el.classList.toggle('blue', f.owner === 'blue');
+      el.classList.toggle('red', f.owner === 'red');
+      const dEl = el.lastChild;
+      const dtxt = `${Math.round(dist)}m`;
+      if (dEl.textContent !== dtxt) dEl.textContent = dtxt;
+    }
+  }
+}
+
+function bfNearestEnemy(e) {
+  let best = null, bestD = 1e9;
+  if (e.team === 'red') {
+    if (player.downT <= 0) {
+      const d = Math.hypot(player.pos.x - e.x, player.pos.z - e.z);
+      if (d < bestD) { bestD = d; best = { isPlayer: true, x: player.pos.x, y: player.pos.y, z: player.pos.z }; }
+    }
+    for (const o of enemies) {
+      if (o.team !== 'blue' || o.dead) continue;
+      const d = Math.hypot(o.x - e.x, o.z - e.z);
+      if (d < bestD) { bestD = d; best = { isPlayer: false, bot: o, x: o.x, y: o.y, z: o.z }; }
+    }
+  } else {
+    for (const o of enemies) {
+      if (o.team !== 'red' || o.dead) continue;
+      const d = Math.hypot(o.x - e.x, o.z - e.z);
+      if (d < bestD) { bestD = d; best = { isPlayer: false, bot: o, x: o.x, y: o.y, z: o.z }; }
+    }
+  }
+  if (best) best.dist = bestD;
+  return best;
+}
+
+function bfDamageBot(bot, dmg) {
+  if (bot.dead) return;
+  bot.hp -= dmg;
+  bot.flash = 1;
+  bot.hitT = 0.2;
+  if (bot.hp <= 0) {
+    bot.hp = 0;
+    bot.dead = true;
+    bot.deathT = 2.2; bot.deathFall = 0; bot.deathSink = 0;
+    bot.respawn = 5;
+    bot.bar.group.visible = false;
+    bot.flashSprite.visible = false;
+    playEnemyAction(bot, 'Death', 0.1, true);
+    spawnDeathBurst(bot.x, bot.y, bot.z, bot.team === 'blue' ? 0x7fb6ff : 0xff8a4a);
+    bfAddScore(bot.team === 'blue' ? 'red' : 'blue', 1);
+  }
+}
+
+function bfBotShoot(e, tgt) {
+  const eye = new THREE.Vector3(e.x, e.y + 1.42, e.z);
+  const target = new THREE.Vector3(tgt.x, tgt.y + 1.15, tgt.z);
+  const dir = target.clone().sub(eye).normalize();
+  const muzzle = eye.clone().addScaledVector(dir, 0.55);
+  const dist = tgt.dist;
+  let acc = (dist < 10 ? 0.3 : dist < 20 ? 0.2 : 0.12) * (e.accMul || 1);
+  if (tgt.isPlayer) {
+    const pspeed = Math.hypot(player.vel.x, player.vel.z);
+    if (pspeed > 4) acc *= 0.72;
+  } else acc *= 1.6;
+  const hit = Math.random() < acc;
+  const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+  const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+  let aim;
+  if (hit) aim = target.clone().addScaledVector(right, (Math.random() - 0.5) * 0.25).addScaledVector(up, (Math.random() - 0.5) * 0.25);
+  else {
+    const off = 0.6 + Math.random() * 1.3;
+    const a = Math.random() * Math.PI * 2;
+    aim = target.clone().addScaledVector(right, Math.cos(a) * off).addScaledVector(up, Math.sin(a) * off * 0.7);
+  }
+  const shotDir = aim.clone().sub(muzzle).normalize();
+  const wh = raycastWorld(muzzle, shotDir, 80);
+  const end = wh.hit ? new THREE.Vector3(wh.x, wh.y, wh.z) : muzzle.clone().addScaledVector(shotDir, 60);
+  const blocked = wh.hit && wh.dist < dist - 0.5;
+  if (hit && !blocked) {
+    const dmg = (7 + Math.random() * 4) * (e.dmgMul || 1);
+    if (tgt.isPlayer) applyPlayerDamage(dmg);
+    else if (tgt.bot && !tgt.bot.dead) bfDamageBot(tgt.bot, dmg * 5);
+    end.copy(aim);
+  }
+  spawnTracer(muzzle, end);
+  if (wh.hit && (!hit || blocked)) spawnImpact(end, new THREE.Vector3(wh.nx, wh.ny, wh.nz), wh.ny > 0.7 ? 'ground' : 'wall');
+  e.flashSprite.position.copy(muzzle);
+  e.flashSprite.material.rotation = Math.random() * 6.28;
+  e.flashSprite.visible = true;
+  e.flashT = 0.05;
+  playShot(e.botSound || 'ak', 0.3);
+}
+
+function updateBattlefieldBot(e, dt) {
+  const px = player.pos.x, pz = player.pos.z;
+  const dPlayer = Math.hypot(px - e.x, pz - e.z);
+  // HP bar: blue for friendly bots, red for enemy bots.
+  e.bar.group.position.set(e.x, e.y + 2.06, e.z);
+  e.bar.group.quaternion.copy(camera.quaternion);
+  e.bar.group.visible = dPlayer < 30 && (e.hp < e.maxHp || e.alerted);
+  const hpK = Math.max(0, e.hp / e.maxHp);
+  e.bar.fill.scale.x = hpK;
+  e.bar.fill.material.color.setHex(e.team === 'blue' ? 0x4f8cff : 0xff4a3a);
+  if (e.hitT > 0) e.hitT -= dt;
+  // Pick a target every 0.4 s.
+  e.bfScanT = (e.bfScanT || 0) - dt;
+  if (e.bfScanT <= 0) {
+    e.bfScanT = 0.4;
+    const t = bfNearestEnemy(e);
+    e.bfTarget = null;
+    if (t && t.dist < 42) {
+      const eye = eV1.set(e.x, e.y + 1.5, e.z);
+      const tp = eV2.set(t.x, t.y + 1.2, t.z);
+      if (hasLOS(eye, tp, t.dist)) e.bfTarget = t;
+    }
+  }
+  let tgt = e.bfTarget;
+  if (tgt && !tgt.isPlayer && tgt.bot && tgt.bot.dead) { tgt = null; e.bfTarget = null; }
+  if (tgt) {
+    const dx = tgt.x - e.x, dz = tgt.z - e.z;
+    const dist = Math.hypot(dx, dz);
+    e.yaw = turnToward(e.yaw, Math.atan2(dx, dz), dt * 4.2);
+    if (!e.alerted) { e.alerted = true; e.reactT = (0.7 + Math.random() * 0.5) * (e.reactMul || 1); e.fireTimer = e.reactT; e.burstLeft = 0; }
+    e.strafeT -= dt;
+    if (e.strafeT <= 0) { e.strafeT = 1.2 + Math.random() * 1.8; e.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+    const fwdX = Math.sin(e.yaw), fwdZ = Math.cos(e.yaw);
+    const rightX = Math.cos(e.yaw), rightZ = -Math.sin(e.yaw);
+    let mvx = rightX * e.strafeDir * 0.6, mvz = rightZ * e.strafeDir * 0.6;
+    if (dist > 16) { mvx += fwdX; mvz += fwdZ; }
+    else if (dist < 5) { mvx -= fwdX * 0.8; mvz -= fwdZ * 0.8; }
+    const ml = Math.hypot(mvx, mvz);
+    if (ml > 0.01 && e.hitT <= 0) {
+      const sp = 1.35 * (e.spdMul || 1) * dt;
+      const moved = enemyStep(e, (mvx / ml) * sp, (mvz / ml) * sp, px, pz, 0);
+      if (!moved) { e.strafeDir *= -1; e.strafeT = 0.8; }
+      playEnemyAction(e, 'Walk', 0.2);
+    } else playEnemyAction(e, 'Fight Idle', 0.25);
+    if (e.reactT > 0) e.reactT -= dt;
+    else {
+      e.fireTimer -= dt;
+      if (e.fireTimer <= 0) {
+        if (e.burstLeft <= 0) e.burstLeft = 2 + Math.floor(Math.random() * 2);
+        tgt.dist = dist;
+        bfBotShoot(e, tgt);
+        e.burstLeft -= 1;
+        e.fireTimer = (e.burstLeft > 0 ? 0.2 : 1.3 + Math.random() * 1.1) * (e.fireMul || 1);
+      }
+    }
+  } else {
+    e.alerted = false;
+    // Walk to the nearest flag not owned by this team.
+    e.bfGoalT = (e.bfGoalT || 0) - dt;
+    if (!e.bfGoal || e.bfGoalT <= 0) {
+      e.bfGoalT = 3.0;
+      let best = null, bestD = 1e9;
+      for (const f of bf.flags) {
+        if (f.owner === e.team) continue;
+        const d = Math.hypot(f.x - e.x, f.z - e.z);
+        if (d < bestD) { bestD = d; best = f; }
+      }
+      e.bfGoal = best || bf.flags[Math.floor(Math.random() * bf.flags.length)] || null;
+    }
+    const g = e.bfGoal;
+    // Stuck check: if the bot has not moved for a second, walk around the obstacle.
+    e.bfStuckT = (e.bfStuckT || 0) + dt;
+    if (e.bfStuckT >= 1.0) {
+      const movedD = Math.hypot(e.x - (e.bfLastX ?? e.x), e.z - (e.bfLastZ ?? e.z));
+      e.bfLastX = e.x; e.bfLastZ = e.z; e.bfStuckT = 0;
+      if (movedD < 0.25 && !e.bfDetour && g) {
+        const base = Math.atan2(g.x - e.x, g.z - e.z);
+        const side = e.strafeDir || 1;
+        for (const off of [1.57 * side, -1.57 * side, 2.2 * side, -2.2 * side, 2.8 * side, -2.8 * side]) {
+          const a = base + off;
+          const tx = e.x + Math.sin(a) * 4.5, tz = e.z + Math.cos(a) * 4.5;
+          if (isFreeAt(tx, tz, 0.35, 0) && isFreeAt((e.x + tx) / 2, (e.z + tz) / 2, 0.35, 0)) { e.bfDetour = { x: tx, z: tz, t: 2.6 }; break; }
+        }
+        if (!e.bfDetour) e.strafeDir = -side;
+      }
+    }
+    let gx = 0, gz = 0, hasGoal = false;
+    if (e.bfDetour) {
+      e.bfDetour.t -= dt;
+      gx = e.bfDetour.x; gz = e.bfDetour.z; hasGoal = true;
+      if (e.bfDetour.t <= 0 || Math.hypot(gx - e.x, gz - e.z) < 0.6) { e.bfDetour = null; hasGoal = false; }
+    }
+    if (!hasGoal && g) {
+      gx = g.x + Math.sin(e.id * 2.1) * 2.2; gz = g.z + Math.cos(e.id * 1.7) * 2.2; hasGoal = true;
+    }
+    if (hasGoal) {
+      const dx = gx - e.x, dz = gz - e.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.9) {
+        e.yaw = turnToward(e.yaw, Math.atan2(dx, dz), dt * 3.6);
+        const sp = 1.6 * (e.spdMul || 1) * dt;
+        let moved = enemyStep(e, (dx / d) * sp, (dz / d) * sp, px, pz, 0);
+        if (!moved) {
+          const base = Math.atan2(dx, dz);
+          const side = e.strafeDir || 1;
+          for (const off of [0.9 * side, -0.9 * side, 1.6 * side, -1.6 * side]) {
+            const a = base + off;
+            if (enemyStep(e, Math.sin(a) * sp, Math.cos(a) * sp, px, pz, 0)) { moved = true; break; }
+          }
+        }
+        playEnemyAction(e, moved ? 'Walk' : 'Idle', 0.25);
+      } else {
+        e.yaw += Math.sin(elapsed * 0.7 + e.id) * dt * 0.8;
+        playEnemyAction(e, 'Idle', 0.25);
+      }
+    }
+  }
+  e.y = groundHeight(e.x, e.z);
 }
 
 function openMapMenu() {
@@ -3945,6 +4550,10 @@ function lockLandscape() {
 function updateEnterLabel() {
   if (!assetsReady) return;
   const name = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name;
+  if (gameMode === 'battlefield') {
+    enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : 'Start Battlefield');
+    return;
+  }
   if (isZombieMode()) {
     const tag = gameMode === 'nightmare' ? 'Start Nightmare on' : gameMode === 'endless' ? 'Start Zombie Endless on' : gameMode === 'gungame' ? 'Start Gun Game on' : 'Start Zombie Waves on';
     enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `${tag} ${name}`);
@@ -4447,6 +5056,11 @@ function gunGameWin() {
   gg.won = true;
   addScore(1000, 'GUN GAME WIN');
   ggWinOpen = true;
+  if (winKickerEl) winKickerEl.textContent = 'GUN GAME COMPLETE · ALL 40 GUNS';
+  if (winTitleEl) winTitleEl.textContent = 'YOU WIN!';
+  if (winSubEl) winSubEl.textContent = 'You worked through every gun, from the first pistol to the last sniper rifle.';
+  if (winStatL1El) winStatL1El.textContent = 'FINAL SCORE';
+  if (winStatL2El) winStatL2El.textContent = 'KILLS';
   mouseFire = false;
   mouseAds = false;
   touchFire = false;
@@ -5334,8 +5948,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (ggWinOpen) {
-    if (e.code === 'Enter') { e.preventDefault(); gunGameRestart(); }
-    else if (e.code === 'Escape') { e.preventDefault(); gunGameMenu(); }
+    if (e.code === 'Enter') { e.preventDefault(); if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); }
+    else if (e.code === 'Escape') { e.preventDefault(); if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); }
     return;
   }
   if (!started) {
@@ -5406,6 +6020,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === b.holster) toggleHolster();
   if (e.code === b.reload) startReload();
   if (e.code === b.view) setFirstPerson(!view.first);
+  if (gameMode === 'battlefield' && e.code === 'KeyE' && bfTryPickup()) return;
   if (e.code === b.prevWeapon) cycleWeapon(-1);
   if (e.code === b.nextWeapon) cycleWeapon(1);
   if (e.code === b.emotes) toggleEmoteMenu();
@@ -5688,6 +6303,10 @@ btnReload.addEventListener('click', () => {
   startReload();
   btnReload.blur();
 });
+pickupPromptEl?.addEventListener('click', () => {
+  bfTryPickup();
+  pickupPromptEl.blur();
+});
 
 if (isTouch) {
   touchJump.addEventListener('pointerdown', (e) => {
@@ -5733,18 +6352,23 @@ touchAdsBtn.addEventListener('pointerdown', (e) => {
 
 enterBtn.addEventListener('click', () => {
   if (!assetsReady || started) return;
-  if (isZombieMode() && selectedMapId === 'compound') {
-    selectedMapId = 'sandbox';
-    loadMap('sandbox');
-  }
-  if (settings.randomize) {
-    const pool = MAP_IDS.filter((m) => m !== currentMapId && (!isZombieMode() || m !== 'compound'));
-    const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
-    selectedMapId = pick;
-    if (pick !== currentMapId) loadMap(pick);
-    updateMapUi();
-  } else if (selectedMapId !== currentMapId) {
-    loadMap(selectedMapId);
+  if (gameMode === 'battlefield') {
+    selectedMapId = 'battlefield';
+    if (currentMapId !== 'battlefield') loadMap('battlefield');
+  } else {
+    if (isZombieMode() && selectedMapId === 'compound') {
+      selectedMapId = 'sandbox';
+      loadMap('sandbox');
+    }
+    if (settings.randomize) {
+      const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && (!isZombieMode() || m !== 'compound'));
+      const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
+      selectedMapId = pick;
+      if (pick !== currentMapId) loadMap(pick);
+      updateMapUi();
+    } else if (selectedMapId !== currentMapId) {
+      loadMap(selectedMapId);
+    }
   }
   if (player.downT > 0) { player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer(); }
   started = true;
@@ -5764,6 +6388,8 @@ enterBtn.addEventListener('click', () => {
   if (isZombieMode()) {
     const modeToast = gameMode === 'gungame' ? 'GUN GAME · Every kill gives you the next gun. Clear all 40 guns to win!' : gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher.';
     showToast(modeToast, 6000);
+  } else if (gameMode === 'battlefield') {
+    showToast('BATTLEFIELD · You start with a pistol. Find guns on crates and tables, capture flags A, B and C. First team to 30 wins!', 7000);
   } else {
     showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
   }
@@ -5777,11 +6403,22 @@ for (const c of mapCards) {
       saveSettings();
       applySettings();
     }
-    if (isZombieMode() && c.dataset.map === 'compound') {
+    const id = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
+    if (id === 'battlefield') {
+      // The Battlefield map always runs the Battlefield mode.
+      gameMode = 'battlefield';
+      saveGameMode();
+      selectedMapId = 'battlefield';
+      if (currentMapId !== 'battlefield') loadMap('battlefield');
+      updateMapUi();
+      return;
+    }
+    if (gameMode === 'battlefield') { gameMode = 'classic'; saveGameMode(); }
+    if (isZombieMode() && id === 'compound') {
       showToast('Sector 7 has no room for a horde. Zombie modes use Sandbox Yard.', 2400);
       return;
     }
-    selectedMapId = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
+    selectedMapId = id;
     if (selectedMapId !== currentMapId) loadMap(selectedMapId);
     updateMapUi();
   });
@@ -5791,14 +6428,16 @@ for (const c of modeCards) {
     if (!GAME_MODES[c.dataset.mode]) return;
     gameMode = c.dataset.mode;
     saveGameMode();
+    if (gameMode === 'battlefield') selectedMapId = 'battlefield';
+    else if (selectedMapId === 'battlefield') selectedMapId = isZombieMode() ? 'sandbox' : 'compound';
     if (isZombieMode() && selectedMapId === 'compound') selectedMapId = 'sandbox';
     if (selectedMapId !== currentMapId) loadMap(selectedMapId);
     updateMapUi();
     c.blur();
   });
 }
-ggWinAgainBtn?.addEventListener('click', () => { gunGameRestart(); ggWinAgainBtn.blur(); });
-ggWinMenuBtn?.addEventListener('click', () => { gunGameMenu(); ggWinMenuBtn.blur(); });
+ggWinAgainBtn?.addEventListener('click', () => { if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); ggWinAgainBtn.blur(); });
+ggWinMenuBtn?.addEventListener('click', () => { if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); ggWinMenuBtn.blur(); });
 if (btnMap) {
   btnMap.addEventListener('click', (e) => {
     e.preventDefault();
@@ -6140,6 +6779,8 @@ function updateHud(dt, moving, sprinting) {
       txt = gg.won
         ? `GUN GAME WIN · SCORE ${score} · ${gg.kills} KILL${gg.kills === 1 ? '' : 'S'}`
         : `GUN GAME · GUN ${gg.idx + 1}/${GG_DEFS.length} · NEXT ${nxt ? nxt.short : 'WIN'} · ${nxt ? '1 KILL' : 'LAST GUN'}`;
+    } else if (gameMode === 'battlefield') {
+      txt = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED · FIRST TO ${BF_GOAL}`;
     } else if (isZombieMode()) {
       const alive = enemies.filter((e) => e.zombie && !e.dead).length;
       if (gameMode === 'endless') {
@@ -6210,8 +6851,9 @@ function updateHud(dt, moving, sprinting) {
   }
   hitsEl.textContent = `HITS ${hits}`;
   weaponPanel.classList.toggle('holstered', !weapon.drawn);
+  const activeSlot = gameMode === 'battlefield' ? bf.carried.indexOf(weapon.index) : weapon.index;
   for (let i = 0; i < weaponSlotButtons.length; i++) {
-    weaponSlotButtons[i].classList.toggle('active', i === weapon.index);
+    weaponSlotButtons[i].classList.toggle('active', i === activeSlot);
   }
   updateGunGameHud();
 
@@ -6585,10 +7227,29 @@ window.__nightfall = {
     gameMode = m;
     saveGameMode();
     let target = currentMapId;
+    if (m === 'battlefield') target = 'battlefield';
+    else if (target === 'battlefield') target = isZombieMode() ? 'sandbox' : 'compound';
     if (isZombieMode() && target === 'compound') target = 'sandbox';
     selectedMapId = target;
     loadMap(target);
     updateMapUi();
+    return true;
+  },
+  getBattlefieldState() { return bfState(); },
+  getWeaponDefs() { return ALL_WEAPON_DEFS.map((d) => ({ id: d.id, name: d.name, sound: d.sound, scope: d.scope || null, scopeModel: d.scopeModel || null, sightY: d.sightY })); },
+  getHandLook() { return getHandLook(); },
+  bfAddScore(team, n = 1) { bfAddScore(team, n, 'DEBUG'); return bfState(); },
+  bfPickup(i) { return bfTakePickup(i); },
+  bfTeleportPickup(i) {
+    const p = bf.pickups[i];
+    if (!p) return false;
+    player.pos.set(p.x, groundHeight(p.x, p.z + 1.8), p.z + 1.8);
+    return true;
+  },
+  bfTeleportFlag(id) {
+    const f = bf.flags.find((x) => x.id === id);
+    if (!f) return false;
+    player.pos.set(f.x, groundHeight(f.x, f.z + 2.5), f.z + 2.5);
     return true;
   },
   getMode() { return gameMode; },

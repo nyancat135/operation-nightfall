@@ -36,6 +36,10 @@ export function getGunMats() {
     glovePad: std(0x2c3038, 0.1, 0.7),
     sleeve: std(0x4c5238, 0.05, 0.88),
     sleeveCamo: std(0x3b422e, 0.04, 0.9),
+    // First-person arms: skin and uniform colours are set from the chosen soldier.
+    skin: std(0xcead86, 0.02, 0.72),
+    skinShade: std(0xa9855f, 0.02, 0.78),
+    cuff: std(0x33302c, 0.05, 0.86),
     rubber: std(0x1e2126, 0.04, 0.94),
     tritium: std(0x9ff2c4, 0.0, 0.3, { emissive: 0x3dff9c, emissiveIntensity: 1.5 }),
     fiberRed: std(0xff4030, 0.0, 0.3, { emissive: 0xff2a1a, emissiveIntensity: 1.5 }),

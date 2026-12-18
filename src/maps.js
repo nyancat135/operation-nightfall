@@ -8,7 +8,7 @@ import { applyNamedPbr } from './textures.js';
 /* the same shape as the Dune Outpost (group, collision, grid, lights). */
 /* ------------------------------------------------------------------ */
 
-export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox'];
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox', 'battlefield'];
 
 const CELL = 0.25;
 const X0 = -28;
@@ -136,7 +136,16 @@ function addGroundScatter(group, meta, solids) {
   }
 }
 
-function makeKit(mats) {
+function makeKit(mats, opts = {}) {
+  // Default maps are 64 x 64 m (half 28 m, 0.25 m cells). The Battlefield map
+  // passes a bigger half size, a coarser cell and a ground height function.
+  const HALF = opts.half || 28;
+  const CELL = opts.cell || 0.25;
+  const X0 = -HALF;
+  const Y0 = -HALF;
+  const NX = Math.round((HALF * 2) / CELL);
+  const NY = NX;
+  const groundFn = opts.groundFn || null;
   const group = new THREE.Group();
   const skyGroup = new THREE.Group();
   skyGroup.name = 'Skyline';
@@ -274,7 +283,7 @@ function makeKit(mats) {
       mesh.name = `${meta.id}_sky_${key}`;
       skyGroup.add(mesh);
     }
-    addGroundScatter(group, meta, solids);
+    if (opts.scatter !== false) addGroundScatter(group, meta, solids);
 
     const colGeos = [];
     for (const s of solids) {
@@ -282,8 +291,17 @@ function makeKit(mats) {
       g.translate(s.x, (s.top + s.base) / 2, s.z);
       colGeos.push(g);
     }
-    const groundGeo = new THREE.PlaneGeometry(64, 64).toNonIndexed();
-    groundGeo.rotateX(-Math.PI / 2);
+    let groundGeo;
+    if (groundFn) {
+      groundGeo = new THREE.PlaneGeometry(HALF * 2, HALF * 2, 56, 56).toNonIndexed();
+      groundGeo.rotateX(-Math.PI / 2);
+      const gp = groundGeo.attributes.position;
+      for (let i = 0; i < gp.count; i++) gp.setY(i, groundFn(gp.getX(i), gp.getZ(i)));
+      groundGeo.computeVertexNormals();
+    } else {
+      groundGeo = new THREE.PlaneGeometry(HALF * 2, HALF * 2).toNonIndexed();
+      groundGeo.rotateX(-Math.PI / 2);
+    }
     colGeos.push(groundGeo);
     const collisionMesh = new THREE.Mesh(mergeGeometries(colGeos, false), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     collisionMesh.name = `${meta.id}_collision`;
@@ -313,12 +331,24 @@ function makeKit(mats) {
       topCm[i] = cm;
       blocked += cm > 30 ? '1' : '0';
     }
+    const groundCm = new Array(N);
+    if (groundFn) {
+      for (let iy = 0; iy < NY; iy++) {
+        const z = -(Y0 + (iy + 0.5) * CELL);
+        for (let ix = 0; ix < NX; ix++) {
+          const x = X0 + (ix + 0.5) * CELL;
+          groundCm[iy * NX + ix] = Math.round(groundFn(x, z) * 100);
+        }
+      }
+    } else {
+      groundCm.fill(0);
+    }
     const grid = {
       version: 2,
       cell: CELL, x0: X0, y0: Y0, nx: NX, ny: NY,
-      ground: new Array(N).fill(0),
-      spawn: [meta.spawn.x, 0, -meta.spawn.z],
-      bounds: [-28, 28, -28, 28],
+      ground: groundCm,
+      spawn: [meta.spawn.x, groundFn ? groundFn(meta.spawn.x, meta.spawn.z) : 0, -meta.spawn.z],
+      bounds: [-HALF, HALF, -HALF, HALF],
       top: topCm,
       blocked,
     };
@@ -1636,6 +1666,312 @@ function buildSandbox() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Battlefield: big open war map (108 x 108 m) with hills, buildings,  */
+/* cover, two bases and three capture flags (A, B, C).                 */
+/* ------------------------------------------------------------------ */
+const BF_HALF = 54;
+const BF_FLATS = [
+  [0, 44, 12], [0, -44, 12],
+  [-30, 0, 9], [0, 0, 10], [30, 0, 9],
+  [-13, -13, 9], [13, -13, 9], [13, 13, 9], [-13, 13, 9],
+];
+const BF_HILLS = [
+  [-40, -38, 5.2, 15], [40, -38, 5.6, 16], [-40, 38, 4.6, 14], [40, 38, 5.0, 15],
+  [-47, -14, 3.2, 9], [47, -14, 3.4, 9], [-47, 16, 3.0, 9], [47, 16, 3.2, 9],
+  [-22, -46, 2.6, 9], [22, -46, 2.8, 9], [-22, 46, 2.4, 9], [22, 46, 2.6, 9],
+];
+function bfGround(x, z) {
+  let h = 0;
+  for (const [hx, hz, hh, hr] of BF_HILLS) {
+    const d2 = (x - hx) * (x - hx) + (z - hz) * (z - hz);
+    h += hh * Math.exp(-d2 / (hr * hr) * 1.6);
+  }
+  let flat = 1;
+  for (const [fx, fz, fr] of BF_FLATS) {
+    const d = Math.hypot(x - fx, z - fz);
+    flat = Math.min(flat, Math.max(0, Math.min(1, (d - fr) / 5)));
+  }
+  // Keep the central valley level so buildings and bots sit on flat ground.
+  const valley = Math.max(Math.abs(x) / 34, Math.abs(z) / 30);
+  flat = Math.min(flat, Math.max(0, Math.min(1, (valley - 0.82) / 0.3)));
+  return h * flat;
+}
+
+function buildBattlefield() {
+  const k = makeKit({
+    grass: new THREE.MeshStandardMaterial({ color: 0x5f7a3e, roughness: 0.95 }),
+    grassDark: new THREE.MeshStandardMaterial({ color: 0x4a6332, roughness: 0.95 }),
+    dirt: new THREE.MeshStandardMaterial({ color: 0x8a6f4a, roughness: 0.94 }),
+    road: new THREE.MeshStandardMaterial({ color: 0x9a8462, roughness: 0.92 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0xc9bda6, roughness: 0.9 }),
+    wallDark: new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.88 }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x8d8a82, roughness: 0.92 }),
+    stoneDark: new THREE.MeshStandardMaterial({ color: 0x5f5d58, roughness: 0.9 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x8a3f2e, roughness: 0.86 }),
+    roofDark: new THREE.MeshStandardMaterial({ color: 0x5a3a2c, roughness: 0.88 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.86 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x4e3420, roughness: 0.88 }),
+    crate: new THREE.MeshStandardMaterial({ color: 0x7a6a3c, roughness: 0.86 }),
+    crateDark: new THREE.MeshStandardMaterial({ color: 0x4a4024, roughness: 0.88 }),
+    sandbag: new THREE.MeshStandardMaterial({ color: 0xb9a67c, roughness: 0.92 }),
+    sandbagDark: new THREE.MeshStandardMaterial({ color: 0x8f7f5c, roughness: 0.92 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x8a94a0, roughness: 0.4, metalness: 0.75 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x2c333d, roughness: 0.45, metalness: 0.8 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xb8402f, roughness: 0.55, metalness: 0.25 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x3562a8, roughness: 0.5, metalness: 0.35 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.6 }),
+    containerBlue: new THREE.MeshStandardMaterial({ color: 0x2f5f8a, roughness: 0.55, metalness: 0.35 }),
+    containerRed: new THREE.MeshStandardMaterial({ color: 0x9a3a2c, roughness: 0.55, metalness: 0.35 }),
+    containerGreen: new THREE.MeshStandardMaterial({ color: 0x3f6a45, roughness: 0.55, metalness: 0.35 }),
+    tree: new THREE.MeshStandardMaterial({ color: 0x3f6a35, roughness: 0.92 }),
+    treeDark: new THREE.MeshStandardMaterial({ color: 0x2f5228, roughness: 0.92 }),
+    trunk: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }),
+    rock: new THREE.MeshStandardMaterial({ color: 0x7d7a74, roughness: 0.94 }),
+    tent: new THREE.MeshStandardMaterial({ color: 0x6f7a52, roughness: 0.9 }),
+    tentDark: new THREE.MeshStandardMaterial({ color: 0x4f5a3a, roughness: 0.9 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x2a3442, roughness: 0.25, metalness: 0.2, emissive: 0xffc47a, emissiveIntensity: 0.9 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff0d0, roughness: 0.4, emissive: 0xffe2b0, emissiveIntensity: 2.4 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x9fb0c4, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x7a8ca0, roughness: 1.0 }),
+  }, { half: BF_HALF, cell: 0.5, groundFn: bfGround, scatter: false });
+  const { box, boxR, cyl, cone, plane, sphere, solid, addSign, crate, barrel, container } = k;
+  const rnd = mulberry(90210);
+
+  // Ground: displaced grass mesh that follows the hills.
+  const gGeo = new THREE.PlaneGeometry(BF_HALF * 2, BF_HALF * 2, 72, 72);
+  gGeo.rotateX(-Math.PI / 2);
+  const gp = gGeo.attributes.position;
+  for (let i = 0; i < gp.count; i++) gp.setY(i, bfGround(gp.getX(i), gp.getZ(i)));
+  gGeo.computeVertexNormals();
+  worldUV(gGeo, 0.25);
+  const gMesh = new THREE.Mesh(gGeo, k.mats.grass);
+  gMesh.receiveShadow = true;
+  gMesh.name = 'battlefield_ground';
+  k.group.add(gMesh);
+
+  // Dirt roads: east-west through all three flags, north-south between the bases.
+  plane('road', 0, 0.03, 0, 104, 5.5);
+  plane('road', 0, 0.035, 0, 5.5, 104);
+  for (let i = -48; i <= 48; i += 8) {
+    plane('dirt', i, 0.028, 0, 1.2, 6.4);
+    plane('dirt', 0, 0.032, i, 6.4, 1.2);
+  }
+
+  function tree(x, z, h = 6) {
+    const gy = bfGround(x, z);
+    cyl('trunk', x, gy + h * 0.28, z, 0.22, h * 0.56, 7);
+    cone('tree', x, gy + h * 0.66, z, h * 0.3, h * 0.5, 8);
+    cone('treeDark', x, gy + h * 0.9, z, h * 0.2, h * 0.36, 8);
+    k.solids.push({ x, z, w: 0.6, d: 0.6, top: gy + h * 0.5, base: gy });
+  }
+  function rock(x, z, r = 1.2) {
+    const gy = bfGround(x, z);
+    sphere('rock', x, gy + r * 0.45, z, r, 7);
+    k.solids.push({ x, z, w: r * 1.6, d: r * 1.6, top: gy + r * 1.1, base: gy });
+  }
+  function sandbags(x, z, len, alongX = true, h = 1.0) {
+    const w = alongX ? len : 0.7, d = alongX ? 0.7 : len;
+    solid('sandbag', x, z, w, d, h);
+    const n = Math.max(1, Math.round(len / 0.9));
+    for (let i = 0; i < n; i++) {
+      const o = -len / 2 + (i + 0.5) * (len / n);
+      if (alongX) box('sandbagDark', x + o, h + 0.14, z, len / n - 0.08, 0.28, 0.62);
+      else box('sandbagDark', x, h + 0.14, z + o, 0.62, 0.28, len / n - 0.08);
+    }
+  }
+  function house(x, z, w, d, h, opts = {}) {
+    const wallKey = opts.wall || 'wall', roofKey = opts.roof || 'roof', door = opts.door || 'south';
+    const t = 0.36, dw = 1.9, dh = 2.25;
+    const seg = (cx, cz, sw, sd, sh = h) => solid(wallKey, cx, cz, sw, sd, sh);
+    for (const [side, wz] of [['north', z - d / 2 + t / 2], ['south', z + d / 2 - t / 2]]) {
+      if (opts.skip === side) continue;
+      if (door === side) {
+        const left = (w - dw) / 2;
+        seg(x - w / 2 + left / 2, wz, left, t);
+        seg(x + w / 2 - left / 2, wz, left, t);
+        box(wallKey, x, h - (h - dh) / 2, wz, dw, h - dh, t);
+      } else seg(x, wz, w, t);
+    }
+    for (const [side, wx] of [['west', x - w / 2 + t / 2], ['east', x + w / 2 - t / 2]]) {
+      if (opts.skip === side) continue;
+      if (door === side) {
+        const left = (d - dw) / 2;
+        seg(wx, z - d / 2 + left / 2, t, left);
+        seg(wx, z + d / 2 - left / 2, t, left);
+        box(wallKey, wx, h - (h - dh) / 2, z, t, h - dh, dw);
+      } else seg(wx, z, t, d);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box('woodDark', x + sx * (w / 2 - 0.1), h / 2, z + sz * (d / 2 - 0.1), 0.3, h + 0.1, 0.3);
+    const rh = opts.roofH || 1.5;
+    const slope = Math.atan2(rh, d / 2);
+    const slab = Math.hypot(d / 2, rh) + 0.25;
+    boxR(roofKey, x, h + rh / 2, z - d / 4, w + 0.7, 0.16, slab, 0, -slope, 0);
+    boxR(roofKey, x, h + rh / 2, z + d / 4, w + 0.7, 0.16, slab, 0, slope, 0);
+    box('roofDark', x, h + rh, z, w + 0.8, 0.14, 0.3);
+    box(wallKey, x - w / 2 + t / 2, h + rh * 0.3, z, t, rh * 0.6, d * 0.5);
+    box(wallKey, x + w / 2 - t / 2, h + rh * 0.3, z, t, rh * 0.6, d * 0.5);
+    for (const sx of [-1, 1]) {
+      box('glass', x + sx * w * 0.28, h * 0.62, z + d / 2 + 0.02, 1.0, 0.9, 0.06);
+      box('glass', x + sx * w * 0.28, h * 0.62, z - d / 2 - 0.02, 1.0, 0.9, 0.06);
+    }
+  }
+  function bunker(x, z, s) {
+    const w = 4.6, d = 3.6, h = 1.9, t = 0.45;
+    solid('stone', x, z + s * (d / 2 - t / 2), w, t, h);
+    solid('stone', x - w / 2 + t / 2, z, t, d, h);
+    solid('stone', x + w / 2 - t / 2, z, t, d, h);
+    box('stoneDark', x, h + 0.1, z, w + 0.3, 0.22, d + 0.3);
+    box('stoneDark', x, 0.1, z, w, 0.2, d);
+    box('stoneDark', x, 1.25, z - s * (d / 2 - t / 2), w * 0.6, 0.3, 0.06);
+  }
+  function tent(x, z) {
+    boxR('tent', x, 1.0, z - 1.0, 4.2, 0.12, 2.6, 0, -0.62, 0);
+    boxR('tent', x, 1.0, z + 1.0, 4.2, 0.12, 2.6, 0, 0.62, 0);
+    box('tentDark', x, 2.1, z, 4.3, 0.12, 0.2);
+    for (const sx of [-1, 1]) cyl('woodDark', x + sx * 2.0, 1.05, z, 0.06, 2.1, 6);
+    k.solids.push({ x, z, w: 4.2, d: 2.6, top: 1.6, base: 0 });
+  }
+  function watchtower(x, z) {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) solid('woodDark', x + sx * 1.5, z + sz * 1.5, 0.3, 0.3, 3.4);
+    box('wood', x, 3.5, z, 4.0, 0.22, 4.0);
+    for (const [dx, dz, w, d] of [[0, -1.9, 3.8, 0.12], [0, 1.9, 3.8, 0.12], [-1.9, 0, 0.12, 3.8], [1.9, 0, 0.12, 3.8]]) box('woodDark', x + dx, 4.2, z + dz, w, 0.9, d);
+    boxR('roofDark', x, 5.9, z - 1.1, 4.4, 0.14, 2.6, 0, -0.5, 0);
+    boxR('roofDark', x, 5.9, z + 1.1, 4.4, 0.14, 2.6, 0, 0.5, 0);
+    for (let i = 0; i < 6; i++) box('woodDark', x + 2.05, 0.4 + i * 0.55, z, 0.5, 0.08, 0.08);
+    box('woodDark', x + 1.85, 1.8, z, 0.08, 3.6, 0.08);
+    box('woodDark', x + 2.25, 1.8, z, 0.08, 3.6, 0.08);
+  }
+
+  // ---- Capture flags A, B, C ----
+  function captureFlag(id, x, z) {
+    const gy = bfGround(x, z);
+    cyl('stone', x, gy + 0.18, z, 1.1, 0.36, 14);
+    cyl('metal', x, gy + 3.3, z, 0.09, 6.6, 8);
+    sphere('yellow', x, gy + 6.7, z, 0.17, 8);
+    sandbags(x - 3.4, z - 2.6, 2.6, true);
+    sandbags(x + 3.4, z + 2.6, 2.6, true);
+    sandbags(x - 2.6, z + 3.4, 2.6, false);
+    sandbags(x + 2.6, z - 3.4, 2.6, false);
+    const clothMat = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, roughness: 0.85, side: THREE.DoubleSide });
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), clothMat);
+    cloth.position.set(x + 1.25, gy + 5.7, z);
+    cloth.name = `bf_flag_${id}`;
+    k.group.add(cloth);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(5.5, 6.0, 48), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, gy + 0.07, z);
+    k.group.add(ring);
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 16, 10, 1, true), beaconMat);
+    beacon.position.set(x, gy + 8, z);
+    k.group.add(beacon);
+    return { id, x, z, y: gy, r: 6.0, cloth, clothMat, ring, ringMat, beacon, beaconMat };
+  }
+  const flags = [captureFlag('A', -30, 0), captureFlag('B', 0, 0), captureFlag('C', 30, 0)];
+
+  // ---- Bases: blue in the south, red in the north ----
+  function baseCamp(team, zc) {
+    const s = team === 'blue' ? 1 : -1;
+    const z = zc;
+    cyl('metal', 6, 3.4, z + s * 2, 0.09, 6.8, 8);
+    const flagMat = new THREE.MeshStandardMaterial({ color: team === 'blue' ? 0x2f6fe0 : 0xe03a2f, roughness: 0.8, side: THREE.DoubleSide });
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3), flagMat);
+    flag.position.set(7.15, 6.0, z + s * 2);
+    k.group.add(flag);
+    sandbags(-7.6, z - s * 6, 3.6, true);
+    sandbags(0, z - s * 7, 4.2, true);
+    sandbags(7.6, z - s * 6, 3.6, true);
+    bunker(-9, z + s * 2, s);
+    tent(9, z + s * 2);
+    crate('crate', 'crateDark', 2.5, z + s * 1.5, 1.1, 0, 0.2);
+    crate('crate', 'crateDark', 3.8, z + s * 2.2, 0.9, 0, -0.3);
+    barrel('red', 'metalDark', -1.6, z + s * 4.2);
+    barrel('blue', 'metalDark', -2.2, z + s * 3.6);
+    addSign(team === 'blue' ? 'BLUE BASE' : 'RED BASE', 0, 3.2, z - s * 9.5, 5.0, 1.1, s > 0 ? Math.PI : 0, { w: 512, h: 128, bg: team === 'blue' ? '#12233f' : '#3a1410', fg: '#ffffff', border: team === 'blue' ? '#4f8cff' : '#ff5a4a' });
+    cyl('woodDark', -2.2, 1.6, z - s * 9.6, 0.1, 3.2, 6);
+    cyl('woodDark', 2.2, 1.6, z - s * 9.6, 0.1, 3.2, 6);
+  }
+  baseCamp('blue', 44);
+  baseCamp('red', -44);
+
+  // ---- Buildings ----
+  house(-13, -13, 8, 6, 3.2, { door: 'south' });
+  house(13, -13, 9, 6.5, 3.6, { door: 'south', roof: 'roofDark' });
+  house(13, 13, 9, 7, 3.8, { door: 'north', wall: 'wallDark' });
+  house(-13, 13, 7, 6, 2.6, { door: 'north', skip: 'east', roof: 'roofDark' });
+  box('stone', -10.4, 0.5, 16.6, 1.4, 1.0, 1.2, 0.4);
+  box('stoneDark', -15.6, 0.4, 15.4, 1.0, 0.8, 1.0, -0.3);
+  watchtower(0, -18);
+  bunker(-30, -8, -1);
+  bunker(30, 8, 1);
+
+  // ---- Cover: containers, sandbags, crates, barrels, rocks ----
+  container('containerBlue', 'metalDark', -21, -6, 6, 2.6, 2.6);
+  container('containerRed', 'metalDark', 21, 6, 6, 2.6, 2.6);
+  container('containerGreen', 'metalDark', -21, 6, 2.6, 5, 2.6);
+  container('containerGreen', 'metalDark', 21, -6, 2.6, 5, 2.6);
+  sandbags(-8, 20, 4.2, true);
+  sandbags(8, -20, 4.2, true);
+  sandbags(-10, -4, 3.6, false);
+  sandbags(10, 4, 3.6, false);
+  sandbags(-24, 14, 4.2, true);
+  sandbags(24, -14, 4.2, true);
+  sandbags(-24, -14, 4.2, true);
+  sandbags(24, 14, 4.2, true);
+  sandbags(-6, -26, 4.2, true);
+  sandbags(6, 26, 4.2, true);
+  for (const [x, z, s, ry] of [[-8, -8, 1.1, 0.2], [-7, -9.2, 0.9, -0.3], [8, -8, 1.1, 0.1], [9.2, -9, 0.9, 0.4], [8, 8, 1.1, -0.2], [9.2, 9.2, 0.9, 0.3], [-8, 8, 1.1, 0.1], [-9.2, 9, 0.9, -0.4], [-17, 0, 1.0, 0.2], [17, 0, 1.0, -0.2]]) crate('crate', 'crateDark', x, z, s, 0, ry);
+  for (const [x, z] of [[-6.2, -7.4], [6.2, 7.4], [-16, 2], [16, -2], [-22, -10], [22, 10], [-2, 28], [2, -28]]) barrel(rnd() < 0.5 ? 'red' : 'blue', 'metalDark', x, z);
+  for (const [x, z, r] of [[-28, -18, 1.3], [28, 18, 1.4], [-28, 18, 1.2], [28, -18, 1.3], [-6, -30, 1.1], [6, 30, 1.2], [-36, 8, 1.5], [36, -8, 1.4], [-38, -8, 1.3], [38, 8, 1.5]]) rock(x, z, r);
+  for (const [x, z, h] of [[-26, -26, 6.5], [26, -26, 7], [-26, 26, 6], [26, 26, 6.8], [-38, 12, 6.2], [38, -12, 6.4], [-10, 32, 6], [10, -32, 6.6], [-34, -24, 7], [34, 24, 6.5], [-44, 30, 7], [44, -30, 7]]) tree(x, z, h);
+  // Tree and rock ring on the hills around the map edge.
+  for (let i = 0; i < 54; i++) {
+    const a = (i / 54) * Math.PI * 2 + rnd() * 0.08;
+    const r = 49 + rnd() * 4;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (Math.abs(x) < 7 || Math.abs(z) < 7) continue;
+    if (rnd() < 0.72) tree(x, z, 5.5 + rnd() * 2.6);
+    else rock(x, z, 1.0 + rnd() * 0.8);
+  }
+  // ---- Gun pickups: on crates and tables around the map ----
+  const pickupSpots = [
+    { x: 3, z: 37, def: 18, crate: true },
+    { x: -3, z: -37, def: 30, crate: true },
+    { x: -26, z: 4, def: 29, crate: false },
+    { x: -34, z: -4, def: 23, crate: true },
+    { x: 4, z: -5, def: 32, crate: true },
+    { x: -4, z: 6, def: 41, crate: false },
+    { x: 26, z: -4, def: 35, crate: false },
+    { x: 34, z: 4, def: 20, crate: true },
+    { x: -16, z: 22, def: 13, crate: true },
+    { x: 16, z: -22, def: 38, crate: true },
+    { x: -18, z: -22, def: 30, crate: false },
+    { x: 18, z: 22, def: 23, crate: false },
+  ];
+  const pickups = pickupSpots.map((p) => {
+    if (p.crate) crate('crate', 'crateDark', p.x, p.z, 1.1, 0, 0.15);
+    else {
+      solid('wood', p.x, p.z, 1.6, 0.8, 0.85);
+      box('woodDark', p.x, 0.88, p.z, 1.7, 0.07, 0.9);
+    }
+    return { x: p.x, z: p.z, y: p.crate ? 1.32 : 1.06, def: p.def, crate: p.crate };
+  });
+
+  return k.finish({
+    id: 'battlefield', name: 'Battlefield', spawn: { x: 0, z: 47 },
+    enemySpawns: [], enemyCount: 0,
+    flags, pickups,
+    blueSpawns: [[0, 47], [-4, 48], [4, 48], [-14, 47], [14, 47]],
+    redSpawns: [[0, -47], [-4, -48], [4, -48], [-14, -47], [14, -47], [-9, -49], [9, -49], [0, -50]],
+    fog: { color: 0xbccbd9, density: 0.0026 },
+    sunIntensity: 3.4, sunColor: 0xfff2dc, skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.02,
+    hemi: { sky: 0xbfd4ff, ground: 0x6a5a48, intensity: 0.86 },
+    fill: { color: 0x9fb8ff, intensity: 0.5 },
+  });
+}
+
 const extraCache = new Map();
 
 export function buildExtraMap(id) {
@@ -1645,6 +1981,7 @@ export function buildExtraMap(id) {
   else if (id === 'harbor') m = buildHarbor();
   else if (id === 'neon') m = buildNeon();
   else if (id === 'ruins') m = buildRuins();
+  else if (id === 'battlefield') m = buildBattlefield();
   else if (id === 'sandbox') m = buildSandbox();
   if (m) extraCache.set(id, m);
   return m;

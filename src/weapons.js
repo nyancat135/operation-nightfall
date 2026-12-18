@@ -29,11 +29,11 @@ export const WEAPON_DEFS = [
     id: 'ak', name: 'AK-47', short: 'AK-47', type: 'gun', mode: 'AUTO', key: '2',
     magSize: 30, reserve: 120, rpm: 600, damage: 40, pellets: 1,
     spread: 1.45, adsSpread: 0.30, reloadTime: 2.25, range: 150, falloffStart: 28,
-    recoilPitch: 0.0155, recoilYaw: 0.0062, adsFov: 34, cycleTime: 0.14, shake: 0.3,
+    recoilPitch: 0.0155, recoilYaw: 0.0062, adsFov: 40, cycleTime: 0.14, shake: 0.3,
     viewPos: [0.17, -0.18, -0.49], adsPos: [0.0, -0.10, -0.42], viewScale: 0.92,
     rightHand: [0.0, -0.12, 0.055], leftHand: [0.0, -0.065, -0.26],
-    sound: 'ak', tracer: 0xffc46a, muzzleScale: 1.1, scope: 'pso', scopeName: '4× PSO',
-    model: 'assaultrifle-2', scopeModel: 'scope-2', icon: '/assets/guns/icons/assaultrifle-2.webp',
+    sound: 'ak', tracer: 0xffc46a, muzzleScale: 1.1,
+    model: 'assaultrifle-2', icon: '/assets/guns/icons/assaultrifle-2.webp',
   },
   {
     id: 'mp5', name: 'MP5 SMG', short: 'MP5', type: 'gun', mode: 'AUTO', key: '3',
@@ -248,25 +248,45 @@ export function buildWeaponModel(def) {
   return group;
 }
 
-/* First-person gloved hands + sleeves, built in weapon model space. */
+/* First-person hands + sleeves, built in weapon model space. The skin and
+   uniform colours come from the chosen soldier (see setHandLook). */
 function makeHand(M, side) {
   const h = new THREE.Group();
   const sx = side === 'right' ? 1 : -1;
-  addRBox(h, M.glove, 0.078, 0.088, 0.1, 0, 0, 0, 0.022);
-  addRBox(h, M.glovePad, 0.062, 0.022, 0.056, 0, 0.05, -0.005, 0.01);
+  addRBox(h, M.skin, 0.078, 0.088, 0.1, 0, 0, 0, 0.022);
+  addRBox(h, M.skinShade, 0.062, 0.022, 0.056, 0, 0.05, -0.005, 0.01);
   for (let i = 0; i < 4; i++) {
-    addRBox(h, M.glove, 0.017, 0.066, 0.052, -0.028 + i * 0.019, -0.008, -0.062, 0.008, 0.25);
-    addRBox(h, M.glovePad, 0.016, 0.02, 0.032, -0.028 + i * 0.019, 0.028, -0.055, 0.007, 0.25);
+    addRBox(h, M.skin, 0.017, 0.066, 0.052, -0.028 + i * 0.019, -0.008, -0.062, 0.008, 0.25);
+    addRBox(h, M.skinShade, 0.016, 0.02, 0.032, -0.028 + i * 0.019, 0.028, -0.055, 0.007, 0.25);
   }
-  addRBox(h, M.glove, 0.024, 0.054, 0.06, sx * 0.045, 0.012, -0.02, 0.01, 0, 0, sx * -0.35);
-  addRBox(h, M.glovePad, 0.085, 0.02, 0.03, 0, -0.048, 0.0, 0.008);
-  addRBox(h, M.glovePad, 0.08, 0.012, 0.03, 0, 0.032, 0.04, 0.006);
+  addRBox(h, M.skin, 0.024, 0.054, 0.06, sx * 0.045, 0.012, -0.02, 0.01, 0, 0, sx * -0.35);
+  addRBox(h, M.skinShade, 0.085, 0.02, 0.03, 0, -0.048, 0.0, 0.008);
+  addRBox(h, M.skinShade, 0.08, 0.012, 0.03, 0, 0.032, 0.04, 0.006);
   addRBox(h, M.sleeve, 0.104, 0.104, 0.1, 0, -0.01, 0.1, 0.024);
   addRBox(h, M.sleeveCamo, 0.112, 0.112, 0.24, 0, -0.01, 0.25, 0.03);
-  addRBox(h, M.glovePad, 0.11, 0.11, 0.038, 0, -0.01, 0.075, 0.014);
+  addRBox(h, M.cuff, 0.11, 0.11, 0.038, 0, -0.01, 0.075, 0.014);
   addBox(h, M.rubber, 0.114, 0.016, 0.022, 0, 0.045, 0.2);
   addTorus(h, M.rubber, 0.026, 0.006, sx * 0.052, 0.0, 0.1, 0, 0, 0, 6, 14);
   return h;
+}
+
+/* Current first-person arm colours (for tests and debugging). */
+export function getHandLook() {
+  const M = getGunMats();
+  if (!M) return null;
+  const hex = (m) => (m ? `#${m.color.getHexString()}` : '');
+  return { skin: hex(M.skin), skinShade: hex(M.skinShade), sleeve: hex(M.sleeve), forearm: hex(M.sleeveCamo), cuff: hex(M.cuff) };
+}
+
+/* First-person arm look for the chosen soldier: skin, shaded skin, sleeve, forearm and cuff. */
+export function setHandLook(look) {
+  const M = getGunMats();
+  if (!M || !look) return;
+  if (look.skin && M.skin) M.skin.color.set(look.skin);
+  if (look.skinShade && M.skinShade) M.skinShade.color.set(look.skinShade);
+  if (look.sleeve && M.sleeve) M.sleeve.color.set(look.sleeve);
+  if (look.forearm && M.sleeveCamo) M.sleeveCamo.color.set(look.forearm);
+  if (look.cuff && M.cuff) M.cuff.color.set(look.cuff);
 }
 
 export function buildHands(def) {

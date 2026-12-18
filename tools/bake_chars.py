@@ -217,6 +217,15 @@ class Packer:
         self.accessors.append(na)
         return len(self.accessors) - 1
 
+    def add_vec3(self, rows, target=None):
+        flat = [float(x) for r in rows for x in r]
+        data = struct.pack('<' + 'f' * len(flat), *flat)
+        view = self.add_raw(data, target)
+        mins = [min(r[k] for r in rows) for k in range(3)]
+        maxs = [max(r[k] for r in rows) for k in range(3)]
+        self.accessors.append({'bufferView': view, 'componentType': 5126, 'count': len(rows), 'type': 'VEC3', 'min': mins, 'max': maxs})
+        return len(self.accessors) - 1
+
     def begin_shared(self):
         """All following add_floats data goes into one shared bufferView."""
         while len(self.buf) % 4:
@@ -243,8 +252,9 @@ class Packer:
         return len(self.accessors) - 1
 
 
-def repack_mesh(j, packer, drop_attrs=('TEXCOORD_0',)):
-    """Copy the meshes / materials / skin actually used into a compact layout."""
+def repack_mesh(j, b, packer, drop_attrs=('TEXCOORD_0',), xform=None):
+    """Copy the meshes / materials / skin actually used into a compact layout.
+    xform(pos, normal) can reshape the bind-pose vertices (used to widen the soldiers)."""
     nodes = j['nodes']
     old_meshes = j['meshes']
     old_mats = j.get('materials', [])
@@ -266,7 +276,13 @@ def repack_mesh(j, packer, drop_attrs=('TEXCOORD_0',)):
             for k, ai in prim['attributes'].items():
                 if k in drop_attrs:
                     continue
-                attrs[k] = packer.copy_accessor(ai)
+                if k == 'POSITION' and xform is not None:
+                    pos = accessor_rows(j, b, ai)
+                    nrm = accessor_rows(j, b, prim['attributes']['NORMAL']) if 'NORMAL' in prim['attributes'] else None
+                    newp = [xform(p, nrm[i] if nrm else (0.0, 1.0, 0.0)) for i, p in enumerate(pos)]
+                    attrs[k] = packer.add_vec3(newp)
+                else:
+                    attrs[k] = packer.copy_accessor(ai)
             np = {'attributes': attrs}
             if 'indices' in prim:
                 np['indices'] = packer.copy_accessor(prim['indices'])
@@ -567,8 +583,49 @@ def decimate_lin(times, vals, tol):
     return keep
 
 
-def bake_soldier(old, src_name, out_name, drop_nodes=()):
+# ----------------------------------------------------------------------------
+# Soldier build: wider torso and legs, thicker arms, so they look solid
+# like real soldiers instead of thin mannequins. Works on the T-pose bind
+# mesh: arms run along X, so only the torso / legs are scaled in X and the
+# arms are thickened around their own axis (their length stays the same).
+# ----------------------------------------------------------------------------
+def soldier_xform(arm_f=1.30, torso_w=1.22, torso_d=1.12):
+    def xf(p, n):
+        x, y, z = p
+        ax = abs(x)
+        if ax <= 0.20:
+            wx = torso_w
+        elif ax >= 0.34:
+            wx = 1.0
+        else:
+            wx = torso_w + (1.0 - torso_w) * (ax - 0.20) / 0.14
+        if y > 1.50 and ax < 0.20:
+            # Head and neck: a small width change only.
+            x *= 1.06
+            z = 0.08 + (z - 0.08) * 1.04
+            k = 0.004
+        else:
+            x *= wx
+            if ax > 0.26:
+                # Arm or hand: thicken the cross-section around the arm axis.
+                f = arm_f if ax <= 0.70 else 1.0 + (arm_f - 1.0) * 0.45
+                y = 1.465 + (y - 1.465) * f
+                z = 0.10 + (z - 0.10) * f
+                k = 0.004
+            else:
+                # Torso, legs and boots.
+                z = 0.06 + (z - 0.06) * torso_d
+                k = 0.008
+        return (x + n[0] * k, y + n[1] * k, z + n[2] * k)
+    return xf
+
+
+def bake_soldier(old, src_name, out_name, drop_nodes=(), widen=None, skin=None):
     j, b = load_gltf(os.path.join(SRC, src_name))
+    if skin is not None:
+        for mat in j.get('materials', []):
+            if mat.get('name') == 'Skin':
+                mat['pbrMetallicRoughness']['baseColorFactor'] = list(skin)
     rig = NewRig(j, b, drop_nodes=drop_nodes)
     # mapping: new node index -> old joint index
     name_map = bone_map()
@@ -680,7 +737,7 @@ def bake_soldier(old, src_name, out_name, drop_nodes=()):
     # write accessors + animations
     packer = Packer(j, b)
     j['skins'], old_ibm = j['skins'], j['skins'][0]['inverseBindMatrices']
-    repack_mesh(j, packer)
+    repack_mesh(j, b, packer, xform=widen)
     packer.begin_shared()
     animations = []
     for clip_name, anim_tracks in tracks_out:
@@ -741,8 +798,8 @@ def main():
     old = OldRig()
     print(f'old clips: {len(old.clips)}')
     print('soldiers:')
-    bake_soldier(old, 'men_swat.gltf', 'soldier_m.glb', drop_nodes=('Pistol',))
-    bake_soldier(old, 'women_soldier.gltf', 'soldier_f.glb')
+    bake_soldier(old, 'men_swat.gltf', 'soldier_m.glb', drop_nodes=('Pistol',), widen=soldier_xform(arm_f=1.30))
+    bake_soldier(old, 'women_soldier.gltf', 'soldier_f.glb', widen=soldier_xform(arm_f=1.36), skin=(0.70, 0.50, 0.34, 1.0))
     print('zombies:')
     bake_zombie('zombie_basic.gltf', 'zombie_a.glb')
     bake_zombie('zombie_chubby.gltf', 'zombie_b.glb')

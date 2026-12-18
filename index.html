@@ -130,6 +130,14 @@
                   <span class="map-tag">CUSTOM · 0–20 BOTS · TRAINING RANGE · SANDBOX</span>
                 </span>
               </button>
+              <button class="map-card map-card-bf" data-map="battlefield" type="button">
+                <span class="map-art battlefield" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Battlefield</span>
+                  <span class="map-desc">Big open war map with hills, buildings, three flags and guns to find.</span>
+                  <span class="map-tag">BATTLEFIELD MODE · BLUE VS RED · FIRST TO 30</span>
+                </span>
+              </button>
             </div>
             <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
 
@@ -141,6 +149,7 @@
                 <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
                 <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
                 <button class="mode-card mode-card-gg" data-mode="gungame" type="button"><span class="mode-name">Gun Game</span><span class="mode-desc">40 guns · new gun per kill</span></button>
+                <button class="mode-card mode-card-bf" data-mode="battlefield" type="button"><span class="mode-name">Battlefield</span><span class="mode-desc">Blue vs Red · flags · gun pickups</span></button>
               </div>
               <div id="modeNote" class="mode-note"></div>
             </div>
@@ -264,6 +273,23 @@
           <span class="mc-dot"></span>
           <span id="missionText">RANGE · 0 PTS · 0%</span>
         </div>
+
+        <!-- Battlefield: team score bar, flag markers and gun pickup prompt -->
+        <div id="bfBar" class="bf-bar hidden" aria-hidden="true">
+          <div class="bf-row">
+            <span class="bf-team blue">BLUE</span>
+            <b id="bfBlueScore" class="bf-score blue">0</b>
+            <div class="bf-track"><div id="bfBlueFill" class="bf-fill blue"></div><div id="bfRedFill" class="bf-fill red"></div></div>
+            <b id="bfRedScore" class="bf-score red">0</b>
+            <span class="bf-team red">RED</span>
+          </div>
+          <div class="bf-meta">
+            <span id="bfGoal">FIRST TO 30</span>
+            <span class="bf-flags"><span class="bf-flag" data-flag="A">A</span><span class="bf-flag" data-flag="B">B</span><span class="bf-flag" data-flag="C">C</span></span>
+          </div>
+        </div>
+        <div id="bfMarkers" class="bf-markers hidden" aria-hidden="true"></div>
+        <button id="pickupPrompt" class="pickup-prompt hidden" type="button"><kbd>E</kbd><span id="pickupText">PICK UP</span></button>
 
         <div id="hintToast" class="toast">
           Click the view to capture the mouse — or drag to look. Press 1–5 for guns, G to draw, V for first person, B for emotes.
@@ -575,12 +601,12 @@
       <!-- Gun Game win screen -->
       <div id="ggWin" class="gg-win hidden" aria-hidden="true">
         <div class="gg-win-card" role="dialog" aria-modal="true" aria-label="Gun Game win">
-          <div class="gg-win-kicker">GUN GAME COMPLETE · ALL 40 GUNS</div>
-          <div class="gg-win-title">YOU WIN!</div>
-          <p class="gg-win-sub">You worked through every gun, from the first pistol to the last sniper rifle.</p>
+          <div id="winKicker" class="gg-win-kicker">GUN GAME COMPLETE · ALL 40 GUNS</div>
+          <div id="winTitle" class="gg-win-title">YOU WIN!</div>
+          <p id="winSub" class="gg-win-sub">You worked through every gun, from the first pistol to the last sniper rifle.</p>
           <div class="gg-win-stats">
-            <span>FINAL SCORE <b id="ggWinScore">0</b></span>
-            <span>KILLS <b id="ggWinKills">40</b></span>
+            <span><span id="winStatL1">FINAL SCORE</span> <b id="ggWinScore">0</b></span>
+            <span><span id="winStatL2">KILLS</span> <b id="ggWinKills">40</b></span>
           </div>
           <div class="gg-win-btns">
             <button id="ggWinAgain" class="gg-win-btn primary" type="button">PLAY AGAIN</button>

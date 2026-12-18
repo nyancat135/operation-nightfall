@@ -1978,3 +1978,89 @@ body.gungame .wp-icon { display: none; }
   #menuGame .enter-row { margin-bottom: 10px; }
   #menuGame .overlay-inner, #overlay.on-game .overlay-inner { padding-top: 14px; padding-bottom: 14px; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Battlefield mode: mode card, map card, score bar, markers, pickup   */
+/* ------------------------------------------------------------------ */
+.mode-card-bf.active {
+  border-color: rgba(120, 170, 255, 0.95);
+  background: linear-gradient(100deg, rgba(60, 120, 255, 0.3), rgba(220, 60, 50, 0.2));
+  box-shadow: 0 0 0 2px rgba(90, 150, 255, 0.16);
+}
+.map-picker .map-card[data-map="battlefield"] {
+  grid-column: 1 / -1;
+  background: linear-gradient(100deg, rgba(52, 74, 44, 0.72), rgba(14, 14, 18, 0.62));
+}
+.map-picker .map-card[data-map="battlefield"].active {
+  background: linear-gradient(100deg, rgba(90, 150, 255, 0.26), rgba(220, 80, 60, 0.16));
+}
+.map-art.battlefield { background: linear-gradient(180deg, #8fb6e0 0%, #c9dcec 46%, #5f7a3e 47%, #3d5228 100%); }
+.map-art.battlefield::before {
+  content: ""; position: absolute; left: 16%; top: 20%; width: 22px; height: 22px; border-radius: 50%;
+  background: #ffd27a; box-shadow: 0 0 14px rgba(255, 210, 122, 0.9);
+}
+.map-art.battlefield::after {
+  content: ""; position: absolute; left: 50%; top: 30%; width: 3px; height: 34%; margin-left: -1.5px; background: #e9e5d8;
+  box-shadow: 8px 0 0 -1px #e03a2f, -8px 0 0 -1px #2f6fe0;
+}
+.mission-chip[data-map="battlefield"] { border-color: rgba(140, 180, 255, 0.5); color: #e6efff; }
+.mission-chip[data-map="battlefield"] .mc-dot { background: #5f9bff; box-shadow: 0 0 8px rgba(90, 150, 255, 0.9); }
+
+.bf-bar {
+  position: absolute; top: 100px; left: 50%;
+  transform: translateX(-50%) scale(var(--ui-scale, 1)); transform-origin: top center;
+  width: min(440px, 46vw); padding: 7px 12px 6px; border-radius: 12px;
+  border: 1px solid rgba(255, 214, 166, 0.22); background: var(--panel); backdrop-filter: blur(10px);
+  display: flex; flex-direction: column; gap: 5px; z-index: 6;
+}
+.bf-bar.hidden { display: none; }
+.bf-row { display: flex; align-items: center; gap: 8px; }
+.bf-team { font-family: var(--mono); font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; }
+.bf-team.blue { color: #8fb8ff; }
+.bf-team.red { color: #ff9a8a; }
+.bf-score { font-family: var(--mono); font-size: 17px; font-weight: 800; min-width: 26px; text-align: center; }
+.bf-score.blue { color: #9cc2ff; }
+.bf-score.red { color: #ff9a8a; }
+.bf-track { position: relative; flex: 1; height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.bf-fill { position: absolute; top: 0; bottom: 0; width: 0%; transition: width 0.25s ease; }
+.bf-fill.blue { left: 0; background: linear-gradient(90deg, #2f6fe0, #6aa6ff); }
+.bf-fill.red { right: 0; background: linear-gradient(270deg, #d83a2c, #ff8a70); }
+.bf-meta { display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-size: 9px; letter-spacing: 0.12em; color: #cfc2af; }
+.bf-flags { display: inline-flex; gap: 5px; }
+.bf-flag {
+  display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.08); color: #e9e2d6; font-weight: 800; font-size: 10px;
+}
+.bf-flag.blue { background: #2f6fe0; border-color: #8fb8ff; color: #fff; }
+.bf-flag.red { background: #d83a2c; border-color: #ff9a8a; color: #fff; }
+.bf-markers { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+.bf-markers.hidden { display: none; }
+.bf-marker {
+  position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  font-family: var(--mono); font-size: 9px; font-weight: 800; letter-spacing: 0.06em; color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); will-change: transform;
+}
+.bf-marker .bf-m-letter {
+  display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px;
+  border: 2px solid #cfd3d8; background: rgba(20, 22, 28, 0.82); color: #e9e2d6; font-size: 12px;
+}
+.bf-marker.blue .bf-m-letter { border-color: #8fb8ff; background: #2f6fe0; color: #fff; }
+.bf-marker.red .bf-m-letter { border-color: #ff9a8a; background: #d83a2c; color: #fff; }
+.bf-marker .bf-m-dist { font-size: 8.5px; opacity: 0.9; }
+.pickup-prompt {
+  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%);
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 99px;
+  border: 1px solid rgba(255, 210, 130, 0.8); background: rgba(20, 18, 14, 0.86); color: #ffe9c4;
+  font-family: var(--mono); font-size: 11px; font-weight: 800; letter-spacing: 0.1em; cursor: pointer; z-index: 8; backdrop-filter: blur(8px);
+}
+.pickup-prompt.hidden { display: none; }
+.pickup-prompt kbd { height: 20px; min-width: 20px; padding: 0 5px; border-radius: 5px; background: #ffbe5a; color: #1b1208; font-weight: 800; }
+body.mode-battlefield .wslot[data-slot="2"],
+body.mode-battlefield .wslot[data-slot="3"],
+body.mode-battlefield .wslot[data-slot="4"],
+body.mode-battlefield .wslot[data-slot="5"],
+body.mode-battlefield .wslot[data-slot="6"] { display: none; }
+@media (max-height: 560px) {
+  .bf-bar { top: 88px; padding: 5px 10px 4px; }
+  .pickup-prompt { bottom: 96px; }
+}

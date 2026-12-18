@@ -1,4 +1,8 @@
-/* Tiny WebAudio synth for weapon sounds. No audio files needed. */
+/* WebAudio gun synth: layered shots (crack + body + thump + tail + action).
+   No audio files are loaded, so the game stays small and fast on phones.
+   Every gun has fixed parameters and uses the same noise buffer, so the same
+   gun always sounds the same. A compressor on the master bus keeps loud shots
+   from clipping and keeps them balanced with footsteps and other effects. */
 let ctx = null;
 let master = null;
 let noiseBuf = null;
@@ -20,8 +24,15 @@ export function initAudio() {
     ctx = new AC();
     master = ctx.createGain();
     applyGain();
-    master.connect(ctx.destination);
-    const len = Math.floor(ctx.sampleRate * 1.2);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 20;
+    comp.ratio.value = 5;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.18;
+    master.connect(comp);
+    comp.connect(ctx.destination);
+    const len = Math.floor(ctx.sampleRate * 1.5);
     noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -55,7 +66,7 @@ export function getVolume() {
   return Math.round(volume * 100);
 }
 
-function noise({ dur = 0.2, freq = 2000, q = 0.8, type = 'lowpass', gain = 0.5, when = 0, sweepTo = null, attack = 0.002 }) {
+function noise({ dur = 0.2, freq = 2000, q = 0.8, type = 'lowpass', gain = 0.5, when = 0, sweepTo = null, attack = 0.002, hold = 0 }) {
   if (!ctx || muted) return;
   try {
     const t0 = ctx.currentTime + when;
@@ -69,7 +80,8 @@ function noise({ dur = 0.2, freq = 2000, q = 0.8, type = 'lowpass', gain = 0.5, 
     f.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(gain, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + attack);
+    if (hold > 0) g.gain.setValueAtTime(Math.max(0.0002, gain), t0 + Math.min(dur * 0.9, attack + hold));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(f);
     f.connect(g);
@@ -81,7 +93,7 @@ function noise({ dur = 0.2, freq = 2000, q = 0.8, type = 'lowpass', gain = 0.5, 
   }
 }
 
-function tone({ f0 = 120, f1 = 45, dur = 0.15, gain = 0.5, when = 0, type = 'sine' }) {
+function tone({ f0 = 120, f1 = 45, dur = 0.15, gain = 0.5, when = 0, type = 'sine', attack = 0.004 }) {
   if (!ctx || muted) return;
   try {
     const t0 = ctx.currentTime + when;
@@ -91,7 +103,7 @@ function tone({ f0 = 120, f1 = 45, dur = 0.15, gain = 0.5, when = 0, type = 'sin
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g);
     g.connect(master);
@@ -102,56 +114,56 @@ function tone({ f0 = 120, f1 = 45, dur = 0.15, gain = 0.5, when = 0, type = 'sin
   }
 }
 
+/* One gunshot = sharp crack + filtered noise body + low thump + short tail + action clack. */
+function shot({ crack = 0, crackF = 4200, body = 0.6, bodyF = 2200, bodyTo = 600, bodyDur = 0.16, thump = 0.55, thumpF = 150, thumpTo = 50, thumpDur = 0.12, tail = 0.1, tailF = 700, tailDur = 0.25, clack = 0, clackF = 1700, clackWhen = 0.03 }, vol) {
+  const v = (g) => g * vol;
+  if (crack > 0) noise({ dur: 0.03, freq: crackF, q: 0.6, gain: v(crack), type: 'highpass', attack: 0.0008 });
+  noise({ dur: bodyDur, freq: bodyF, q: 0.7, gain: v(body), sweepTo: bodyTo, attack: 0.0015, hold: bodyDur * 0.12 });
+  tone({ f0: thumpF, f1: thumpTo, dur: thumpDur, gain: v(thump), attack: 0.002 });
+  if (tail > 0) noise({ dur: tailDur, freq: tailF, q: 0.5, gain: v(tail), when: 0.035, attack: 0.02, sweepTo: tailF * 0.45 });
+  if (clack > 0) {
+    noise({ dur: 0.035, freq: clackF, q: 3.2, gain: v(clack), when: clackWhen, type: 'bandpass' });
+    noise({ dur: 0.03, freq: clackF * 1.5, q: 4, gain: v(clack * 0.6), when: clackWhen + 0.035, type: 'bandpass' });
+  }
+}
+
 export function playShot(kind, vol = 1) {
   if (!ctx || muted) return;
-  const v = (g) => g * vol;
   switch (kind) {
-    case 'm4':
-      noise({ dur: 0.16, freq: 2600, q: 0.7, gain: v(0.55) });
-      noise({ dur: 0.05, freq: 5200, q: 0.6, gain: v(0.3), type: 'highpass' });
-      tone({ f0: 150, f1: 48, dur: 0.13, gain: v(0.5) });
-      break;
-    case 'ak':
-      noise({ dur: 0.22, freq: 1700, q: 0.8, gain: v(0.62) });
-      noise({ dur: 0.06, freq: 4200, q: 0.6, gain: v(0.28), type: 'highpass' });
-      tone({ f0: 115, f1: 38, dur: 0.18, gain: v(0.6) });
-      break;
-    case 'mp5':
-      noise({ dur: 0.11, freq: 3200, q: 0.7, gain: v(0.42) });
-      noise({ dur: 0.04, freq: 6000, q: 0.6, gain: v(0.22), type: 'highpass' });
-      tone({ f0: 180, f1: 60, dur: 0.09, gain: v(0.35) });
-      break;
-    case 'spas':
-      noise({ dur: 0.38, freq: 1200, q: 0.6, gain: v(0.75) });
-      noise({ dur: 0.08, freq: 3600, q: 0.5, gain: v(0.35), type: 'highpass' });
-      tone({ f0: 90, f1: 30, dur: 0.3, gain: v(0.7) });
-      // pump action
-      noise({ dur: 0.05, freq: 1800, q: 2.0, gain: v(0.18), when: 0.42, type: 'bandpass' });
-      noise({ dur: 0.06, freq: 1300, q: 2.0, gain: v(0.2), when: 0.56, type: 'bandpass' });
-      break;
-    case 'sniper':
-      noise({ dur: 0.55, freq: 1500, q: 0.5, gain: v(0.8) });
-      noise({ dur: 0.1, freq: 4200, q: 0.5, gain: v(0.35), type: 'highpass' });
-      tone({ f0: 85, f1: 26, dur: 0.45, gain: v(0.75) });
-      noise({ dur: 0.5, freq: 700, q: 0.4, gain: v(0.16), when: 0.12 });
-      // bolt cycle
-      noise({ dur: 0.05, freq: 2000, q: 2.5, gain: v(0.16), when: 0.72, type: 'bandpass' });
-      noise({ dur: 0.05, freq: 1500, q: 2.5, gain: v(0.16), when: 0.9, type: 'bandpass' });
-      break;
     case 'pistol':
-      noise({ dur: 0.09, freq: 3400, q: 0.8, gain: v(0.46) });
-      noise({ dur: 0.035, freq: 6400, q: 0.6, gain: v(0.24), type: 'highpass' });
-      tone({ f0: 220, f1: 75, dur: 0.08, gain: v(0.36) });
+      // Short bright pop.
+      shot({ crack: 0.5, crackF: 3600, body: 0.5, bodyF: 2400, bodyTo: 800, bodyDur: 0.1, thump: 0.46, thumpF: 250, thumpTo: 90, thumpDur: 0.07, tail: 0.08, tailF: 900, tailDur: 0.18, clack: 0.16, clackF: 2400, clackWhen: 0.025 }, vol);
       break;
     case 'revolver':
-      noise({ dur: 0.24, freq: 1900, q: 0.6, gain: v(0.72) });
-      noise({ dur: 0.07, freq: 4300, q: 0.5, gain: v(0.32), type: 'highpass' });
-      tone({ f0: 105, f1: 34, dur: 0.2, gain: v(0.66) });
-      noise({ dur: 0.04, freq: 2600, q: 3, gain: v(0.14), when: 0.3, type: 'bandpass' });
+      // Heavier pop with a longer low end and a cylinder click.
+      shot({ crack: 0.42, crackF: 3800, body: 0.66, bodyF: 1900, bodyTo: 520, bodyDur: 0.2, thump: 0.68, thumpF: 150, thumpTo: 48, thumpDur: 0.15, tail: 0.11, tailF: 750, tailDur: 0.3, clack: 0.14, clackF: 1900, clackWhen: 0.3 }, vol);
+      break;
+    case 'mp5':
+      // Tight, dry rattle.
+      shot({ crack: 0.42, crackF: 4400, body: 0.42, bodyF: 2900, bodyTo: 1100, bodyDur: 0.075, thump: 0.34, thumpF: 210, thumpTo: 85, thumpDur: 0.055, tail: 0.05, tailF: 1000, tailDur: 0.12, clack: 0.2, clackF: 1800, clackWhen: 0.02 }, vol);
+      break;
+    case 'm4':
+      // Sharp rifle crack with a tight body.
+      shot({ crack: 0.52, crackF: 4600, body: 0.6, bodyF: 2500, bodyTo: 650, bodyDur: 0.14, thump: 0.54, thumpF: 165, thumpTo: 55, thumpDur: 0.11, tail: 0.1, tailF: 800, tailDur: 0.24, clack: 0.16, clackF: 2000, clackWhen: 0.03 }, vol);
+      break;
+    case 'ak':
+      // Deeper, rounder bang.
+      shot({ crack: 0.44, crackF: 3600, body: 0.68, bodyF: 1750, bodyTo: 430, bodyDur: 0.2, thump: 0.68, thumpF: 122, thumpTo: 42, thumpDur: 0.16, tail: 0.12, tailF: 650, tailDur: 0.32, clack: 0.18, clackF: 1500, clackWhen: 0.035 }, vol);
+      break;
+    case 'spas':
+      // Big boom, then the pump action.
+      shot({ crack: 0.4, crackF: 3000, body: 0.84, bodyF: 1150, bodyTo: 220, bodyDur: 0.4, thump: 0.84, thumpF: 96, thumpTo: 30, thumpDur: 0.3, tail: 0.14, tailF: 520, tailDur: 0.45 }, vol);
+      noise({ dur: 0.06, freq: 1700, q: 2.4, gain: 0.22 * vol, when: 0.42, type: 'bandpass' });
+      noise({ dur: 0.07, freq: 1200, q: 2.2, gain: 0.24 * vol, when: 0.56, type: 'bandpass' });
+      break;
+    case 'sniper':
+      // Heavy crack with a long boom and bolt cycle.
+      shot({ crack: 0.66, crackF: 5200, body: 0.84, bodyF: 1450, bodyTo: 300, bodyDur: 0.5, thump: 0.84, thumpF: 82, thumpTo: 24, thumpDur: 0.45, tail: 0.16, tailF: 560, tailDur: 0.7 }, vol);
+      noise({ dur: 0.06, freq: 2100, q: 2.6, gain: 0.18 * vol, when: 0.72, type: 'bandpass' });
+      noise({ dur: 0.06, freq: 1500, q: 2.6, gain: 0.18 * vol, when: 0.9, type: 'bandpass' });
       break;
     default:
-      noise({ dur: 0.16, freq: 2400, gain: v(0.5) });
-      tone({ f0: 140, f1: 45, dur: 0.12, gain: v(0.45) });
+      shot({ crack: 0.45, crackF: 4200, body: 0.58, bodyF: 2300, bodyTo: 650, bodyDur: 0.15, thump: 0.5, thumpF: 150, thumpTo: 50, thumpDur: 0.12, tail: 0.09, tailF: 750, tailDur: 0.22 }, vol);
   }
 }
 
@@ -180,14 +192,23 @@ export function playHit() {
 }
 
 export function playEmpty() {
-  noise({ dur: 0.035, freq: 2400, q: 3.0, gain: 0.22, type: 'bandpass' });
+  // Dry fire: firing pin click, then the spring ping.
+  noise({ dur: 0.022, freq: 2800, q: 5, gain: 0.3, type: 'bandpass', attack: 0.0008 });
+  noise({ dur: 0.03, freq: 1700, q: 4, gain: 0.16, when: 0.02, type: 'bandpass' });
+  tone({ f0: 320, f1: 170, dur: 0.03, gain: 0.1, attack: 0.001 });
 }
 
 export function playReload(dur = 2) {
-  noise({ dur: 0.05, freq: 1700, q: 2.5, gain: 0.22, when: 0.12, type: 'bandpass' });
-  noise({ dur: 0.07, freq: 1100, q: 2.0, gain: 0.26, when: Math.max(0.3, dur * 0.55), type: 'bandpass' });
-  noise({ dur: 0.05, freq: 2200, q: 2.5, gain: 0.24, when: Math.max(0.45, dur - 0.28), type: 'bandpass' });
-  noise({ dur: 0.06, freq: 1500, q: 2.0, gain: 0.26, when: Math.max(0.5, dur - 0.12), type: 'bandpass' });
+  // Magazine release, magazine out, magazine in, bolt / slide rack.
+  noise({ dur: 0.03, freq: 2400, q: 4, gain: 0.24, when: 0.1, type: 'bandpass' });
+  noise({ dur: 0.12, freq: 1500, q: 1.6, gain: 0.16, when: 0.16, type: 'bandpass', sweepTo: 700 });
+  const inT = Math.max(0.32, dur * 0.55);
+  noise({ dur: 0.05, freq: 1300, q: 2.4, gain: 0.28, when: inT, type: 'bandpass' });
+  tone({ f0: 150, f1: 70, dur: 0.06, gain: 0.22, when: inT });
+  const rackT = Math.max(0.48, dur - 0.3);
+  noise({ dur: 0.05, freq: 2300, q: 3, gain: 0.26, when: rackT, type: 'bandpass' });
+  noise({ dur: 0.07, freq: 1600, q: 2.4, gain: 0.28, when: rackT + 0.11, type: 'bandpass' });
+  tone({ f0: 190, f1: 90, dur: 0.05, gain: 0.16, when: rackT + 0.11 });
 }
 
 export function playDraw() {
