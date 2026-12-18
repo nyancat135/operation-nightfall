@@ -16,6 +16,7 @@ import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
 import { applyNamedPbr } from './textures.js';
 import { buildMedkitModel } from './medkit.js';
 import { buildSupplyCrate } from './supply.js';
+import { Net, makeRoomCode, normalizeCode } from './multiplayer.js';
 import {
   initAudio, toggleMute, setMuted, setVolume, playShot, playKnife, playHit, playEmpty, playReload, playDraw, playHolster, playHurt,
   playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup, playFanfare,
@@ -1436,6 +1437,7 @@ function cycleWeapon(dir) {
 }
 
 function setFirstPerson(on, silent = false) {
+  if (gameMode === 'multiplayer' && mp.active && !on) return;
   if (view.first === on) return;
   view.first = on;
   if (on) {
@@ -1542,6 +1544,7 @@ function tryFire() {
   const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
   const pellets = def.pellets || 1;
   for (let p = 0; p < pellets; p++) fireBullet(def, spreadRad);
+  if (gameMode === 'multiplayer') mpFlushShot(def);
   if (a.mag === 0 && a.reserve > 0) weapon.autoReloadAt = elapsed + 0.4;
 }
 
@@ -1562,6 +1565,9 @@ function swingKnife() {
   } else {
     camera.getWorldDirection(forward);
     origin.set(player.pos.x, player.pos.y + 1.45, player.pos.z);
+  }
+  if (gameMode === 'multiplayer' && mp.active && !mp.linkLost) {
+    mpSend({ t: 'knife', w: def.id, o: [origin.x, origin.y, origin.z], d: [forward.x, forward.y, forward.z], r: def.range });
   }
   let hitAny = false;
   for (const t of targets) {
@@ -1609,6 +1615,7 @@ function fireBullet(def, spreadRad) {
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
   }
   const maxDist = def.range || 120;
+  if (gameMode === 'multiplayer' && mp.active) mp.pellets.push([origin.x, origin.y, origin.z, dir.x, dir.y, dir.z]);
   const wallHit = raycastWorld(origin, dir, maxDist);
   let hitDist = wallHit.hit ? wallHit.dist : maxDist;
   const hitPoint = wallHit.hit
@@ -2621,7 +2628,7 @@ loadSandboxConfig();
 /* ------------------------------------------------------------------ */
 /* Game modes: Classic, Zombie Endless, Zombie Waves, Nightmare        */
 /* ------------------------------------------------------------------ */
-const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true, battlefield: true };
+const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true, battlefield: true, multiplayer: true };
 const MODE_KEY = 'nightfall_mode_v1';
 let gameMode = 'classic';
 try {
@@ -2630,6 +2637,7 @@ try {
 } catch (e) { /* ignore */ }
 function saveGameMode() { try { localStorage.setItem(MODE_KEY, gameMode); } catch (e) { /* ignore */ } }
 function isZombieMode() { return gameMode === 'endless' || gameMode === 'waves' || gameMode === 'nightmare' || gameMode === 'gungame'; }
+function isMultiplayer() { return gameMode === 'multiplayer'; }
 let currentMapSpawns = [];
 let zombieSerial = 0;
 let zombieKills = 0;
@@ -2640,6 +2648,7 @@ let endlessT = 0, endlessNext = 0;
 function modeNoteText() {
   if (gameMode === 'classic') return '';
   if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
+  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only, first to 5 kills wins. Works on all 8 maps.';
   if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and any Sandbox bots you set in the setup panel count too. Uses Sandbox Yard.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
@@ -2654,8 +2663,15 @@ function updateModeUi() {
   document.body.classList.toggle('mode-zombie', isZombieMode());
   document.body.classList.toggle('gungame', gameMode === 'gungame');
   document.body.classList.toggle('mode-battlefield', gameMode === 'battlefield');
-  if (gameMode !== 'gungame' && gameMode !== 'battlefield' && ggWinOpen) hideGunGameWin();
+  document.body.classList.toggle('mode-mp', gameMode === 'multiplayer');
+  if (gameMode !== 'gungame' && gameMode !== 'battlefield' && gameMode !== 'multiplayer' && ggWinOpen) hideGunGameWin();
   if (gameMode !== 'battlefield' && bf.wonOpen) { bf.wonOpen = false; hideGunGameWin(); }
+  if (mpEls.panel) mpEls.panel.classList.toggle('hidden', gameMode !== 'multiplayer');
+  if (mpEls.mapName) mpEls.mapName.textContent = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name.toUpperCase();
+  if (gameMode !== 'multiplayer') {
+    if (mp.net || mp.active || mp.wonOpen) mpCloseAll();
+    if (ggWinMenuBtn && ggWinMenuBtn.textContent !== 'CHANGE MODE / MAP') ggWinMenuBtn.textContent = 'CHANGE MODE / MAP';
+  }
   updateEnterLabel();
 }
 function waveParams(n) {
@@ -2679,7 +2695,7 @@ function waveParams(n) {
 
 function isSandboxMap() { return currentMapId === 'sandbox'; }
 function sandboxLoadoutAllowed(i) {
-  if (!isSandboxMap()) return true;
+  if (!isSandboxMap() || isMultiplayer()) return true;
   return (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all).includes(i);
 }
 function pickBotGunIndex() {
@@ -2724,7 +2740,7 @@ function sandboxAtmosphere() {
 }
 function updateWeaponLockUi() {
   const bfMode = gameMode === 'battlefield';
-  const allowed = isSandboxMap() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all) : null;
+  const allowed = isSandboxMap() && !isMultiplayer() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all) : null;
   for (const b of document.querySelectorAll('#weaponSlots .wslot')) {
     const i = Number(b.dataset.slot);
     const locked = bfMode ? (i > 1 || (i === 1 && bf.carried[1] < 0)) : (!!allowed && !allowed.includes(i));
@@ -2851,6 +2867,7 @@ function shuffleSpawns(spawns) {
 }
 
 function clearMapContent() {
+  mpClearRemote();
   bfClear();
   removeSupplyDrop();
   if (mapRoot && mapRoot.parent) mapRoot.parent.remove(mapRoot);
@@ -2914,7 +2931,10 @@ function loadMap(id) {
     }
     currentMapSpawns = m.enemySpawns || [];
     setupGrid(m.grid);
-    if (currentMapId === 'battlefield') {
+    if (gameMode === 'multiplayer') {
+      // 1v1: no bots, no flags, no pickups. Just the map and the two players.
+      applyMapAtmosphere(m);
+    } else if (currentMapId === 'battlefield') {
       applyMapAtmosphere(m);
       setupBattlefield(m);
     } else if (currentMapId === 'sandbox') {
@@ -2932,7 +2952,7 @@ function loadMap(id) {
       }
     }
   }
-  player.maxHp = currentMapId === 'sandbox' ? sandbox.health : 100;
+  player.maxHp = currentMapId === 'sandbox' && !isMultiplayer() ? sandbox.health : 100;
   player.hp = player.maxHp;
   player.lastDamage = -10;
   player.downT = 0;
@@ -3598,6 +3618,7 @@ function startWave(n) {
 
 function updateGameModes(dt) {
   if (!started) return;
+  if (gameMode === 'multiplayer') { updateMultiplayer(dt); return; }
   if (gameMode === 'battlefield') { updateBattlefield(dt); return; }
   if (!isZombieMode()) return;
   if (gameMode === 'gungame' && gg.won) return;
@@ -4385,6 +4406,953 @@ function updateBattlefieldBot(e, dt) {
   }
   e.y = groundHeight(e.x, e.z);
 }
+
+/* ------------------------------------------------------------------ */
+/* Multiplayer 1v1: rooms, sync, hit feedback, rematch, reconnect      */
+/* ------------------------------------------------------------------ */
+const MP_GOAL = 5;
+const MP_DEFAULT_STATUS = 'Create a room and share the 5-letter code. Your friend types the code and joins. No bots, first person only, first to 5 kills wins.';
+const mp = {
+  net: null, role: null, method: 'cloud', code: '', active: false, linked: false, linkLost: false, weak: false,
+  myScore: 0, theirScore: 0, won: null, wonOpen: false, rematchAsked: false, rematchGot: false,
+  pellets: [], lastStateT: 0, lastRecvT: 0, rtt: 0, pingT: 0, feedT: 0,
+  remote: null, myChar: 'man', theirChar: 'man', spawns: null, waitAct: 'cancel', manualOffer: '', manualReply: '',
+};
+const mpEls = {
+  panel: $('#mpPanel'), mapName: $('#mpMapName'), create: $('#mpCreate'), codeInput: $('#mpCodeInput'), join: $('#mpJoin'),
+  status: $('#mpStatus'), manualToggle: $('#mpManualToggle'), manualBox: $('#mpManualBox'), manualInput: $('#mpManualInput'), manualJoin: $('#mpManualJoin'),
+  bar: $('#mpBar'), myScore: $('#mpMyScore'), theirScore: $('#mpTheirScore'), myFill: $('#mpMyFill'), theirFill: $('#mpTheirFill'),
+  goal: $('#mpGoal'), meta: $('#mpMeta'), feed: $('#mpFeed'),
+  wait: $('#mpWait'), waitTitle: $('#mpWaitTitle'), waitText: $('#mpWaitText'), waitRoomRow: $('#mpWaitRoomRow'), waitRoomCode: $('#mpWaitRoomCode'),
+  waitCopy: $('#mpWaitCopy'), waitCodeBox: $('#mpWaitCodeBox'), waitCodeLabel: $('#mpWaitCodeLabel'), waitCode: $('#mpWaitCode'), waitCopyBox: $('#mpWaitCopyBox'),
+  waitInputRow: $('#mpWaitInputRow'), waitInputLabel: $('#mpWaitInputLabel'), waitInput: $('#mpWaitInput'), waitConnect: $('#mpWaitConnect'),
+  waitMsg: $('#mpWaitMsg'), waitCancel: $('#mpWaitCancel'),
+  lost: $('#mpLost'), lostText: $('#mpLostText'), retry: $('#mpRetry'), leave: $('#mpLeave'),
+};
+
+function mpSetStatus(text, cls = '') {
+  if (!mpEls.status) return;
+  mpEls.status.textContent = text;
+  mpEls.status.className = 'mp-status' + (cls ? ' ' + cls : '');
+}
+
+function mpWaitShow(title, text, opts = {}) {
+  if (!mpEls.wait) return;
+  mpEls.waitTitle.textContent = title;
+  mpEls.waitText.textContent = text;
+  mpEls.wait.classList.remove('hidden');
+  mpEls.wait.setAttribute('aria-hidden', 'false');
+  mpEls.waitRoomRow.classList.toggle('hidden', !opts.room);
+  mpEls.waitCodeBox.classList.toggle('hidden', !opts.codeBox);
+  mpEls.waitInputRow.classList.toggle('hidden', !opts.inputRow);
+  mpEls.waitMsg.textContent = '';
+  mpEls.waitMsg.classList.remove('good');
+  mpEls.waitCancel.textContent = opts.cancel || 'CANCEL';
+  mp.waitAct = opts.act || 'cancel';
+  if (opts.codeLabel) mpEls.waitCodeLabel.textContent = opts.codeLabel;
+  if (opts.inputLabel) mpEls.waitInputLabel.textContent = opts.inputLabel;
+  if (opts.copyLabel) mpEls.waitCopyBox.textContent = opts.copyLabel;
+  if (opts.connectLabel) mpEls.waitConnect.textContent = opts.connectLabel;
+  if (opts.codeValue !== undefined) mpEls.waitCode.value = opts.codeValue;
+  else if (!opts.codeBox) mpEls.waitCode.value = '';
+  if (opts.inputValue !== undefined) mpEls.waitInput.value = opts.inputValue;
+  else if (!opts.inputRow) mpEls.waitInput.value = '';
+}
+
+function mpHideWait() {
+  if (!mpEls.wait) return;
+  mpEls.wait.classList.add('hidden');
+  mpEls.wait.setAttribute('aria-hidden', 'true');
+}
+
+function mpWaitMsg(text, good = false) {
+  if (!mpEls.waitMsg) return;
+  mpEls.waitMsg.textContent = text || '';
+  mpEls.waitMsg.classList.toggle('good', !!good);
+}
+
+function mpHideLost() {
+  if (!mpEls.lost) return;
+  mpEls.lost.classList.add('hidden');
+  mpEls.lost.setAttribute('aria-hidden', 'true');
+}
+
+function mpCopyText(text, btn) {
+  if (!text) return;
+  const done = () => {
+    if (!btn) return;
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = 'COPIED!';
+    clearTimeout(btn._copyT);
+    btn._copyT = setTimeout(() => { btn.textContent = btn.dataset.label || 'COPY'; }, 1500);
+  };
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) done();
+    } catch (e) { /* ignore */ }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+  else fallback();
+}
+
+function mpNewNet() {
+  if (mp.net) { try { mp.net.dispose(false); } catch (e) { /* ignore */ } }
+  mp.net = new Net({ onOpen: mpOnOpen, onMessage: mpOnMessage, onClosed: mpOnClosed, onStatus: mpOnNetStatus });
+  return mp.net;
+}
+
+function mpResetMatchState() {
+  mp.active = false; mp.linked = false; mp.linkLost = false; mp.weak = false;
+  mp.myScore = 0; mp.theirScore = 0; mp.won = null; mp.wonOpen = false; mp.rematchAsked = false; mp.rematchGot = false;
+  mp.pellets.length = 0; mp.lastStateT = 0; mp.lastRecvT = performance.now(); mp.rtt = 0; mp.pingT = 0; mp.feedT = 0;
+  mp.spawns = null; mp.manualOffer = ''; mp.manualReply = '';
+  mpClearRemote();
+  if (mpEls.feed) mpEls.feed.classList.add('hidden');
+}
+
+function mpCreateRoom() {
+  if (!assetsReady || gameMode !== 'multiplayer') return;
+  mpResetMatchState();
+  mp.role = 'host'; mp.method = 'cloud'; mp.myChar = charChoice;
+  const net = mpNewNet();
+  net.host(makeRoomCode());
+  mp.code = net.code;
+  mpEls.waitRoomCode.textContent = mp.code;
+  mpWaitShow('WAITING FOR PLAYER 2', 'Share this room code with your friend. The match starts when they join.', { room: true, cancel: 'CANCEL', act: 'cancel' });
+  mpWaitMsg('Opening room…');
+  mpSetStatus(`OPENING ROOM ${mp.code}…`);
+  mpEls.manualBox.classList.add('hidden');
+}
+
+function mpJoinRoom() {
+  if (!assetsReady || gameMode !== 'multiplayer') return;
+  const code = normalizeCode(mpEls.codeInput.value);
+  if (code.length !== 5) { mpSetStatus('Type the 5-letter room code first.', 'bad'); mpEls.codeInput.focus(); return; }
+  mpResetMatchState();
+  mp.role = 'guest'; mp.method = 'cloud'; mp.myChar = charChoice; mp.code = code;
+  const net = mpNewNet();
+  net.join(code);
+  mpWaitShow('JOINING ROOM', `Looking for room ${code}…`, { cancel: 'CANCEL', act: 'cancel' });
+  mpWaitMsg('Connecting to the room service…');
+  mpSetStatus(`JOINING ROOM ${code}…`);
+}
+
+async function mpManualStart(keep = false) {
+  if (!assetsReady || gameMode !== 'multiplayer') return;
+  if (keep) { mp.linkLost = false; mp.linked = false; mp.pellets.length = 0; mp.manualOffer = ''; mp.manualReply = ''; }
+  else mpResetMatchState();
+  mp.role = 'host'; mp.method = 'manual'; mp.myChar = charChoice;
+  const net = mpNewNet();
+  mpWaitShow('INVITE CODE', 'Copy this invite code and send it to your friend. Then paste their reply code below.', {
+    codeBox: true, codeLabel: 'YOUR INVITE CODE', codeValue: '', copyLabel: 'COPY INVITE CODE',
+    inputRow: true, inputLabel: 'PASTE THE REPLY CODE FROM YOUR FRIEND', connectLabel: 'CONNECT', cancel: 'CANCEL', act: 'cancel',
+  });
+  mpWaitMsg('Making your invite code…');
+  mpSetStatus('MAKING INVITE CODE…');
+  let offer = null;
+  try { offer = await net.manualHost(); } catch (e) { offer = null; }
+  if (mp.net !== net) return;
+  if (!offer) { mpWaitMsg('Could not make an invite code. Try again.'); return; }
+  mp.manualOffer = offer;
+  mpEls.waitCode.value = offer;
+  mpWaitMsg('Invite code ready. Copy it and send it to your friend.', true);
+  mpSetStatus('WAITING FOR YOUR FRIEND TO SEND THE REPLY CODE…');
+}
+
+async function mpManualHostConnect() {
+  if (!mp.net || mp.role !== 'host' || mp.method !== 'manual') return;
+  const code = mpEls.waitInput.value.trim();
+  if (!code) { mpWaitMsg('Paste the reply code from your friend first.'); return; }
+  mpWaitMsg('Connecting…');
+  try { await mp.net.manualHostAccept(code); } catch (e) { mpWaitMsg('That reply code is not valid. Paste the full code from your friend.'); }
+}
+
+async function mpManualJoin() {
+  if (!assetsReady || gameMode !== 'multiplayer') return;
+  const src = (mpEls.waitInput.value || mpEls.manualInput.value || '').trim();
+  if (!src) { mpSetStatus('Paste the invite code from the host first.', 'bad'); mpEls.manualInput.focus(); return; }
+  mpResetMatchState();
+  mp.role = 'guest'; mp.method = 'manual'; mp.myChar = charChoice;
+  const net = mpNewNet();
+  mpWaitShow('MAKING REPLY CODE', 'Reading the invite code from the host…', { cancel: 'CANCEL', act: 'cancel' });
+  mpWaitMsg('Reading the invite code…');
+  mpSetStatus('MAKING REPLY CODE…');
+  let reply = null;
+  try { reply = await net.manualGuestAnswer(src); } catch (e) { reply = null; }
+  if (mp.net !== net) return;
+  if (!reply) { mpWaitMsg('That is not a valid invite code. Ask the host to copy it again.'); mpSetStatus('That is not a valid invite code.', 'bad'); return; }
+  mp.manualReply = reply;
+  mpWaitShow('SEND THIS REPLY CODE', 'Send this reply code back to the host. The match starts when they connect.', {
+    codeBox: true, codeLabel: 'YOUR REPLY CODE', codeValue: reply, copyLabel: 'COPY REPLY CODE', cancel: 'CANCEL', act: 'cancel',
+  });
+  mpWaitMsg('Reply code ready. Copy it and send it to the host.', true);
+  mpSetStatus('WAITING FOR THE HOST TO CONNECT…');
+}
+
+function mpOnNetStatus(state, text) {
+  if (state === 'hosting') {
+    mp.code = text || mp.code;
+    if (mp.active) { mpWaitMsg('Room is open again. Waiting for the other player…', true); return; }
+    if (mpEls.waitRoomCode) mpEls.waitRoomCode.textContent = mp.code;
+    mpWaitMsg('Room is open. Waiting for player 2…', true);
+    mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, 'good');
+  } else if (state === 'joining') {
+    mpWaitMsg(`Looking for room ${mp.code}…`);
+    mpSetStatus(`LOOKING FOR ROOM ${mp.code}…`);
+  } else if (state === 'notfound') {
+    if (mp.active) { mpWaitMsg('The host is not back yet. Press RECONNECT again in a moment.'); return; }
+    mpHideWait();
+    mpSetStatus(`Room ${mp.code} was not found. Check the code and try again.`, 'bad');
+    if (mp.net) { mp.net.dispose(false); mp.net = null; }
+    mp.role = null;
+  } else if (state === 'blocked') {
+    if (mp.role === 'host' && !mp.active) { mpManualStart(); return; }
+    if (mp.role === 'guest' && !mp.active) {
+      mpHideWait();
+      mpSetStatus('Room service is blocked on this network. Paste the host\'s invite code below.', 'bad');
+      mpEls.manualBox.classList.remove('hidden');
+      mpEls.manualInput.focus();
+      return;
+    }
+    mpWaitMsg('Room service is blocked. Use the invite code method.');
+  } else if (state === 'error') {
+    mpWaitMsg(text ? `Connection error: ${text}` : 'Connection error. Try again.');
+  } else if (state === 'failed') {
+    mpWaitMsg(mp.active ? 'Could not connect. Ask the host for a new invite code and try again.' : 'Could not connect. Check both codes and try again.');
+  } else if (state === 'linked') {
+    mpWaitMsg('Linked. Starting…', true);
+  } else if (state === 'connecting') {
+    mpWaitMsg('Connecting…');
+  } else if (state === 'reconnecting') {
+    mpSetStatus('Room service reconnecting…');
+  } else if (state === 'weak') {
+    mp.weak = true;
+  }
+}
+
+function mpOnOpen() {
+  mp.linked = true; mp.weak = false;
+  if (mp.active) {
+    mpHideLost();
+    mpWaitShow('RECONNECTING', 'Linked again. Syncing the match…', { cancel: 'LEAVE MATCH', act: 'leave' });
+    mpWaitMsg('Connected. Syncing…', true);
+    if (mp.role === 'host') mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, resume: true });
+    return;
+  }
+  if (mp.role === 'host') {
+    mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, resume: false });
+    mpWaitMsg('Player 2 joined! Starting the match…', true);
+    mpSetStatus('PLAYER 2 JOINED · STARTING…', 'good');
+  } else {
+    mpWaitMsg('Connected! Waiting for the host to start…', true);
+    mpSetStatus('CONNECTED · WAITING FOR THE HOST…', 'good');
+  }
+}
+
+function mpOnClosed(info) {
+  const reason = (info && info.reason) || 'closed';
+  if (!mp.active) {
+    mp.linked = false;
+    if (mp.role === 'host' && mp.method === 'cloud' && mp.net) {
+      mpWaitMsg('Player 2 left. Share the room code again.', false);
+      mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, '');
+    } else if (mp.role === 'guest') {
+      mpHideWait();
+      mpSetStatus('The connection closed. Try to join again.', 'bad');
+    }
+    return;
+  }
+  mpLinkLost(reason);
+}
+
+function mpLinkLost(reason) {
+  if (mp.linkLost) return;
+  mp.linkLost = true; mp.linked = false;
+  mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  const msg = reason === 'left' || reason === 'closed' ? 'The other player left the match.' : reason === 'failed' ? 'The connection failed.' : reason === 'timeout' ? 'The connection timed out.' : 'The link to the other player dropped.';
+  if (mpEls.lostText) mpEls.lostText.textContent = `${msg} You can reconnect or leave.`;
+  if (mpEls.lost) { mpEls.lost.classList.remove('hidden'); mpEls.lost.setAttribute('aria-hidden', 'false'); }
+  mpHideWait();
+  updateMpHud();
+}
+
+function mpReconnect() {
+  if (!mp.net || !mp.role) { mpLeaveToMenu(); return; }
+  mpHideLost();
+  if (mp.method === 'cloud') {
+    mpWaitShow('RECONNECTING', 'Trying to reach the other player…', { cancel: 'LEAVE MATCH', act: 'leave' });
+    if (mp.role === 'host') {
+      // The host room stays open after a drop, so the other player can join the same code again.
+      if (mp.net.peer && !mp.net.peer.destroyed) mpWaitMsg('Room is still open. Waiting for the other player to join…', true);
+      else mp.net.host(mp.code);
+    } else {
+      mp.net.join(mp.code);
+    }
+  } else if (mp.role === 'host') {
+    mpManualStart(true);
+  } else {
+    mpWaitShow('RECONNECT', 'Ask the host for a new invite code, then paste it below.', {
+      inputRow: true, inputLabel: 'PASTE THE NEW INVITE CODE FROM THE HOST', connectLabel: 'CONNECT', cancel: 'LEAVE MATCH', act: 'leave', inputValue: '',
+    });
+  }
+}
+
+function mpOnMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  mp.lastRecvT = performance.now();
+  switch (msg.t) {
+    case 'hello': {
+      if (mp.role !== 'guest') return;
+      mp.theirChar = msg.char === 'woman' ? 'woman' : 'man';
+      if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
+      mpSend({ t: 'ready', char: mp.myChar, resume: !!msg.resume });
+      if (msg.resume) mpWaitMsg('Syncing the match…', true);
+      break;
+    }
+    case 'ready': {
+      if (mp.role !== 'host') return;
+      mp.theirChar = msg.char === 'woman' ? 'woman' : 'man';
+      if (msg.resume && mp.active) {
+        const sp = mp.spawns || { host: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, guest: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, hostYaw: 0, guestYaw: 0 };
+        mpSend({ t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: true, hs: mp.myScore, gs: mp.theirScore });
+        mpResumeMatch();
+      } else {
+        mpHostStart();
+      }
+      break;
+    }
+    case 'start': mpApplyStart(msg); break;
+    case 's': mpOnState(msg); break;
+    case 'shot': mpOnShot(msg); break;
+    case 'knife': mpOnKnife(msg); break;
+    case 'hit': mpOnHitAck(msg); break;
+    case 'win': if (mp.active && !mp.wonOpen) mpWin(false); break;
+    case 'rematchReq':
+      mp.rematchGot = true;
+      if (mp.rematchAsked) mpRematch();
+      else if (mp.wonOpen && winSubEl) winSubEl.textContent = 'Your rival wants a rematch. Press PLAY AGAIN.';
+      break;
+    case 'rematch':
+      if (mp.rematchAsked) mpRematch();
+      else mp.rematchGot = true;
+      break;
+    case 'bye': mpOnClosed({ reason: 'left' }); break;
+    case 'p': mpSend({ t: 'q', ts: msg.ts }); break;
+    case 'q': if (typeof msg.ts === 'number') { mp.rtt = Math.max(0, Math.round(performance.now() - msg.ts)); updateMpHud(); } break;
+    default: break;
+  }
+}
+
+function mpHostStart() {
+  if (mp.role !== 'host' || !mp.net || !mp.net.open) return;
+  const sp = mpPickSpawns();
+  mp.spawns = sp;
+  const msg = { t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: false, hs: 0, gs: 0 };
+  mpSend(msg);
+  mpApplyStart(msg);
+}
+
+function mpPickSpawns() {
+  const hx = spawn.x, hz = spawn.z;
+  let best = null, bestD = -1;
+  for (let dx = -72; dx <= 72; dx += 2.5) {
+    for (let dz = -72; dz <= 72; dz += 2.5) {
+      const x = hx + dx, z = hz + dz;
+      const d = Math.hypot(dx, dz);
+      if (d <= bestD || d < 8) continue;
+      if (!isFreeAt(x, z, 0.7, 0)) continue;
+      if (!isFreeAt(x + 0.6, z, 0.3, 0) || !isFreeAt(x - 0.6, z, 0.3, 0) || !isFreeAt(x, z + 0.6, 0.3, 0) || !isFreeAt(x, z - 0.6, 0.3, 0)) continue;
+      best = { x, z }; bestD = d;
+    }
+  }
+  if (!best) {
+    for (const [ox, oz] of [[10, 0], [0, 10], [-10, 0], [0, -10], [14, 14], [-14, 14], [14, -14], [-14, -14]]) {
+      if (isFreeAt(hx + ox, hz + oz, 0.7, 0)) { best = { x: hx + ox, z: hz + oz }; break; }
+    }
+  }
+  if (!best) best = { x: hx + 6, z: hz + 6 };
+  const host = { x: hx, y: groundHeight(hx, hz), z: hz };
+  const guest = { x: best.x, y: groundHeight(best.x, best.z), z: best.z };
+  return { host, guest, hostYaw: Math.atan2(guest.x - host.x, guest.z - host.z), guestYaw: Math.atan2(host.x - guest.x, host.z - guest.z) };
+}
+
+function mpApplyStart(msg) {
+  if (!msg) return;
+  if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
+  mp.active = true; mp.linked = true; mp.linkLost = false; mp.weak = false;
+  mp.won = null; mp.wonOpen = false; mp.rematchAsked = false; mp.rematchGot = false;
+  mp.myChar = charChoice;
+  const hostChar = msg.hostChar === 'woman' ? 'woman' : 'man';
+  const guestChar = msg.guestChar === 'woman' ? 'woman' : 'man';
+  mp.theirChar = mp.role === 'host' ? guestChar : hostChar;
+  const hs = Math.max(0, msg.hs | 0), gs = Math.max(0, msg.gs | 0);
+  mp.myScore = mp.role === 'host' ? hs : gs;
+  mp.theirScore = mp.role === 'host' ? gs : hs;
+  if (msg.host && msg.guest) mp.spawns = { host: msg.host, guest: msg.guest, hostYaw: msg.hostYaw || 0, guestYaw: msg.guestYaw || 0 };
+  if (msg.resume) { mpResumeMatch(); return; }
+  mpBeginMatch();
+}
+
+function mpEnsureStarted() {
+  if (started) return;
+  started = true;
+  window.__nightfall.started = true;
+  initAudio();
+  overlay.classList.add('gone');
+  hud.classList.remove('hidden');
+  hud.setAttribute('aria-hidden', 'false');
+  if (isTouch) { lockLandscape(); touchUI.classList.remove('hidden'); touchUI.setAttribute('aria-hidden', 'false'); }
+}
+
+function mpBeginMatch() {
+  mpHideWait(); mpHideLost();
+  hideGunGameWin(); ggWinOpen = false;
+  mpEnsureStarted();
+  setFirstPerson(true, true);
+  const sp = mp.spawns || { host: { x: spawn.x, z: spawn.z }, guest: { x: spawn.x, z: spawn.z }, hostYaw: 0, guestYaw: 0 };
+  const mine = mp.role === 'host' ? sp.host : sp.guest;
+  const myYaw = mp.role === 'host' ? sp.hostYaw : sp.guestYaw;
+  player.pos.set(mine.x, typeof mine.y === 'number' ? mine.y : groundHeight(mine.x, mine.z), mine.z);
+  player.vel.set(0, 0, 0); player.vy = 0; player.grounded = true;
+  player.maxHp = 100; player.hp = 100; player.downT = 0; player.lastDamage = -10;
+  damageFlash = 0; view.shake = 0;
+  document.body.classList.remove('down');
+  player.yaw = myYaw; cam.yaw = myYaw - Math.PI; cam.pitch = 0.05; view.fpPitch = 0;
+  cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
+  if (playerRoot) { playerRoot.position.copy(player.pos); playerRoot.rotation.y = player.yaw; }
+  weapon.index = 0; weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.cooldown = 0; weapon.ads = 0; weapon.autoReloadAt = 0; weapon.swing = 0;
+  mpRefillAmmo();
+  updateWeaponModels();
+  if (mixer) playAction('Idle', { fade: 0.1 });
+  mp.pellets.length = 0; mp.lastStateT = 0; mp.lastRecvT = performance.now(); mp.rtt = 0; mp.pingT = 0;
+  mpSetupRemote();
+  mpUpdateRemote(0, true);
+  mpPushFeed('MATCH STARTED · FIRST TO 5 KILLS', false);
+  updateMpHud();
+  showToast('MULTIPLAYER 1 VS 1 · First to 5 kills wins. No bots. Good luck!', 4000);
+  requestLock();
+  canvas.focus({ preventScroll: true });
+}
+
+function mpResumeMatch() {
+  mp.active = true; mp.linked = true; mp.linkLost = false; mp.weak = false;
+  mpHideLost(); mpHideWait();
+  hideGunGameWin(); ggWinOpen = false;
+  mpEnsureStarted();
+  setFirstPerson(true, true);
+  player.downT = 0; document.body.classList.remove('down'); player.hp = player.maxHp; player.lastDamage = -10; damageFlash = 0;
+  mpRefillAmmo();
+  weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0;
+  updateWeaponModels();
+  mp.lastRecvT = performance.now(); mp.lastStateT = 0;
+  mpSetupRemote();
+  mpSendState(true);
+  updateMpHud();
+  showToast('Reconnected. Fight on!', 2200);
+  requestLock();
+}
+
+function mpRefillAmmo() {
+  for (let i = 0; i < WEAPON_DEFS.length; i++) {
+    const d = WEAPON_DEFS[i];
+    ammo[i].mag = d.magSize || 0;
+    ammo[i].reserve = d.reserve || 0;
+  }
+  weapon.reloading = 0;
+  weapon.autoReloadAt = 0;
+}
+
+function mpOnLocalRespawn() {
+  if (!mp.active) return;
+  const sp = mp.spawns;
+  if (sp) {
+    const mine = mp.role === 'host' ? sp.host : sp.guest;
+    if (mine) {
+      player.pos.set(mine.x, typeof mine.y === 'number' ? mine.y : groundHeight(mine.x, mine.z), mine.z);
+      player.vel.set(0, 0, 0); player.vy = 0; player.grounded = true;
+      cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
+      if (playerRoot) playerRoot.position.copy(player.pos);
+    }
+  }
+  mpRefillAmmo();
+  weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.autoReloadAt = 0;
+  updateWeaponModels();
+  mpFaceOpponent();
+  mpSendState();
+  updateMpHud();
+}
+
+function mpFaceOpponent() {
+  const r = mp.remote;
+  if (!r || !r.hasState) return;
+  const dx = r.x - player.pos.x, dz = r.z - player.pos.z;
+  if (Math.hypot(dx, dz) < 0.05) return;
+  player.yaw = Math.atan2(dx, dz);
+  cam.yaw = player.yaw - Math.PI;
+  cam.pitch = 0.05;
+  view.fpPitch = 0;
+  if (playerRoot) playerRoot.rotation.y = player.yaw;
+}
+
+function mpRematchRequest() {
+  if (!mp.wonOpen) return;
+  mp.rematchAsked = true;
+  if (mp.rematchGot) { mpRematch(); return; }
+  mpSend({ t: 'rematchReq' });
+  if (winSubEl) winSubEl.textContent = 'Rematch request sent. Waiting for your rival…';
+}
+
+function mpRematch() {
+  hideGunGameWin(); ggWinOpen = false;
+  mp.wonOpen = false; mp.won = null; mp.rematchAsked = false; mp.rematchGot = false;
+  mp.myScore = 0; mp.theirScore = 0;
+  mp.pellets.length = 0;
+  if (mp.role === 'host') mpHostStart();
+  else { mpSend({ t: 'rematch' }); showToast('Rematch starting…', 1500); }
+  updateMpHud();
+}
+
+function mpLeaveToMenu() {
+  mpCloseAll();
+  hideGunGameWin(); ggWinOpen = false;
+  if (started) openMapMenu();
+  else { showMenuScreen('game'); updateMapUi(); }
+  mpSetStatus(MP_DEFAULT_STATUS);
+}
+
+function mpCloseAll() {
+  if (mp.net) { try { mp.net.dispose(true); } catch (e) { /* ignore */ } mp.net = null; }
+  mp.active = false; mp.linked = false; mp.linkLost = false; mp.weak = false; mp.wonOpen = false; mp.won = null;
+  mp.role = null; mp.code = ''; mp.pellets.length = 0; mp.rematchAsked = false; mp.rematchGot = false;
+  mpClearRemote();
+  mpHideWait(); mpHideLost();
+  if (ggWinOpen) { ggWinOpen = false; hideGunGameWin(); }
+  if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MODE / MAP';
+  updateMpHud();
+}
+
+function mpCancelRoom() {
+  mpCloseAll();
+  mpSetStatus(MP_DEFAULT_STATUS);
+}
+
+function updateMpHud() {
+  const on = gameMode === 'multiplayer' && mp.active;
+  if (mpEls.bar) {
+    mpEls.bar.classList.toggle('hidden', !on);
+    mpEls.bar.setAttribute('aria-hidden', on ? 'false' : 'true');
+  }
+  if (!on) {
+    if (mpEls.feed) mpEls.feed.classList.add('hidden');
+    return;
+  }
+  if (mpEls.myScore && mpEls.myScore.textContent !== String(mp.myScore)) mpEls.myScore.textContent = String(mp.myScore);
+  if (mpEls.theirScore && mpEls.theirScore.textContent !== String(mp.theirScore)) mpEls.theirScore.textContent = String(mp.theirScore);
+  if (mpEls.myFill) mpEls.myFill.style.width = `${Math.min(100, Math.round((mp.myScore / MP_GOAL) * 100))}%`;
+  if (mpEls.theirFill) mpEls.theirFill.style.width = `${Math.min(100, Math.round((mp.theirScore / MP_GOAL) * 100))}%`;
+  if (mpEls.goal) mpEls.goal.textContent = `FIRST TO ${MP_GOAL} KILLS · 1 VS 1`;
+  if (mpEls.meta) {
+    const role = mp.role === 'host' ? 'HOST' : 'GUEST';
+    let link;
+    if (mp.linkLost) link = 'LINK LOST';
+    else if (!mp.linked) link = 'CONNECTING…';
+    else if (mp.weak) link = 'LINK WEAK';
+    else link = mp.rtt > 0 ? `LINK OK · ${mp.rtt} MS` : 'LINK OK';
+    const meta = `${role} · ${link}`;
+    if (mpEls.meta.textContent !== meta) mpEls.meta.textContent = meta;
+  }
+}
+
+function mpPushFeed(text, bad) {
+  if (!mpEls.feed) return;
+  mpEls.feed.textContent = text;
+  mpEls.feed.classList.toggle('bad', !!bad);
+  mpEls.feed.classList.remove('hidden');
+  mp.feedT = 2.6;
+}
+
+function updateMultiplayer(dt) {
+  if (!mp.active) return;
+  if (mp.feedT > 0) {
+    mp.feedT -= dt;
+    if (mp.feedT <= 0 && mpEls.feed) mpEls.feed.classList.add('hidden');
+  }
+  if (mp.linkLost) return;
+  mpUpdateRemote(dt);
+  mp.lastStateT += dt;
+  if (mp.lastStateT >= 0.05) mpSendState();
+  mp.pingT += dt;
+  if (mp.pingT >= 1.5) { mp.pingT = 0; mpSend({ t: 'p', ts: performance.now() }); }
+  if (mp.linked && performance.now() - mp.lastRecvT > 8000) mpLinkLost('timeout');
+  updateMpHud();
+}
+
+function mpSend(msg) {
+  if (!mp.net || !mp.net.open) return false;
+  return mp.net.send(msg);
+}
+
+function mpSendState() {
+  mp.lastStateT = 0;
+  mpSend({
+    t: 's', x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2), z: +player.pos.z.toFixed(2),
+    yw: +player.yaw.toFixed(2), w: weapon.index, hp: Math.round(player.hp), d: player.downT > 0 ? 1 : 0, sc: mp.myScore,
+  });
+}
+
+function mpOnState(msg) {
+  if (!mp.active) return;
+  const r = mp.remote;
+  if (!r) return;
+  r.tx = +msg.x || 0; r.ty = +msg.y || 0; r.tz = +msg.z || 0; r.tyaw = +msg.yw || 0;
+  r.hp = Math.max(0, Math.min(100, +msg.hp || 0));
+  const down = !!msg.d;
+  if (!r.hasState) {
+    r.hasState = true;
+    r.x = r.tx; r.y = r.ty; r.z = r.tz; r.yaw = r.tyaw;
+    r.root.position.set(r.x, r.y, r.z);
+    r.root.rotation.y = r.yaw;
+  }
+  if (typeof msg.w === 'number') mpSetRemoteGun(msg.w);
+  if (typeof msg.sc === 'number' && msg.sc !== mp.theirScore) { mp.theirScore = Math.max(0, Math.min(MP_GOAL, msg.sc | 0)); updateMpHud(); }
+  if (down && !r.dead) {
+    r.dead = true; r.deathT = 0;
+    playRemoteAction('Death', 0.1, true);
+    if (r.bar) r.bar.group.visible = false;
+    spawnDeathBurst(r.x, r.y, r.z, 0xff6a5a);
+    mpPushFeed('RIVAL IS DOWN', false);
+  } else if (!down && r.dead) {
+    r.dead = false;
+    playRemoteAction('Idle', 0.15);
+    spawnRespawnFx(r.x, r.z, 0xff8a6a);
+    mpPushFeed('RIVAL IS BACK', true);
+  }
+}
+
+function mpSetRemoteGun(idx) {
+  const r = mp.remote;
+  if (!r || !r.gunHolder) return;
+  const i = Math.max(0, Math.min(WEAPON_DEFS.length - 1, idx | 0));
+  if (r.gunIdx === i) return;
+  r.gunIdx = i;
+  while (r.gunHolder.children.length) r.gunHolder.remove(r.gunHolder.children[0]);
+  const gun = buildWeaponModel(WEAPON_DEFS[i]);
+  gun.traverse((o) => { if (o.isMesh) { o.castShadow = !isTouch; o.receiveShadow = true; o.frustumCulled = false; } });
+  r.gunHolder.add(gun);
+}
+
+function mpSetupRemote() {
+  mpClearRemote();
+  const gltf = charGltfs[mp.theirChar] || charGltfs.man;
+  if (!gltf) return;
+  const root = new THREE.Group();
+  root.name = 'MP_Rival';
+  const model = skeletonClone(gltf.scene);
+  const mats = [];
+  const tint = new THREE.Color(0.95, 0.62, 0.55);
+  model.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.castShadow = !isTouch;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      const cloned = list.map((m) => {
+        const c = m.clone();
+        if (c.color) c.color.multiply(tint);
+        c.envMapIntensity = 0.8;
+        mats.push({ m: c, em: c.emissive ? c.emissive.getHex() : 0, ei: c.emissiveIntensity || 0 });
+        return c;
+      });
+      o.material = Array.isArray(o.material) ? cloned : cloned[0];
+    }
+  });
+  root.add(model);
+  const hand = findRigBones(model).rHand;
+  let gunHolder = null;
+  if (hand) {
+    let gunLocal = gunLocalCache.get(gltf);
+    if (!gunLocal) { gunLocal = computeGunLocalMatrix(root, model, hand, gltf.animations, null); gunLocalCache.set(gltf, gunLocal); }
+    if (gunLocal) {
+      gunHolder = new THREE.Group();
+      gunHolder.matrixAutoUpdate = false;
+      gunHolder.matrix.copy(gunLocal);
+      const gun = buildWeaponModel(WEAPON_DEFS[0]);
+      gun.traverse((o) => { if (o.isMesh) { o.castShadow = !isTouch; o.receiveShadow = true; o.frustumCulled = false; } });
+      gunHolder.add(gun);
+      hand.add(gunHolder);
+    }
+  }
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 20), ringMat);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.04;
+  root.add(ring);
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = {};
+  for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
+  const bar = makeEnemyBar();
+  if (bar.fill && bar.fill.material) bar.fill.material.color.setHex(0xff4a3a);
+  scene.add(bar.group);
+  scene.add(root);
+  root.position.set(0, -60, 0);
+  mp.remote = { root, model, mixer, actions, current: '', mats, bar, gunHolder, gunIdx: 0, x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, yaw: 0, tyaw: 0, hp: 100, dead: false, flash: 0, deathT: 0, hasState: false };
+  playRemoteAction('Idle', 0.01);
+}
+
+function mpClearRemote() {
+  const r = mp.remote;
+  if (!r) return;
+  if (r.mixer) { try { r.mixer.stopAllAction(); } catch (e) { /* ignore */ } }
+  if (r.root && r.root.parent) r.root.parent.remove(r.root);
+  if (r.bar && r.bar.group && r.bar.group.parent) r.bar.group.parent.remove(r.bar.group);
+  mp.remote = null;
+}
+
+function playRemoteAction(name, fade = 0.2, once = false) {
+  const r = mp.remote;
+  if (!r) return;
+  const next = r.actions[name];
+  if (!next) return;
+  if (r.current === name && !once) return;
+  const prev = r.actions[r.current];
+  next.reset();
+  next.enabled = true;
+  next.setEffectiveTimeScale(1);
+  next.setEffectiveWeight(1);
+  if (once) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; }
+  else next.setLoop(THREE.LoopRepeat, Infinity);
+  next.play();
+  if (prev && prev !== next && prev.isRunning()) next.crossFadeFrom(prev, fade, false);
+  r.current = name;
+}
+
+function mpUpdateRemote(dt, snap = false) {
+  const r = mp.remote;
+  if (!r || !r.hasState) return;
+  const dx = r.tx - r.x, dy = r.ty - r.y, dz = r.tz - r.z;
+  const d = Math.hypot(dx, dy, dz);
+  if (snap || d > 8) {
+    r.x = r.tx; r.y = r.ty; r.z = r.tz; r.yaw = r.tyaw;
+  } else if (dt > 0) {
+    const k = 1 - Math.exp(-14 * dt);
+    r.x += dx * k; r.y += dy * k; r.z += dz * k;
+    let dyaw = r.tyaw - r.yaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    r.yaw += dyaw * Math.min(1, k * 1.4);
+  }
+  r.root.position.set(r.x, r.y, r.z);
+  r.root.rotation.y = r.yaw;
+  if (r.mixer) r.mixer.update(dt);
+  if (!r.dead && dt > 0) {
+    const sp = Math.hypot(dx, dz) / dt;
+    if (sp > 4.2) playRemoteAction('Run', 0.16);
+    else if (sp > 0.5) playRemoteAction('Walk', 0.2);
+    else playRemoteAction('Idle', 0.22);
+  }
+  if (r.flash > 0) r.flash = Math.max(0, r.flash - dt * 5);
+  for (const m of r.mats) {
+    if (!m.m.emissive) continue;
+    if (r.flash > 0) { m.m.emissive.setHex(0xff2010); m.m.emissiveIntensity = r.flash * 1.8; }
+    else { m.m.emissive.setHex(m.em); m.m.emissiveIntensity = m.ei; }
+  }
+  if (r.bar) {
+    const show = !r.dead && r.hp > 0;
+    r.bar.group.visible = show;
+    if (show) {
+      r.bar.group.position.set(r.x, r.y + 2.08, r.z);
+      r.bar.group.quaternion.copy(camera.quaternion);
+      r.bar.fill.scale.x = Math.max(0.001, r.hp / 100);
+    }
+  }
+}
+
+function mpFlushShot(def) {
+  if (!mp.active || !mp.pellets.length) { mp.pellets.length = 0; return; }
+  const rays = mp.pellets.slice(0, 16);
+  mp.pellets.length = 0;
+  mpSend({ t: 'shot', w: def.id, r: def.range || 120, rays });
+}
+
+function mpOnShot(msg) {
+  if (!mp.active || !mp.remote) return;
+  const def = WEAPON_DEFS.find((d) => d.id === msg.w);
+  if (!def) return;
+  const rays = Array.isArray(msg.rays) ? msg.rays.slice(0, 16) : [];
+  const maxR = Math.max(1, +msg.r || def.range || 120);
+  playShot(def.sound, 0.45);
+  const r = mp.remote;
+  const origin = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const end = new THREE.Vector3();
+  const start = new THREE.Vector3();
+  let tracers = 0;
+  for (const ray of rays) {
+    if (!Array.isArray(ray) || ray.length < 6) continue;
+    origin.set(+ray[0] || 0, +ray[1] || 0, +ray[2] || 0);
+    dir.set(+ray[3] || 0, +ray[4] || 0, +ray[5] || 0);
+    if (dir.lengthSq() < 1e-6) continue;
+    dir.normalize();
+    const wall = raycastWorld(origin, dir, maxR);
+    const maxD = wall.hit ? wall.dist : maxR;
+    const hit = mpRayVsLocal(origin, dir, maxD);
+    if (hit) {
+      end.copy(origin).addScaledVector(dir, hit.dist);
+      const dmg = def.damage * damageFalloff(def, hit.dist) * (hit.head ? 1.8 : 1);
+      mpApplyLocalDamage(dmg, hit.head, def);
+      spawnImpact(end, tmpN.copy(dir).negate(), 'enemy');
+    } else if (wall.hit) {
+      end.set(wall.x, wall.y, wall.z);
+      spawnImpact(end, tmpN.set(wall.nx, wall.ny, wall.nz), wall.ny > 0.7 ? 'ground' : 'wall');
+    } else {
+      end.copy(origin).addScaledVector(dir, maxR);
+    }
+    if (tracers < 2) {
+      start.set(r.x, r.y + 1.38, r.z).addScaledVector(dir, 0.55);
+      spawnTracer(start, end);
+      tracers += 1;
+    }
+  }
+  spawnPuff(tmpV1.set(r.x, r.y + 1.38, r.z), 0.24, 0.1, 0.3);
+}
+
+function mpRayVsLocal(origin, dir, maxDist) {
+  if (!mp.active || player.downT > 0 || mp.wonOpen || mp.linkLost) return null;
+  const parts = [
+    { y: player.pos.y + 1.62, r: 0.24, head: true },
+    { y: player.pos.y + 1.15, r: 0.42, head: false },
+    { y: player.pos.y + 0.55, r: 0.36, head: false },
+  ];
+  let best = null;
+  for (const p of parts) {
+    eV1.set(player.pos.x - origin.x, p.y - origin.y, player.pos.z - origin.z);
+    const proj = eV1.dot(dir);
+    if (proj < 0 || proj > maxDist) continue;
+    const d2 = eV1.lengthSq() - proj * proj;
+    if (d2 > p.r * p.r) continue;
+    const dist = proj - Math.sqrt(p.r * p.r - d2);
+    if (dist < 0 || dist > maxDist) continue;
+    if (!best || dist < best.dist) best = { dist, head: p.head };
+  }
+  return best;
+}
+
+function mpApplyLocalDamage(dmg, head, def) {
+  if (!mp.active || player.downT > 0 || mp.wonOpen || mp.linkLost) return;
+  player.hp = Math.max(0, player.hp - dmg);
+  player.lastDamage = elapsed;
+  damageFlash = 1;
+  view.shake = Math.min(1, view.shake + 0.45);
+  playHurt();
+  if (player.hp <= 0) {
+    player.hp = 0;
+    player.downT = 3.0;
+    document.body.classList.add('down');
+    releaseTouchControls();
+    mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false;
+    for (const k of Object.keys(keys)) keys[k] = false;
+    if (emoteMenuOpen) closeEmoteMenu(false);
+    mpSend({ t: 'hit', head: !!head, kill: true });
+    mpPushFeed(head ? 'YOU WERE KILLED · HEADSHOT' : 'YOU WERE KILLED', true);
+    mpSendState();
+  } else {
+    mpSend({ t: 'hit', head: !!head, kill: false });
+  }
+  updateMpHud();
+}
+
+function mpOnHitAck(msg) {
+  if (!mp.active || mp.wonOpen) return;
+  hits += 1;
+  hitMarkerT = 0.22;
+  hitMarkerEl.classList.toggle('head', !!msg.head);
+  hitMarkerEl.classList.remove('kill');
+  playHit();
+  if (mp.remote) mp.remote.flash = 1;
+  if (msg.kill) {
+    hitMarkerT = 0.3;
+    hitMarkerEl.classList.add('kill');
+    view.shake = Math.min(1, view.shake + 0.12);
+    mp.myScore = Math.min(MP_GOAL, mp.myScore + 1);
+    mpPushFeed(msg.head ? 'HEADSHOT KILL · +1' : 'KILL · +1', false);
+    mpSendState();
+    updateMpHud();
+    if (mp.myScore >= MP_GOAL) mpWin(true);
+  }
+}
+
+function mpOnKnife(msg) {
+  if (!mp.active || player.downT > 0 || mp.wonOpen || mp.linkLost) return;
+  const def = WEAPON_DEFS.find((d) => d.id === msg.w);
+  if (!def) return;
+  playKnife();
+  const origin = new THREE.Vector3(+msg.o?.[0] || 0, +msg.o?.[1] || 0, +msg.o?.[2] || 0);
+  const dir = new THREE.Vector3(+msg.d?.[0] || 0, +msg.d?.[1] || 0, +msg.d?.[2] || 0);
+  if (dir.lengthSq() < 1e-6) return;
+  dir.normalize();
+  const range = Math.max(0.5, +msg.r || def.range || 1.9);
+  const wall = raycastWorld(origin, dir, range);
+  const maxD = wall.hit ? wall.dist : range;
+  const hit = mpRayVsLocal(origin, dir, maxD);
+  if (hit) {
+    const end = origin.clone().addScaledVector(dir, hit.dist);
+    mpApplyLocalDamage(def.damage * (hit.head ? 1.8 : 1), hit.head, def);
+    spawnImpact(end, dir.clone().negate(), 'enemy');
+  }
+}
+
+function mpWin(iWon) {
+  if (mp.wonOpen) return;
+  mp.won = iWon ? 'me' : 'them';
+  mp.wonOpen = true;
+  ggWinOpen = true;
+  mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  if (iWon) mpSend({ t: 'win', sc: mp.myScore });
+  mpRefreshWinText();
+  if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.setAttribute('aria-hidden', 'false'); }
+  document.body.classList.add('gg-won');
+  playFanfare();
+  updateMpHud();
+}
+
+function mpRefreshWinText() {
+  const iWon = mp.won === 'me';
+  const mapName = (MAP_INFO[currentMapId] || MAP_INFO.compound).name.toUpperCase();
+  if (winKickerEl) winKickerEl.textContent = `MULTIPLAYER 1 VS 1 · ${mapName}`;
+  if (winTitleEl) winTitleEl.textContent = iWon ? 'YOU WIN!' : 'YOU LOSE';
+  if (winSubEl) winSubEl.textContent = iWon ? `You reached ${MP_GOAL} kills first. Final score ${mp.myScore} — ${mp.theirScore}.` : `Your rival reached ${MP_GOAL} kills first. Final score ${mp.myScore} — ${mp.theirScore}.`;
+  if (winStatL1El) winStatL1El.textContent = 'YOUR KILLS';
+  if (winStatL2El) winStatL2El.textContent = 'RIVAL KILLS';
+  if (ggWinScoreEl) ggWinScoreEl.textContent = String(mp.myScore);
+  if (ggWinKillsEl) ggWinKillsEl.textContent = String(mp.theirScore);
+  if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'BACK TO MENU';
+}
+
+mpEls.create?.addEventListener('click', () => { mpCreateRoom(); mpEls.create.blur(); });
+mpEls.join?.addEventListener('click', () => { mpJoinRoom(); mpEls.join.blur(); });
+mpEls.codeInput?.addEventListener('input', () => { const v = normalizeCode(mpEls.codeInput.value); if (mpEls.codeInput.value !== v) mpEls.codeInput.value = v; });
+mpEls.codeInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); mpJoinRoom(); } });
+mpEls.manualToggle?.addEventListener('click', () => { mpEls.manualBox.classList.toggle('hidden'); if (!mpEls.manualBox.classList.contains('hidden')) mpEls.manualInput.focus(); });
+mpEls.manualJoin?.addEventListener('click', () => { mpManualJoin(); });
+mpEls.waitCancel?.addEventListener('click', () => { if (mp.waitAct === 'leave') mpLeaveToMenu(); else mpCancelRoom(); });
+mpEls.waitCopy?.addEventListener('click', () => mpCopyText(mp.code, mpEls.waitCopy));
+mpEls.waitCopyBox?.addEventListener('click', () => mpCopyText(mpEls.waitCode.value, mpEls.waitCopyBox));
+mpEls.waitConnect?.addEventListener('click', () => { if (mp.role === 'host' && mp.method === 'manual') mpManualHostConnect(); else mpManualJoin(); });
+mpEls.retry?.addEventListener('click', () => mpReconnect());
+mpEls.leave?.addEventListener('click', () => mpLeaveToMenu());
 
 function openMapMenu() {
   if (!started || settingsOpen || uiEditMode) return;
@@ -6008,7 +6976,7 @@ window.addEventListener('keydown', (e) => {
 
   keys[e.code] = true;
   if (e.code === b.jump) queueJump();
-  if (e.code === b.respawn) resetPlayer();
+  if (e.code === b.respawn && gameMode !== 'multiplayer') resetPlayer();
   if (e.code === b.medkit) useMedkit();
   if (e.code === b.hud) hud.classList.toggle('hidden');
   if (e.code === b.mute) {
@@ -6351,7 +7319,7 @@ touchAdsBtn.addEventListener('pointerdown', (e) => {
 });
 
 enterBtn.addEventListener('click', () => {
-  if (!assetsReady || started) return;
+  if (!assetsReady || started || gameMode === 'multiplayer') return;
   if (gameMode === 'battlefield') {
     selectedMapId = 'battlefield';
     if (currentMapId !== 'battlefield') loadMap('battlefield');
@@ -6404,7 +7372,7 @@ for (const c of mapCards) {
       applySettings();
     }
     const id = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
-    if (id === 'battlefield') {
+    if (id === 'battlefield' && gameMode !== 'multiplayer') {
       // The Battlefield map always runs the Battlefield mode.
       gameMode = 'battlefield';
       saveGameMode();
@@ -6413,7 +7381,7 @@ for (const c of mapCards) {
       updateMapUi();
       return;
     }
-    if (gameMode === 'battlefield') { gameMode = 'classic'; saveGameMode(); }
+    if (gameMode === 'battlefield' && id !== 'battlefield') { gameMode = 'classic'; saveGameMode(); }
     if (isZombieMode() && id === 'compound') {
       showToast('Sector 7 has no room for a horde. Zombie modes use Sandbox Yard.', 2400);
       return;
@@ -6426,6 +7394,7 @@ for (const c of mapCards) {
 for (const c of modeCards) {
   c.addEventListener('click', () => {
     if (!GAME_MODES[c.dataset.mode]) return;
+    if (gameMode === 'multiplayer' && c.dataset.mode !== 'multiplayer') mpCloseAll();
     gameMode = c.dataset.mode;
     saveGameMode();
     if (gameMode === 'battlefield') selectedMapId = 'battlefield';
@@ -6436,8 +7405,8 @@ for (const c of modeCards) {
     c.blur();
   });
 }
-ggWinAgainBtn?.addEventListener('click', () => { if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); ggWinAgainBtn.blur(); });
-ggWinMenuBtn?.addEventListener('click', () => { if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); ggWinMenuBtn.blur(); });
+ggWinAgainBtn?.addEventListener('click', () => { if (gameMode === 'multiplayer') mpRematchRequest(); else if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); ggWinAgainBtn.blur(); });
+ggWinMenuBtn?.addEventListener('click', () => { if (gameMode === 'multiplayer') mpLeaveToMenu(); else if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); ggWinMenuBtn.blur(); });
 if (btnMap) {
   btnMap.addEventListener('click', (e) => {
     e.preventDefault();
@@ -6525,8 +7494,9 @@ let fpsFrames = 0;
 let stepDustT = 0;
 
 function updatePlayer(dt, moving, sprinting, firingHeld) {
-  const lowG = isSandboxMap() && sandbox.lowGravity;
-  const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (isSandboxMap() ? sandbox.speed / 100 : 1);
+  const sandboxRules = isSandboxMap() && !isMultiplayer();
+  const lowG = sandboxRules && sandbox.lowGravity;
+  const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (sandboxRules ? sandbox.speed / 100 : 1);
   const accel = player.grounded ? 13 : 4.5;
   player.vel.x = THREE.MathUtils.damp(player.vel.x, tmpWish.x * speedTarget, accel, dt);
   player.vel.z = THREE.MathUtils.damp(player.vel.z, tmpWish.z * speedTarget, accel, dt);
@@ -6781,6 +7751,8 @@ function updateHud(dt, moving, sprinting) {
         : `GUN GAME · GUN ${gg.idx + 1}/${GG_DEFS.length} · NEXT ${nxt ? nxt.short : 'WIN'} · ${nxt ? '1 KILL' : 'LAST GUN'}`;
     } else if (gameMode === 'battlefield') {
       txt = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED · FIRST TO ${BF_GOAL}`;
+    } else if (gameMode === 'multiplayer') {
+      txt = `MULTIPLAYER 1 VS 1 · YOU ${mp.myScore} — ${mp.theirScore} RIVAL · FIRST TO ${MP_GOAL}`;
     } else if (isZombieMode()) {
       const alive = enemies.filter((e) => e.zombie && !e.dead).length;
       if (gameMode === 'endless') {
@@ -6856,6 +7828,7 @@ function updateHud(dt, moving, sprinting) {
     weaponSlotButtons[i].classList.toggle('active', i === activeSlot);
   }
   updateGunGameHud();
+  updateMpHud();
 
   const scoped = view.first && weapon.drawn && !!def.scope && weapon.ads > 0.72 && medkitT <= 0;
   document.body.classList.toggle('scoped', scoped);
@@ -6908,7 +7881,7 @@ function renderFrame(dt) {
 
   elapsed += dt;
 
-  if (settingsOpen || uiEditMode || ggWinOpen) {
+  if (settingsOpen || uiEditMode || ggWinOpen || mp.linkLost) {
     // Paused: keep drawing the scene, but do not simulate the fight.
     updateCamera(dt, false);
     updateEffects(dt);
@@ -6930,6 +7903,7 @@ function renderFrame(dt) {
       player.lastDamage = -10;
       damageFlash = 0;
       resetPlayer();
+      if (gameMode === 'multiplayer' && mp.active) mpOnLocalRespawn();
       showToast('Back in the fight.', 1800);
     }
   } else if (player.hp > 0 && player.hp < player.maxHp && elapsed - player.lastDamage > 4) {
@@ -7408,6 +8382,53 @@ window.__nightfall = {
       active: touchFireAim.active, id: touchFireAim.id, x: +touchFireAim.x.toFixed(1), y: +touchFireAim.y.toFixed(1),
       touchFire, yaw: +player.yaw.toFixed(3), fpPitch: +view.fpPitch.toFixed(3), ads: +weapon.ads.toFixed(2), aimingClass: touchFireBtn.classList.contains('aiming'),
     };
+  },
+  mpState() {
+    const r = mp.remote;
+    return {
+      mode: gameMode, role: mp.role, method: mp.method, code: mp.code, active: mp.active, linked: mp.linked, linkLost: mp.linkLost,
+      myScore: mp.myScore, theirScore: mp.theirScore, won: mp.won, wonOpen: mp.wonOpen, rematchAsked: mp.rematchAsked, rematchGot: mp.rematchGot,
+      rtt: mp.rtt, myChar: mp.myChar, theirChar: mp.theirChar, map: currentMapId,
+      spawns: mp.spawns ? { host: mp.spawns.host, guest: mp.spawns.guest } : null,
+      remote: r ? { hasState: r.hasState, x: +r.x.toFixed(2), y: +r.y.toFixed(2), z: +r.z.toFixed(2), yaw: +r.yaw.toFixed(2), hp: r.hp, dead: r.dead, visible: r.root.visible, clip: r.current, dist: +Math.hypot(r.x - player.pos.x, r.z - player.pos.z).toFixed(2) } : null,
+      hud: { barVisible: !!(mpEls.bar && !mpEls.bar.classList.contains('hidden')), my: mpEls.myScore ? mpEls.myScore.textContent : '', their: mpEls.theirScore ? mpEls.theirScore.textContent : '', meta: mpEls.meta ? mpEls.meta.textContent : '', feed: mpEls.feed && !mpEls.feed.classList.contains('hidden') ? mpEls.feed.textContent : '' },
+      wait: { open: !!(mpEls.wait && !mpEls.wait.classList.contains('hidden')), title: mpEls.waitTitle ? mpEls.waitTitle.textContent : '', text: mpEls.waitText ? mpEls.waitText.textContent : '', room: mpEls.waitRoomCode ? mpEls.waitRoomCode.textContent : '', msg: mpEls.waitMsg ? mpEls.waitMsg.textContent : '', code: mpEls.waitCode ? mpEls.waitCode.value : '' },
+      lost: { open: !!(mpEls.lost && !mpEls.lost.classList.contains('hidden')), text: mpEls.lostText ? mpEls.lostText.textContent : '' },
+      panel: { visible: !!(mpEls.panel && !mpEls.panel.classList.contains('hidden')), status: mpEls.status ? mpEls.status.textContent : '' },
+      win: { visible: !!(ggWinEl && !ggWinEl.classList.contains('hidden')), title: winTitleEl ? winTitleEl.textContent : '', sub: winSubEl ? winSubEl.textContent : '', again: ggWinAgainBtn ? ggWinAgainBtn.textContent : '', menu: ggWinMenuBtn ? ggWinMenuBtn.textContent : '' },
+    };
+  },
+  mpCreate() { mpCreateRoom(); },
+  mpJoin(code) { if (mpEls.codeInput) mpEls.codeInput.value = normalizeCode(code); mpJoinRoom(); },
+  mpManualHost() { return mpManualStart(); },
+  mpManualGuest(code) { if (mpEls.manualInput) mpEls.manualInput.value = code; return mpManualJoin(); },
+  mpManualAccept(code) { if (mpEls.waitInput) mpEls.waitInput.value = code; return mpManualHostConnect(); },
+  mpReconnect,
+  mpLeave() { mpLeaveToMenu(); },
+  mpRematch() { mpRematchRequest(); },
+  mpForceHit(dmg = 50, head = false) { mpApplyLocalDamage(dmg, head, WEAPON_DEFS[0]); return { hp: player.hp, down: player.downT > 0 }; },
+  mpAimAtRival() {
+    const r = mp.remote;
+    if (!r || !r.hasState) return false;
+    const dx = r.x - player.pos.x, dz = r.z - player.pos.z;
+    const dist = Math.hypot(dx, dz);
+    player.yaw = Math.atan2(dx, dz);
+    cam.yaw = player.yaw - Math.PI;
+    const dy = (r.y + 1.15) - (player.pos.y + FP_EYE);
+    view.fpPitch = Math.atan2(dy, Math.max(0.01, dist));
+    cam.pitch = 0.05;
+    return true;
+  },
+  mpTeleportNearRival(dist = 6) {
+    const r = mp.remote;
+    if (!r || !r.hasState) return false;
+    const a = Math.random() * Math.PI * 2;
+    const x = r.x + Math.sin(a) * dist, z = r.z + Math.cos(a) * dist;
+    if (!isFreeAt(x, z, 0.5, 0)) return false;
+    player.pos.set(x, groundHeight(x, z), z);
+    player.vel.set(0, 0, 0); player.vy = 0; player.grounded = true;
+    if (playerRoot) playerRoot.position.copy(player.pos);
+    return true;
   },
 };
 

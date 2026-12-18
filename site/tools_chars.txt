@@ -1,10 +1,10 @@
 tools/bake_chars.py
 tools/operator_source.glb
-tools/quaternius_chars/men_swat.gltf
 tools/quaternius_chars/men_license.txt
-tools/quaternius_chars/women_soldier.gltf
+tools/quaternius_chars/men_swat.gltf
 tools/quaternius_chars/women_license.txt
+tools/quaternius_chars/women_soldier.gltf
+tools/quaternius_chars/zombie_arm.gltf
 tools/quaternius_chars/zombie_basic.gltf
 tools/quaternius_chars/zombie_chubby.gltf
-tools/quaternius_chars/zombie_arm.gltf
 tools/quaternius_chars/zombie_license.txt

@@ -15,7 +15,8 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 - Scopes: when you zoom in with a scoped gun, the gun model hides and a clean scope view opens (lens mask, reticle, zoom tag and small breathing sway).
 - Score system on the HUD: +100 for a kill, +150 for a headshot kill, wave clear bonus 250 × wave (350 × wave in Nightmare), +100 for a sandbox dummy. Score resets when a map loads or you change map.
 - 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react. A dead bot falls over with a small burst, then returns after 10 seconds with a short rise-up animation.
-- Game modes on the start menu: **Classic**, **Battlefield**, **Zombie Endless**, **Zombie Waves**, **Nightmare** and **Gun Game**. Classic bots are easier: they react slower, miss more and do less damage. The sandbox difficulty presets (easy, normal, hard) still set bot strength in Sandbox Yard. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
+- Game modes on the start menu: **Classic**, **Battlefield**, **Zombie Endless**, **Zombie Waves**, **Nightmare**, **Gun Game** and **Multiplayer (1 vs 1)**. Classic bots are easier: they react slower, miss more and do less damage. The sandbox difficulty presets (easy, normal, hard) still set bot strength in Sandbox Yard. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
+- **Multiplayer (1 vs 1)** mode: two real players on one map, no bots. Classic rules only (standard guns and 100 health), first person only, first to 5 kills wins. Each kill gives 1 point. The HUD shows both scores, the link status and a short kill feed. Works on all 8 maps, including Battlefield. The connection uses WebRTC with the free PeerJS cloud room service, so the game needs no server of its own. If the room service is blocked, the host and the guest can swap invite codes by hand instead (copy and paste). If the link drops, the game shows a clear message and lets you reconnect or leave.
 - **Battlefield** mode: a big open map with hills, buildings, walls, sandbags, trees and 3 capture flags (A, B, C). Blue team (you and 4 friendly bots) against Red team (6 enemy bots). There is no loadout pick: you start with a pistol, and guns lie on crates and in crates around the map (SMG, rifle, shotgun, sniper, revolver). Walk to a gun and press **E** (or click the prompt) to pick it up; it goes to your second slot. Kills give +1 point, capturing a flag gives +2, and each flag your team owns gives +1 every 6 seconds. First team to 30 points wins. The HUD has a score bar with goal, flag chips (A, B, C in team colour), on-screen objective markers with distance, and team-coloured rings and tint on bots.
 - Gun sounds: all sounds are made in the browser with WebAudio (no sound files, so the game stays small on phones). Each gun type has its own fixed sound (pistol pop, revolver pop, SMG rattle, M4 crack, AK bang, shotgun boom with pump, sniper heavy crack with bolt), plus a reload sequence and a dry-fire click when a gun is empty. A compressor on the master bus keeps gunshots balanced with footsteps and other effects.
 - **Gun Game** mode: you start with Pistol 1 and every kill gives you the next gun, in order through all 40 pack guns (pistols, revolvers, SMGs, shotguns, assault rifles, scoped carbines, bullpups, snipers). The HUD shows the current gun, the next gun, a step counter (1 / 40) and a progress bar. Gun switching is locked in this mode. Zombies and sandbox bots both count as kills. After a kill with the last gun (Sniper Rifle 6) you win: +1000 score and a win screen with Play Again and Change Mode buttons. Gun Game uses Sandbox Yard and keeps your sandbox bot settings.
@@ -28,6 +29,15 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 ## How to play
 
 Open the live link. The start screen is a main menu with four buttons: **Game**, **Characters**, **Settings** and **Credits**. In **Game**, pick a map and a mode, then press Deploy. In **Characters**, pick a man or a woman and see both models. **Settings** opens the settings panel. The game shows a short control card on screen while you play.
+
+### Multiplayer (1 vs 1)
+
+1. Open the live link on two devices (or two browser windows).
+2. On both, choose **Game**, then the **Multiplayer** mode card, then the same map.
+3. Player 1 presses **CREATE ROOM**. A short 5-letter room code appears.
+4. Player 2 types the code and presses **JOIN ROOM**. Both players start together at different places on the map.
+5. If the room service is blocked: Player 1 presses the link **Room service blocked? Join with an invite code instead**, copies the invite code and sends it to Player 2. Player 2 pastes it in the panel and presses **CREATE REPLY CODE**, then sends the reply code back. Player 1 pastes the reply code in the waiting screen and presses **CONNECT**.
+6. If the link drops, press **RECONNECT** (the host keeps the room open) or **LEAVE MATCH**.
 
 ### Keyboard and mouse
 
@@ -94,7 +104,8 @@ npm run preview  # serve the built game
 Source layout:
 
 - `index.html` — page shell and start menu.
-- `src/main.js` — game loop, player, camera, HUD, settings, sky, effects.
+- `src/main.js` — game loop, player, camera, HUD, settings, sky, effects, multiplayer match logic.
+- `src/multiplayer.js` — multiplayer connection: PeerJS cloud rooms and the invite-code fallback (WebRTC data channel).
 - `src/maps.js` — five procedural maps (Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, Sandbox Yard).
 - `src/map2.js` — Dune Outpost map.
 - `src/weapons.js` — gun and knife stats, model assembly, the `.nfm` loader and first-person hands.
