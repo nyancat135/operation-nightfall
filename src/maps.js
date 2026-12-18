@@ -1,0 +1,1335 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* ------------------------------------------------------------------ */
+/* Extra maps: Frost Ridge, Harbor Docks, Neon District, Jungle Ruins   */
+/* Each one is built procedurally, merged per material, and exposes     */
+/* the same shape as the Dune Outpost (group, collision, grid, lights). */
+/* ------------------------------------------------------------------ */
+
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins'];
+
+const CELL = 0.25;
+const X0 = -28;
+const Y0 = -28;
+const NX = 224;
+const NY = 224;
+
+function textTexture(text, { w = 512, h = 128, bg = '#12141a', fg = '#ffe6bf', border = '#ffb257', font = '800 64px Inter, Arial, sans-serif' } = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = border; g.lineWidth = Math.max(4, h * 0.05);
+  g.strokeRect(g.lineWidth, g.lineWidth, w - g.lineWidth * 2, h - g.lineWidth * 2);
+  g.fillStyle = fg;
+  g.font = font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, w / 2, h / 2 + h * 0.03);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeKit(mats) {
+  const group = new THREE.Group();
+  const skyGroup = new THREE.Group();
+  skyGroup.name = 'Skyline';
+  group.add(skyGroup);
+  const buckets = new Map();
+  const skyBuckets = new Map();
+  const solids = [];
+  const lights = [];
+
+  function pushGeo(key, geo, x, y, z, ry = 0, rx = 0, rz = 0, sky = false) {
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')),
+      new THREE.Vector3(1, 1, 1)
+    );
+    geo.applyMatrix4(m);
+    const map = sky ? skyBuckets : buckets;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(geo);
+  }
+  const box = (key, x, y, z, w, h, d, ry = 0, sky = false) => pushGeo(key, new THREE.BoxGeometry(w, h, d), x, y, z, ry, 0, 0, sky);
+  const boxR = (key, x, y, z, w, h, d, ry = 0, rx = 0, rz = 0, sky = false) => pushGeo(key, new THREE.BoxGeometry(w, h, d), x, y, z, ry, rx, rz, sky);
+  const cyl = (key, x, y, z, r, h, seg = 12, rx = 0, rz = 0, sky = false) => pushGeo(key, new THREE.CylinderGeometry(r, r, h, seg), x, y, z, 0, rx, rz, sky);
+  const cone = (key, x, y, z, r, h, seg = 8, sky = false) => pushGeo(key, new THREE.ConeGeometry(r, h, seg), x, y, z, 0, 0, 0, sky);
+  const plane = (key, x, y, z, w, d, ry = 0, sky = false) => pushGeo(key, new THREE.PlaneGeometry(w, d), x, y, z, ry, -Math.PI / 2, 0, sky);
+  const sphere = (key, x, y, z, r, seg = 10, sky = false) => pushGeo(key, new THREE.SphereGeometry(r, seg, Math.max(6, Math.round(seg * 0.7))), x, y, z, 0, 0, 0, sky);
+  const disc = (key, x, y, z, r, seg = 16) => pushGeo(key, new THREE.CircleGeometry(r, seg), x, y, z, 0, -Math.PI / 2, 0);
+
+  // Solid box: visual + collision + grid height.
+  function solid(key, x, z, w, d, h, y0 = 0, ry = 0) {
+    box(key, x, y0 + h / 2, z, w, h, d, ry);
+    solids.push({ x, z, w, d, top: y0 + h, base: y0 });
+  }
+
+  function addSign(text, x, y, z, w, h, ry = 0, opts = {}) {
+    const tex = textTexture(text, opts);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    mesh.name = `sign_${text}`;
+    group.add(mesh);
+    return mesh;
+  }
+
+  function crate(key, trim, x, z, size = 1.0, y0 = 0, ry = 0) {
+    box(key, x, y0 + size / 2, z, size, size, size, ry);
+    const t = 0.07;
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      box(trim, x + dx * (size / 2 - t / 2), y0 + size / 2, z + dz * (size / 2 - t / 2), t, size + 0.02, t, ry);
+    }
+    box(trim, x, y0 + size - t / 2, z, size + 0.02, t, size + 0.02, ry);
+    box(trim, x, y0 + t / 2, z, size + 0.02, t, size + 0.02, ry);
+    solids.push({ x, z, w: size, d: size, top: y0 + size, base: y0 });
+  }
+
+  function barrel(key, band, x, z) {
+    cyl(key, x, 0.46, z, 0.3, 0.92, 12);
+    cyl(band, x, 0.3, z, 0.315, 0.05, 12);
+    cyl(band, x, 0.62, z, 0.315, 0.05, 12);
+    solids.push({ x, z, w: 0.62, d: 0.62, top: 0.92, base: 0 });
+  }
+
+  function barrier(key, stripe, x, z, ry = 0) {
+    const alongX = Math.abs(Math.sin(ry)) < 0.5;
+    const w = alongX ? 2.2 : 0.5, d = alongX ? 0.5 : 2.2;
+    box(key, x, 0.42, z, w, 0.84, d, ry);
+    box(stripe, x, 0.9, z, w * 0.82, 0.14, d * 0.82, ry);
+    for (let i = -1; i <= 1; i++) {
+      if (alongX) box(i % 2 ? stripe : key, x + i * 0.62, 0.62, z + d / 2 + 0.012, 0.5, 0.22, 0.02, ry);
+      else box(i % 2 ? stripe : key, x + w / 2 + 0.012, 0.62, z + i * 0.62, 0.02, 0.22, 0.5, ry);
+    }
+    solids.push({ x, z, w, d, top: 0.98, base: 0 });
+  }
+
+  function container(key, trim, x, z, w, d, h = 2.6, y0 = 0) {
+    solid(key, x, z, w, d, h, y0);
+    box(trim, x, y0 + h + 0.02, z, w + 0.06, 0.08, d + 0.06);
+    box(trim, x, y0 + 0.04, z, w + 0.06, 0.08, d + 0.06);
+    const alongX = w > d;
+    const len = alongX ? w : d;
+    for (let i = -Math.floor(len / 2) + 0.4; i < len / 2; i += 0.45) {
+      if (alongX) {
+        box(trim, x + i, y0 + 1.3, z + d / 2 + 0.01, 0.08, 2.4, 0.03);
+        box(trim, x + i, y0 + 1.3, z - d / 2 - 0.01, 0.08, 2.4, 0.03);
+      } else {
+        box(trim, x + w / 2 + 0.01, y0 + 1.3, z + i, 0.03, 2.4, 0.08);
+        box(trim, x - w / 2 - 0.01, y0 + 1.3, z + i, 0.03, 2.4, 0.08);
+      }
+    }
+  }
+
+  function tireStack(x, z) {
+    for (let i = 0; i < 3; i++) cyl('tire', x, 0.14 + i * 0.26, z, 0.42, 0.24, 14);
+    solids.push({ x, z, w: 0.84, d: 0.84, top: 0.82, base: 0 });
+  }
+
+  function lampPost(x, z, lampKey = 'lamp', withLight = true, light = { color: 0xffb066, intensity: 11, distance: 15 }) {
+    cyl('metalDark', x, 2.1, z, 0.08, 4.2, 8);
+    box('metalDark', x, 4.15, z, 0.9, 0.08, 0.08);
+    box(lampKey, x + 0.38, 4.05, z, 0.3, 0.14, 0.22);
+    solids.push({ x, z, w: 0.24, d: 0.24, top: 3.0, base: 0 });
+    if (withLight) lights.push({ x: x + 0.38, y: 3.9, z, ...light });
+  }
+
+  function windowGrid(key, axis, faceCoord, a0, count, step, ys, w, h) {
+    for (let r = 0; r < ys.length; r++) {
+      for (let i = 0; i < count; i++) {
+        if (axis === 'z') box(key, a0 + i * step, ys[r], faceCoord, w, h, 0.08);
+        else box(key, faceCoord, ys[r], a0 + i * step, 0.08, h, w);
+      }
+    }
+  }
+
+  function finish(meta) {
+    for (const [key, list] of buckets) {
+      const merged = mergeGeometries(list, false);
+      if (!merged) continue;
+      const mat = mats[key] || mats.concrete || Object.values(mats)[0];
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = !mat.transparent;
+      mesh.receiveShadow = !mat.transparent;
+      if (mat.transparent) mesh.renderOrder = 2;
+      mesh.name = `${meta.id}_${key}`;
+      group.add(mesh);
+    }
+    for (const [key, list] of skyBuckets) {
+      const merged = mergeGeometries(list, false);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, mats[key] || mats.sky);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.name = `${meta.id}_sky_${key}`;
+      skyGroup.add(mesh);
+    }
+
+    const colGeos = [];
+    for (const s of solids) {
+      const g = new THREE.BoxGeometry(s.w, s.top - s.base, s.d).toNonIndexed();
+      g.translate(s.x, (s.top + s.base) / 2, s.z);
+      colGeos.push(g);
+    }
+    const groundGeo = new THREE.PlaneGeometry(64, 64).toNonIndexed();
+    groundGeo.rotateX(-Math.PI / 2);
+    colGeos.push(groundGeo);
+    const collisionMesh = new THREE.Mesh(mergeGeometries(colGeos, false), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    collisionMesh.name = `${meta.id}_collision`;
+    collisionMesh.frustumCulled = false;
+    group.add(collisionMesh);
+
+    const N = NX * NY;
+    const top = new Float32Array(N);
+    for (const s of solids) {
+      if (s.base >= 1.95 || s.top <= 0.04) continue;
+      const h = Math.min(3.0, s.top);
+      const ix0 = Math.max(0, Math.floor((s.x - s.w / 2 - X0) / CELL));
+      const ix1 = Math.min(NX - 1, Math.floor((s.x + s.w / 2 - X0) / CELL));
+      const iy0 = Math.max(0, Math.floor((-s.z - s.d / 2 - Y0) / CELL));
+      const iy1 = Math.min(NY - 1, Math.floor((-s.z + s.d / 2 - Y0) / CELL));
+      for (let iy = iy0; iy <= iy1; iy++) {
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const idx = iy * NX + ix;
+          if (h > top[idx]) top[idx] = h;
+        }
+      }
+    }
+    const topCm = new Array(N);
+    let blocked = '';
+    for (let i = 0; i < N; i++) {
+      const cm = Math.min(300, Math.round(top[i] * 100));
+      topCm[i] = cm;
+      blocked += cm > 30 ? '1' : '0';
+    }
+    const grid = {
+      version: 2,
+      cell: CELL, x0: X0, y0: Y0, nx: NX, ny: NY,
+      ground: new Array(N).fill(0),
+      spawn: [meta.spawn.x, 0, -meta.spawn.z],
+      bounds: [-28, 28, -28, 28],
+      top: topCm,
+      blocked,
+    };
+    return { ...meta, group, collisionMesh, grid, lights };
+  }
+
+  return { group, skyBuckets, solids, lights, mats, box, boxR, cyl, cone, plane, sphere, disc, pushGeo, solid, addSign, crate, barrel, barrier, container, tireStack, lampPost, windowGrid, finish };
+}
+
+/* ------------------------------------------------------------------ */
+/* Map 3: Frost Ridge — snowed-in mountain research base              */
+/* ------------------------------------------------------------------ */
+function buildFrost() {
+  const k = makeKit({
+    snow: new THREE.MeshStandardMaterial({ color: 0xe9eff6, roughness: 0.95 }),
+    snowShade: new THREE.MeshStandardMaterial({ color: 0xc7d5e4, roughness: 0.95 }),
+    ice: new THREE.MeshStandardMaterial({ color: 0x9fd0e8, roughness: 0.15, metalness: 0.15 }),
+    path: new THREE.MeshStandardMaterial({ color: 0x8d9aa8, roughness: 0.9 }),
+    rock: new THREE.MeshStandardMaterial({ color: 0x5c6672, roughness: 0.95 }),
+    rockDark: new THREE.MeshStandardMaterial({ color: 0x3f4752, roughness: 0.95 }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.88 }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0xaab4bf, roughness: 0.9 }),
+    concreteDark: new THREE.MeshStandardMaterial({ color: 0x6f7a86, roughness: 0.9 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x6e4a2e, roughness: 0.85 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x3f2a1a, roughness: 0.88 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x7b8794, roughness: 0.4, metalness: 0.75 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x2e3640, roughness: 0.42, metalness: 0.8 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x2a3442, roughness: 0.25, metalness: 0.2, emissive: 0xffc47a, emissiveIntensity: 1.6 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff0d0, roughness: 0.4, emissive: 0xffd9a0, emissiveIntensity: 2.6 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xb8442f, roughness: 0.65 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x3f6fa8, roughness: 0.6, metalness: 0.2 }),
+    olive: new THREE.MeshStandardMaterial({ color: 0x4f5f4a, roughness: 0.7 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.6 }),
+    canvas: new THREE.MeshStandardMaterial({ color: 0xd8c7a4, roughness: 0.9 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.92 }),
+    trunk: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.9 }),
+    pine: new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.88 }),
+    pineSnow: new THREE.MeshStandardMaterial({ color: 0xdbe6f0, roughness: 0.9 }),
+    glowWarm: new THREE.MeshStandardMaterial({ color: 0xffd9a0, roughness: 0.85, emissive: 0xffb060, emissiveIntensity: 0.7 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0xc9d8e8, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x8fa3ba, roughness: 1.0 }),
+  });
+  const { box, boxR, cyl, cone, plane, solid, addSign } = k;
+
+  function snowRoof(x, z, w, d, y) {
+    // Gabled snow roof with the ridge along Z.
+    boxR('snow', x - w * 0.27, y + w * 0.14, z, w * 0.62, 0.26, d + 0.8, 0, 0, 0.6);
+    boxR('snow', x + w * 0.27, y + w * 0.14, z, w * 0.62, 0.26, d + 0.8, 0, 0, -0.6);
+    box('woodDark', x, y + w * 0.31, z, 0.34, 0.24, d + 0.9);
+    box('wood', x, y + 0.05, z, w + 0.5, 0.18, d + 0.5);
+  }
+  function rampart(x, z, len, alongX = true) {
+    const w = alongX ? len : 0.95, d = alongX ? 0.95 : len;
+    box('snowShade', x, 0.55, z, w, 1.1, d);
+    box('snow', x, 1.13, z, w + 0.1, 0.14, d + 0.1);
+    k.solids.push({ x, z, w, d, top: 1.2, base: 0 });
+  }
+  function pine(x, z, h = 6.4) {
+    cyl('trunk', x, h * 0.3, z, 0.22, h * 0.6, 8);
+    cone('pine', x, h * 0.55, z, h * 0.24, h * 0.42, 8);
+    cone('pineSnow', x, h * 0.66, z, h * 0.2, h * 0.15, 8);
+    cone('pine', x, h * 0.77, z, h * 0.18, h * 0.34, 8);
+    cone('pineSnow', x, h * 0.85, z, h * 0.15, h * 0.12, 8);
+    cone('pine', x, h * 0.96, z, h * 0.11, h * 0.26, 8);
+    k.solids.push({ x, z, w: 0.5, d: 0.5, top: 2.6, base: 0 });
+  }
+
+  /* Ground */
+  plane('snow', 0, 0, 0, 64, 64);
+  plane('path', 0, 0.014, 5, 6, 40);
+  plane('path', 0, 0.016, 9, 34, 5);
+  plane('ice', -11, 0.02, 12, 9, 7);
+
+  /* Perimeter: rock walls with snow caps and stone gate pillars */
+  solid('rock', 0, -26, 53, 1.0, 4.2);
+  solid('rock', 26, 0, 1.0, 53, 4.2);
+  solid('rock', -26, 0, 1.0, 53, 4.2);
+  solid('rock', 0, 26, 53, 1.0, 4.2);
+  box('pineSnow', 0, 4.32, -26, 53, 0.22, 1.2);
+  box('pineSnow', 26, 4.32, 0, 1.2, 0.22, 53);
+  box('pineSnow', -26, 4.32, 0, 1.2, 0.22, 53);
+  box('pineSnow', 0, 4.32, 26, 53, 0.22, 1.2);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    solid('rockDark', sx * 25.2, sz * 25.2, 3.4, 3.4, 6.2);
+    box('pineSnow', sx * 25.2, 6.34, sz * 25.2, 3.8, 0.26, 3.8);
+    box('lamp', sx * 25.2, 5.2, sz * 25.2 - sz * 1.75, 0.32, 0.32, 0.12);
+  }
+  for (const sx of [-1, 1]) {
+    solid('stone', sx * 3.7, 25.2, 1.7, 1.2, 5.0);
+    box('pineSnow', sx * 3.7, 5.12, 25.2, 2.0, 0.24, 1.5);
+    box('lamp', sx * 3.7, 4.1, 24.55, 0.35, 0.35, 0.12);
+  }
+  box('woodDark', 0, 4.5, 24.9, 7.4, 0.32, 0.32);
+  addSign('FROST RIDGE', 0, 5.35, 24.9, 6.2, 1.35, 0, { bg: '#14202e', fg: '#dff1ff', border: '#8fc4ef' });
+
+  /* 1. North lodge */
+  solid('wood', -9, -20, 13, 8, 4.8);
+  box('stone', -9, 0.5, -20, 13.4, 1.0, 8.4);
+  snowRoof(-9, -20, 13, 8, 4.8);
+  box('rock', -12.2, 6.9, -21.8, 1.0, 2.6, 1.0);
+  box('pineSnow', -12.2, 8.28, -21.8, 1.2, 0.18, 1.2);
+  for (const wx of [-13.6, -11.2, -6.8, -4.4]) {
+    box('glass', wx, 3.1, -15.96, 1.05, 1.2, 0.08);
+    box('woodDark', wx, 2.45, -15.9, 1.25, 0.1, 0.16);
+    box('glass', wx, 4.15, -15.96, 1.05, 0.55, 0.08);
+  }
+  box('woodDark', -9, 1.2, -15.94, 1.35, 2.4, 0.12);
+  box('glass', -9, 1.9, -15.88, 0.7, 0.7, 0.06);
+  box('concrete', -9, 0.08, -15.45, 2.6, 0.16, 1.1);
+  addSign('LODGE 7', -9, 5.9, -15.7, 3.2, 0.8, 0, { bg: '#2a1c12', fg: '#ffe6bf', border: '#ffb257' });
+  k.solids.push({ x: -13.4, z: -13.6, w: 0.7, d: 0.9, top: 0.85, base: 0 });
+  box('woodDark', -13.4, 0.42, -13.6, 0.7, 0.84, 0.9);
+  /* 2. East radar station */
+  solid('stone', 15, -15, 11, 9, 4.6);
+  box('concreteDark', 15, 4.74, -15, 11.6, 0.28, 9.6);
+  box('pineSnow', 15, 4.95, -15, 11.2, 0.16, 9.2);
+  cyl('metalDark', 15, 8.4, -15, 0.16, 7.0, 8);
+  box('metal', 15, 9.6, -15, 2.0, 0.1, 0.1);
+  box('metal', 15, 10.6, -15, 1.4, 0.1, 0.1);
+  k.pushGeo('metal', new THREE.CylinderGeometry(0.12, 1.45, 0.85, 18, 1, true), 15, 12.0, -14.3, 0, Math.PI / 2 + 0.4, 0);
+  box('lamp', 15, 13.15, -15, 0.22, 0.22, 0.22);
+  for (const wx of [11.6, 13.2, 16.8, 18.4]) {
+    box('glass', wx, 3.2, -10.46, 1.2, 1.1, 0.08);
+    box('metalDark', wx, 2.55, -10.4, 1.4, 0.1, 0.14);
+  }
+  box('metalDark', 15.6, 1.2, -10.44, 1.4, 2.4, 0.12);
+  box('glass', 15.6, 1.95, -10.38, 0.75, 0.7, 0.06);
+  addSign('RESEARCH', 15, 5.7, -10.1, 4.0, 0.9, 0, { bg: '#12202c', fg: '#cfeeff', border: '#6fc0ff' });
+  /* 3. West cabin */
+  solid('wood', -17, 5, 9, 9, 4.2);
+  box('stone', -17, 0.5, 5, 9.4, 1.0, 9.4);
+  snowRoof(-17, 5, 9, 9, 4.2);
+  box('rock', -19.2, 6.2, 2.6, 0.9, 2.4, 0.9);
+  box('pineSnow', -19.2, 7.48, 2.6, 1.1, 0.16, 1.1);
+  for (const wz of [2.6, 5.4, 8.0]) {
+    box('glass', -12.44, 2.9, wz, 0.08, 1.1, 1.05);
+    box('woodDark', -12.38, 2.25, wz, 0.16, 0.1, 1.25);
+  }
+  box('woodDark', -12.42, 1.15, 6.7, 0.12, 2.3, 1.2);
+  /* 4. South-east shed */
+  solid('wood', 15, 14, 6, 6, 3.2);
+  box('stone', 15, 0.45, 14, 6.4, 0.9, 6.4);
+  snowRoof(15, 14, 6, 6, 3.2);
+  box('woodDark', 15, 1.1, 10.94, 1.1, 2.2, 0.12);
+  box('glass', 17.1, 2.2, 10.94, 0.9, 0.8, 0.08);
+  /* 5. South-west watch platform */
+  solid('wood', -16, 16, 3.2, 3.2, 2.9);
+  box('woodDark', -16, 3.0, 16, 4.2, 0.22, 4.2);
+  box('pineSnow', -16, 3.18, 16, 4.3, 0.12, 4.3);
+  for (const [dx, dz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) {
+    box('woodDark', -16 + dx, 4.2, 16 + dz, 0.18, 2.4, 0.18);
+  }
+  boxR('snow', -16 - 1.35, 5.6, 16, 3.3, 0.22, 4.4, 0, 0, 0.62);
+  boxR('snow', -16 + 1.35, 5.6, 16, 3.3, 0.22, 4.4, 0, 0, -0.62);
+  box('lamp', -16, 5.3, 13.9, 0.3, 0.3, 0.14);
+
+  /* Cover */
+  rampart(-4, 7, 3.2);
+  rampart(5, 2, 3.0);
+  rampart(9, 12, 2.6, false);
+  rampart(-6, -6, 2.8);
+  rampart(2, 17, 2.4);
+  k.barrier('concrete', 'metalDark', 3, 14, 0);
+  k.barrier('concrete', 'metalDark', -8, 11, 0);
+  k.barrier('concrete', 'metalDark', 10, 5, Math.PI / 2);
+  k.barrier('concrete', 'metalDark', -3, -3, Math.PI / 2);
+  k.barrier('concrete', 'metalDark', 5, -9, 0);
+  k.crate('wood', 'woodDark', -4.5, -13.5, 1.2);
+  box('pineSnow', -4.5, 1.28, -13.5, 1.26, 0.1, 1.26);
+  k.crate('wood', 'woodDark', -3.3, -13.7, 1.0);
+  k.crate('wood', 'woodDark', 10.5, -8.5, 1.2);
+  k.crate('wood', 'woodDark', 11.7, -8.7, 1.0);
+  k.crate('wood', 'woodDark', -12.4, 9.4, 1.1);
+  k.crate('wood', 'woodDark', 12.2, 11.4, 1.0);
+  k.crate('blue', 'metalDark', 19.5, -8.0, 1.2);
+  k.crate('olive', 'metalDark', -19.5, -3.5, 1.0);
+  k.barrel('red', 'metalDark', 20.6, -9.2);
+  k.barrel('blue', 'metalDark', 21.5, -8.8);
+  k.barrel('blue', 'metalDark', -13.0, 0.5);
+  k.barrel('red', 'metalDark', 14.2, 10.2);
+  k.barrel('yellow', 'metalDark', -1.5, -10.5);
+  k.container('blue', 'metalDark', 19.5, 9.0, 6.0, 2.5);
+  k.container('olive', 'metalDark', -8.5, 21.0, 4.5, 2.5);
+  k.tireStack(8.0, 7.0);
+  k.tireStack(11.2, 8.4);
+
+  pine(-22, -14, 7.0);
+  pine(-22, -2, 6.2);
+  pine(-21, 21, 6.8);
+  pine(22, -22, 7.0);
+  pine(22, -3, 6.0);
+  pine(21, 21, 6.4);
+  pine(7, 22, 6.0);
+  pine(-12.5, 23.5, 5.6);
+  pine(4.5, -22, 6.2);
+  pine(-22.5, 12.5, 5.8);
+
+  k.lampPost(-4, 12.5, 'lamp', true, { color: 0xffb066, intensity: 11, distance: 15 });
+  k.lampPost(4, 9.5, 'lamp', true, { color: 0xffc080, intensity: 11, distance: 15 });
+  k.lampPost(-10, -6, 'lamp', false);
+  k.lampPost(10, -5, 'lamp', true, { color: 0xffb066, intensity: 10, distance: 14 });
+  k.lampPost(3.4, 20.2, 'lamp', false);
+
+  /* Detail pass: warm window light, icicles, snow mounds, rocks and ice patches */
+  for (const [wx, wz, ww, wd] of [[-13.6, -15.05, 1.7, 0.95], [-11.2, -15.05, 1.7, 0.95], [-6.8, -15.05, 1.7, 0.95], [-4.4, -15.05, 1.7, 0.95], [-9, -14.95, 2.4, 1.15]]) {
+    k.disc('glowWarm', wx, 0.03, wz, ww, 12);
+  }
+  k.disc('glowWarm', 15.6, 0.03, -9.9, 2.0, 12);
+  k.disc('glowWarm', -11.9, 0.03, 6.7, 1.4, 12);
+  k.disc('glowWarm', 15.6, 0.03, 10.4, 1.6, 12);
+  for (let i = 0; i < 9; i++) {
+    const ix = -14.4 + i * 1.35;
+    k.pushGeo('ice', new THREE.ConeGeometry(0.07, 0.42 + (i % 3) * 0.14, 5), ix, 4.94, -15.94, 0, Math.PI, 0);
+  }
+  for (let i = 0; i < 8; i++) {
+    k.pushGeo('ice', new THREE.ConeGeometry(0.065, 0.36 + (i % 2) * 0.16, 5), 10.3 + i * 1.35, 4.68, -10.48, 0, Math.PI, 0);
+  }
+  for (const [mx, mz, mr, mh] of [[-23.4, -18.5, 2.6, 0.6], [-23.6, 11.5, 2.0, 0.48], [23.4, 4.5, 2.8, 0.66], [23.2, 19.5, 2.0, 0.5], [-13.5, 23.8, 2.6, 0.58], [2.0, 23.8, 2.2, 0.5], [12.0, 23.8, 1.8, 0.44], [10.5, -23.8, 2.6, 0.6], [20.5, -23.6, 2.2, 0.5], [-4.0, -23.8, 2.2, 0.52]]) {
+    cone('snowShade', mx, mh * 0.5, mz, mr, mh, 9);
+    cone('snow', mx, mh * 0.62, mz, mr * 0.62, mh * 0.5, 9);
+  }
+  for (const [sx, sz, ss] of [[10.5, -8.5, 1.2], [11.7, -8.7, 1.0], [12.2, 11.4, 1.0], [-12.4, 9.4, 1.1], [19.5, -8.0, 1.2], [-19.5, -3.5, 1.0]]) {
+    box('snow', sx, ss + 0.06, sz, ss * 0.94, 0.1, ss * 0.94);
+  }
+  box('snow', 3, 1.0, 14, 2.24, 0.08, 0.52);
+  box('snow', -8, 1.0, 11, 2.24, 0.08, 0.52);
+  box('snow', -3, 1.0, -3, 0.52, 0.08, 2.24);
+  for (const [rx, rz, rw, rh, rd] of [[-23.2, -8, 1.8, 1.1, 1.5], [23.4, -14.6, 1.5, 0.9, 1.3], [-23.3, 15.6, 1.4, 0.8, 1.2], [23.3, 12.2, 1.6, 1.0, 1.3]]) {
+    box('rock', rx, rh / 2, rz, rw, rh, rd, 0.3);
+    box('snow', rx, rh + 0.07, rz, rw * 0.92, 0.16, rd * 0.92, 0.3);
+  }
+  for (const [ix, iz, ir] of [[1.7, 15.8, 1.5], [-1.8, 10.2, 1.2], [2.4, 3.6, 1.6], [-2.2, 19.4, 1.1]]) k.disc('ice', ix, 0.028, iz, ir, 14);
+  for (const [fx, fz] of [[-3.2, 23.5], [2.4, 23.4], [-12.6, 14.2], [12.8, 15.0]]) {
+    k.sphere('pineSnow', fx, 0.22, fz, 0.42, 8);
+    k.sphere('pineSnow', fx + 0.5, 0.16, fz + 0.3, 0.3, 8);
+  }
+
+  /* Skyline: snowy mountains and pines outside the walls */
+  const peaks = [
+    [-50, -20, 30, 42], [-34, -58, 34, 50], [4, -66, 40, 58], [40, -54, 32, 46],
+    [58, -14, 30, 40], [56, 26, 28, 36], [26, 58, 32, 42], [-18, 62, 34, 46], [-48, 38, 30, 38],
+  ];
+  for (const [x, z, r, h] of peaks) {
+    cone('sky', x, h / 2 - 1, z, r, h, 6, true);
+    cone('snowShade', x, h * 0.78 - 1, z, r * 0.42, h * 0.44, 6, true);
+  }
+  const farPines = [[-36, 8, 12], [-38, -10, 14], [-34, 48, 13], [36, 46, 12], [38, -18, 13], [20, 44, 11], [-14, 44, 12], [44, 12, 12], [0, -42, 12]];
+  for (const [x, z, h] of farPines) {
+    cone('skyDark', x, h * 0.55, z, h * 0.24, h * 0.9, 7, true);
+    cone('snowShade', x, h * 0.78, z, h * 0.13, h * 0.3, 7, true);
+  }
+  cyl('skyDark', -30, 22, -44, 0.34, 44, 6, 0, 0, true);
+  box('skyDark', -30, 30, -44, 5, 0.3, 0.3, 0, true);
+  box('lamp', -30, 44.3, -44, 0.8, 0.8, 0.8, 0, true);
+
+  const enemySpawns = [
+    { x: 0, z: 3, patrol: [[0, 3], [-4, 3], [3, 5]] },
+    { x: -7, z: 3, patrol: [[-7, 3], [-8, -2], [-3, 0]] },
+    { x: 7, z: 4, patrol: [[7, 4], [9, 0], [4, 0]] },
+    { x: -4, z: -9, patrol: [[-4, -9], [-8, -9], [-4, -12]] },
+    { x: 6, z: -5, patrol: [[6, -5], [2, -5], [6, -10]] },
+    { x: 0, z: -13, patrol: [[0, -13], [-3, -10], [3, -11]] },
+    { x: 10, z: 9, patrol: [[10, 9], [7, 8], [12.5, 6.5]] },
+    { x: -10, z: -9, patrol: [[-10, -9], [-13, -9], [-10, -12]] },
+    { x: 8, z: -12, patrol: [[8, -12], [5, -13], [8.5, -11]] },
+    { x: -12, z: 12, patrol: [[-12, 12], [-11, 8], [-8, 7]] },
+  ];
+  return k.finish({
+    id: 'frost', name: 'Frost Ridge', spawn: { x: 0, z: 21.5 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0xbdd0e2, density: 0.0062 },
+    sunIntensity: 2.6, sunColor: 0xfff0dc, skyExposure: 1.0, sky: 'snow', ambient: 'snow', exposure: 1.04,
+    hemi: { sky: 0xd6e4ff, ground: 0x93a7bc, intensity: 0.82 },
+    fill: { color: 0x9fc0ff, intensity: 0.5 },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Map 4: Harbor Docks — night container port                          */
+/* ------------------------------------------------------------------ */
+function buildHarbor() {
+  const k = makeKit({
+    asphalt: new THREE.MeshStandardMaterial({ color: 0x333a44, roughness: 0.92 }),
+    dock: new THREE.MeshStandardMaterial({ color: 0x4a525e, roughness: 0.9 }),
+    water: new THREE.MeshStandardMaterial({ color: 0x142436, roughness: 0.15, metalness: 0.45 }),
+    puddle: new THREE.MeshStandardMaterial({ color: 0x16273a, roughness: 0.06, metalness: 0.85 }),
+    poolWarm: new THREE.MeshBasicMaterial({ color: 0xffa050, transparent: true, opacity: 0.15, depthWrite: false }),
+    poolCool: new THREE.MeshBasicMaterial({ color: 0x6fd8ff, transparent: true, opacity: 0.13, depthWrite: false }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.9 }),
+    concreteDark: new THREE.MeshStandardMaterial({ color: 0x565c66, roughness: 0.9 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x7c8794, roughness: 0.4, metalness: 0.8 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x2b323c, roughness: 0.42, metalness: 0.82 }),
+    redC: new THREE.MeshStandardMaterial({ color: 0xa8402f, roughness: 0.62, metalness: 0.3 }),
+    tealC: new THREE.MeshStandardMaterial({ color: 0x2c8a86, roughness: 0.62, metalness: 0.3 }),
+    oliveC: new THREE.MeshStandardMaterial({ color: 0x5f6b3f, roughness: 0.65, metalness: 0.3 }),
+    blueC: new THREE.MeshStandardMaterial({ color: 0x2f5f9e, roughness: 0.62, metalness: 0.3 }),
+    yellowC: new THREE.MeshStandardMaterial({ color: 0xd39a35, roughness: 0.55, metalness: 0.3 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.85 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x3c2918, roughness: 0.88 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x16202c, roughness: 0.22, metalness: 0.2, emissive: 0xffc478, emissiveIntensity: 1.5 }),
+    glowCyan: new THREE.MeshStandardMaterial({ color: 0x1c3a44, roughness: 0.3, emissive: 0x4fdcff, emissiveIntensity: 2.0 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff2d0, roughness: 0.4, emissive: 0xffe0a8, emissiveIntensity: 2.8 }),
+    lampOrange: new THREE.MeshStandardMaterial({ color: 0xffb070, roughness: 0.4, emissive: 0xff8a2a, emissiveIntensity: 2.4 }),
+    lampRed: new THREE.MeshStandardMaterial({ color: 0xb03020, roughness: 0.4, emissive: 0xff3a20, emissiveIntensity: 2.4 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.92 }),
+    canvas: new THREE.MeshStandardMaterial({ color: 0xd8c7a4, roughness: 0.9 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x2c3f5c, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x1a2638, roughness: 1.0 }),
+  });
+  const { box, boxR, cyl, cone, plane, solid, addSign } = k;
+
+  /* Ground + water */
+  plane('water', 0, -0.4, 0, 240, 240);
+  plane('asphalt', 0, 0, 0, 64, 64);
+  plane('dock', 0, 0.014, -21.5, 51, 8);
+  plane('dock', 0, 0.014, 20.5, 51, 9);
+  for (let i = 0; i < 7; i++) plane('yellowC', 0, 0.024, -8 + i * 4, 0.22, 1.6);
+
+  /* Perimeter quay walls */
+  const wallH = 2.8;
+  solid('concrete', 0, -26, 53, 0.8, wallH);
+  solid('concrete', 26, 0, 0.8, 53, wallH);
+  solid('concrete', -26, 0, 0.8, 53, wallH);
+  solid('concrete', 0, 26, 53, 0.8, wallH);
+  box('metalDark', 0, wallH + 0.15, -26, 53, 0.1, 0.3);
+  box('metalDark', 26, wallH + 0.15, 0, 0.3, 0.1, 53);
+  box('metalDark', -26, wallH + 0.15, 0, 0.3, 0.1, 53);
+  box('metalDark', 0, wallH + 0.15, 26, 53, 0.1, 0.3);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    solid('concreteDark', sx * 25.3, sz * 25.3, 3.2, 3.2, 4.6);
+    box('metalDark', sx * 25.3, 4.75, sz * 25.3, 3.6, 0.24, 3.6);
+    box('lampOrange', sx * 25.3, 4.2, sz * 25.3 - sz * 1.66, 0.34, 0.34, 0.14);
+  }
+  for (const sx of [-1, 1]) {
+    solid('concreteDark', sx * 4.6, 25.3, 1.8, 1.3, 6.0);
+    box('lampOrange', sx * 4.6, 5.0, 24.62, 0.4, 0.4, 0.14);
+  }
+  box('metalDark', 0, 5.2, 25.2, 7.6, 0.34, 0.34);
+  addSign('HARBOR DOCKS', 0, 6.05, 25.2, 6.0, 1.3, 0, { bg: '#0e1a26', fg: '#cfefff', border: '#4fbfe8' });
+
+  /* 1. North warehouse */
+  solid('concrete', -7, -19, 17, 9, 7.2);
+  box('metalDark', -7, 7.4, -19, 17.7, 0.3, 9.7);
+  box('metalDark', -7, 3.3, -14.46, 5.0, 4.2, 0.1);
+  box('yellowC', -7, 5.55, -14.4, 5.6, 0.3, 0.16);
+  for (const sx of [-1, 1]) box('yellowC', -7 + sx * 2.7, 3.3, -14.4, 0.3, 4.4, 0.16);
+  for (let i = 0; i < 7; i++) box('metal', -9.5 + i * 0.85, 3.3, -14.4, 0.09, 4.1, 0.08);
+  k.windowGrid('glass', 'z', -14.46, -13.2, 5, 2.4, [5.9], 1.3, 0.9);
+  box('woodDark', -13.0, 1.2, -14.44, 1.2, 2.4, 0.12);
+  addSign('WAREHOUSE 4', -7, 6.85, -14.1, 4.6, 0.95, 0, { bg: '#141c26', fg: '#ffe6bf', border: '#ffb257' });
+  cyl('metal', -12, 8.1, -21, 0.7, 1.5, 12);
+  cyl('metal', -3, 8.1, -21, 0.7, 1.5, 12);
+
+  /* 2. East warehouse */
+  solid('concreteDark', 19, -4, 8, 16, 6.2);
+  box('metalDark', 19, 6.4, -4, 8.7, 0.28, 16.7);
+  for (const dz of [-4.0, 0]) {
+    box('metalDark', 14.96, 1.95, -4 + dz, 0.1, 3.8, 3.6);
+    box('yellowC', 14.9, 3.95, -4 + dz, 0.16, 0.26, 4.1);
+    for (let i = 0; i < 5; i++) box('metal', 14.9, 1.95, -5.5 + dz + i * 0.75, 0.08, 3.7, 0.08);
+  }
+  k.windowGrid('glass', 'x', 14.96, -10.4, 5, 2.6, [5.0], 1.3, 0.85);
+  addSign('DOCK B', 14.6, 5.95, -8.5, 3.4, 0.8, -Math.PI / 2, { bg: '#141c26', fg: '#cfefff', border: '#4fbfe8' });
+  box('metal', 19, 7.1, -9, 1.6, 0.8, 1.2);
+  box('metal', 19, 7.1, 1, 1.6, 0.8, 1.2);
+
+  /* 3. Control tower (south-east) */
+  solid('concrete', 15, 15, 6.5, 6.5, 7.5);
+  box('glass', 15, 8.7, 15, 6.6, 2.3, 6.6);
+  for (const y of [8.0, 9.5]) {
+    box('metalDark', 15, y, 18.34, 6.7, 0.16, 0.1);
+    box('metalDark', 11.66, y, 15, 0.1, 0.16, 6.7);
+    box('metalDark', 18.34, y, 15, 0.1, 0.16, 6.7);
+  }
+  for (const [dx, dz] of [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]]) {
+    box('metalDark', 15 + dx, 8.7, 15 + dz, 0.22, 2.4, 0.22);
+  }
+  box('metalDark', 15, 10.0, 15, 7.4, 0.28, 7.4);
+  cyl('metalDark', 15, 11.6, 15, 0.1, 3.0, 8);
+  box('lampRed', 15, 13.2, 15, 0.28, 0.28, 0.28);
+  box('glass', 15, 3.4, 18.3, 1.1, 1.1, 0.08);
+  box('metal', 15, 1.2, 18.3, 1.4, 2.4, 0.12);
+  addSign('PORT CONTROL', 15, 6.9, 18.34, 4.2, 0.85, 0, { bg: '#101a24', fg: '#ffe6bf', border: '#ffb257' });
+
+  /* 4. West gantry crane */
+  for (const dx of [-3.4, 3.4]) {
+    for (const dz of [-3.4, 3.4]) {
+      solid('yellowC', -17 + dx, -8 + dz, 0.55, 0.55, 10.0);
+      solid('metalDark', -17 + dx, -8 + dz, 0.95, 0.95, 0.5);
+    }
+    box('yellowC', -17 + dx, 5.2, -8, 0.32, 0.32, 6.8);
+    box('yellowC', -17 + dx, 9.4, -8, 0.4, 0.4, 6.8);
+  }
+  for (const dz of [-3.4, 3.4]) {
+    box('yellowC', -17, 5.2, -8 + dz, 6.8, 0.32, 0.32);
+    box('yellowC', -17, 9.4, -8 + dz, 6.8, 0.4, 0.4);
+  }
+  box('yellowC', -17, 10.55, -8, 10.0, 0.62, 0.9);
+  box('metalDark', -16.0, 10.1, -8, 1.6, 0.5, 1.3);
+  box('lampRed', -17.3, 10.95, -8, 0.26, 0.26, 0.26);
+  box('lampRed', -12.1, 10.95, -8, 0.26, 0.26, 0.26);
+  for (const dx of [-0.5, 0.5]) box('metalDark', -16.0 + dx, 7.4, -8, 0.05, 5.0, 0.05);
+  box('metalDark', -16.0, 4.95, -8, 0.5, 0.3, 0.3);
+  k.barrel('yellowC', 'metalDark', -16.0, -8, 0.5);
+  k.container('oliveC', 'metalDark', -16.0, -8, 3.6, 2.0, 2.1, 2.85);
+
+  /* 5. South-west office */
+  solid('concrete', -17, 16, 8, 6, 3.6);
+  box('metalDark', -17, 3.74, 16, 8.6, 0.26, 6.6);
+  box('metal', -17, 1.2, 12.94, 1.3, 2.4, 0.12);
+  k.windowGrid('glass', 'z', 12.94, -19.8, 3, 2.6, [2.4], 1.2, 1.0);
+  addSign('CUSTOMS', -17, 4.95, 13.2, 3.0, 0.75, 0, { bg: '#141c26', fg: '#ffe6bf', border: '#ffb257' });
+
+  /* Container cover (including one double stack) */
+  k.container('tealC', 'metalDark', -10, 3, 6.1, 2.5);
+  k.container('redC', 'metalDark', -10, 3, 6.1, 2.5, 2.6, 2.6);
+  k.container('blueC', 'metalDark', 8, 9, 2.5, 6.1);
+  k.container('oliveC', 'metalDark', -10, -6, 6.1, 2.5);
+  k.container('blueC', 'metalDark', 12, 4, 2.5, 5.5);
+  k.container('yellowC', 'metalDark', 2, -8, 5.0, 2.5);
+  k.container('redC', 'metalDark', -20, 1, 2.5, 6.0);
+
+  /* Cover props */
+  k.barrier('concrete', 'yellowC', -3, 11, 0);
+  k.barrier('concrete', 'yellowC', 7, 14, 0);
+  k.barrier('concrete', 'yellowC', -7, -11, 0);
+  k.barrier('concrete', 'yellowC', 4, 2, Math.PI / 2);
+  k.barrier('concrete', 'yellowC', 11, 14, Math.PI / 2);
+  k.crate('wood', 'woodDark', -4.2, 7.6, 1.2);
+  k.crate('wood', 'woodDark', -3.0, 7.8, 1.0);
+  k.crate('tealC', 'metalDark', 10.5, -10.5, 1.1, 0, 0.3);
+  k.crate('yellowC', 'metalDark', 11.6, -10.3, 1.0, 0, 0.2);
+  k.crate('wood', 'woodDark', 16.2, 9.6, 1.2);
+  k.crate('wood', 'woodDark', -12.5, 3.5, 1.1);
+  k.crate('blueC', 'metalDark', 0.5, 16.5, 1.0);
+  k.crate('oliveC', 'metalDark', 13.2, 19.6, 1.1);
+  k.barrel('redC', 'metalDark', 1.8, -5.6);
+  k.barrel('tealC', 'metalDark', 2.9, -5.4);
+  k.barrel('blueC', 'metalDark', -8.6, 5.8);
+  k.barrel('yellowC', 'metalDark', 12.4, -2.5);
+  k.barrel('redC', 'metalDark', 18.5, 11.2);
+  k.barrel('tealC', 'metalDark', -12.6, 12.4);
+  k.tireStack(12.2, 13.2);
+  k.tireStack(-6, -6.5);
+  k.tireStack(17.5, 5.8);
+
+  /* Bollards along the quay */
+  for (let i = -5; i <= 5; i++) {
+    cyl('metalDark', i * 4.2, 0.5, -17.2, 0.16, 1.0, 10);
+    cyl('yellowC', i * 4.2, 0.86, -17.2, 0.17, 0.16, 10);
+  }
+
+  k.lampPost(-2, -9, 'lampOrange', true, { color: 0xffa860, intensity: 12, distance: 16 });
+  k.lampPost(4, 9.5, 'lamp', true, { color: 0xbfe0ff, intensity: 11, distance: 15 });
+  k.lampPost(-10, 9.5, 'lampOrange', true, { color: 0xffa860, intensity: 10, distance: 14 });
+  k.lampPost(12.5, 17.0, 'lamp', false);
+  k.lampPost(-6, -13.5, 'lamp', false);
+
+  /* Detail pass: wet ground, puddles, light pools, bay markings and extra skyline */
+  for (const [px, pz, pr, key] of [[-2, -9, 3.2, 'poolWarm'], [4, 9.5, 3.0, 'poolCool'], [-10, 9.5, 2.8, 'poolWarm'], [-6, -13.5, 2.4, 'poolWarm'], [12.5, 17, 2.4, 'poolCool'], [-7, -12.6, 2.8, 'poolWarm'], [13.9, -8, 2.2, 'poolWarm'], [13.9, -4, 2.2, 'poolWarm'], [15, 19.4, 2.4, 'poolCool']]) {
+    k.disc(key, px, 0.03, pz, pr, 18);
+  }
+  for (const [qx, qz, qr, q2x, q2z, q2r] of [[-3.4, 5.6, 1.9, -2.2, 6.2, 1.1], [6.8, 1.4, 1.4, 7.5, 2.1, 0.8], [-8.8, 12.6, 1.6, -8.0, 13.4, 0.9], [10.8, 10.4, 2.1, 11.9, 11.0, 1.1], [1.8, -3.6, 1.5, 2.6, -4.0, 0.8], [-4.6, -8.8, 1.8, -5.6, -9.2, 1.0], [8.2, -12.2, 1.6, 9.1, -11.7, 0.9], [14.4, 11.2, 1.3, 15.1, 11.7, 0.7], [-12.4, 6.4, 1.5, -11.6, 6.9, 0.8], [4.2, 19.2, 1.8, 5.2, 19.7, 1.0], [16.2, -13.6, 1.7, 17.2, -13.1, 0.9], [-18.6, 9.4, 1.4, -17.8, 9.9, 0.8], [-3.6, 16.2, 1.5, -2.8, 16.8, 0.8], [19.0, 17.2, 1.4, 19.8, 16.6, 0.7]]) {
+    k.disc('puddle', qx, 0.027, qz, qr, 16);
+    k.disc('puddle', q2x, 0.027, q2z, q2r, 14);
+  }
+  plane('yellowC', -7, 0.03, -13.1, 5.8, 0.18);
+  for (let i = 0; i < 4; i++) plane('yellowC', 3.8 + i * 1.5, 0.03, -13.5, 0.14, 2.2);
+  plane('yellowC', 13.0, 0.03, 8.0, 0.16, 6.0);
+  plane('yellowC', -12.0, 0.03, 6.0, 0.16, 5.0);
+  for (let i = 0; i < 5; i++) plane('yellowC', -4 + i * 2, 0.03, 17.2, 1.0, 0.14);
+  for (const sx of [-1, 1]) {
+    box('metalDark', sx * 17.5, 1.6, -17.6, 0.08, 3.6, 0.08);
+    box('metalDark', sx * 21.0, 1.6, -17.6, 0.08, 3.6, 0.08);
+    box('metalDark', sx * 19.25, 3.3, -17.6, 3.7, 0.1, 0.1);
+    box('lamp', sx * 19.25, 3.5, -17.6, 0.3, 0.2, 0.3);
+  }
+  box('sky', 42, 5.5, -36, 26, 8, 7, 0, true);
+  box('skyDark', 42, 10.2, -36, 12, 6, 6, 0, true);
+  for (let i = 0; i < 5; i++) box('glass', 33 + i * 4.2, 5.8, -32.45, 1.6, 0.7, 0.1, 0, true);
+  box('lampRed', 42, 13.6, -36, 0.7, 0.7, 0.7, 0, true);
+  for (let i = 0; i < 9; i++) {
+    const lx = -36 + i * 9;
+    box('lampOrange', lx, 2.2, 42, 0.7, 0.7, 0.7, 0, true);
+  }
+
+  /* Skyline: cargo ship, far cranes, sheds and water lights */
+  box('skyDark', 0, 2.6, -44, 46, 6.0, 10, 0, true);
+  box('skyDark', 0, 5.8, -44, 47, 0.6, 11, 0, true);
+  box('sky', 9, 9.5, -44, 10, 8, 8, 0, true);
+  box('glowCyan', 14.05, 10.6, -44, 0.1, 0.9, 6.2, 0, true);
+  box('glowCyan', 9, 10.6, -39.95, 8.2, 0.9, 0.1, 0, true);
+  cyl('skyDark', 9, 16, -44, 0.5, 6, 8, 0, 0, true);
+  box('lampRed', 9, 19.2, -44, 0.7, 0.7, 0.7, 0, true);
+  for (const [cx, cz] of [[-30, -45], [30, -46]]) {
+    box('sky', cx - 3, 13, cz, 1, 26, 1, 0, true);
+    box('sky', cx + 3, 13, cz, 1, 26, 1, 0, true);
+    box('sky', cx, 26, cz, 10, 2, 2, 0, true);
+    box('sky', cx - 6, 22.5, cz, 10, 0.9, 1.1, 0, true);
+    box('lampRed', cx, 27.5, cz, 1.1, 1.1, 1.1, 0, true);
+  }
+  const skyBoxes = [[-44, -30, 14, 16, 12], [46, -26, 12, 20, 14], [44, 12, 14, 14, 12], [-46, 16, 12, 12, 12], [-30, 46, 16, 10, 10], [18, 48, 18, 12, 10], [48, 40, 10, 18, 10]];
+  for (const [x, z, w, h, d] of skyBoxes) {
+    box('skyDark', x, h / 2, z, w, h, d, 0, true);
+    box('sky', x, h + 0.3, z, w + 0.6, 0.6, d + 0.6, 0, true);
+  }
+  for (let i = 0; i < 8; i++) box('lamp', -28 + i * 8, 3.2, -40, 0.5, 0.5, 0.3, 0, true);
+
+  const enemySpawns = [
+    { x: 0, z: 0, patrol: [[0, 0], [-4, 0], [4, -3]] },
+    { x: -6, z: 1, patrol: [[-6, 1], [-6, 6], [-2, 4]] },
+    { x: 6, z: -3, patrol: [[6, -3], [9, -2], [6, 3]] },
+    { x: -6, z: -3, patrol: [[-6, -3], [-5, -10], [-2, -4]] },
+    { x: 4, z: 5, patrol: [[4, 5], [3, 10], [6, 4]] },
+    { x: 12, z: -8, patrol: [[12, -8], [13.6, -2.2], [10, -5]] },
+    { x: 0, z: -12, patrol: [[0, -12], [-3, -12], [2, -11]] },
+    { x: -11, z: 10, patrol: [[-11, 10], [-8, 12], [-12, 7]] },
+    { x: 10, z: 13, patrol: [[10, 13], [8, 15], [5, 13]] },
+    { x: 6, z: -17, patrol: [[6, -17], [8, -16], [4, -18]] },
+  ];
+  return k.finish({
+    id: 'harbor', name: 'Harbor Docks', spawn: { x: 0, z: 21.5 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0x1c2e44, density: 0.0082 },
+    sunIntensity: 1.15, sunColor: 0xa9c4ff, skyExposure: 1.05, sky: 'harbor', ambient: 'rain', exposure: 1.2,
+    hemi: { sky: 0x6f8fc0, ground: 0x1c2430, intensity: 0.6 },
+    fill: { color: 0x4f7fff, intensity: 0.35 },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Map 5: Neon District — rain-slick city block at night               */
+/* ------------------------------------------------------------------ */
+function buildNeon() {
+  const k = makeKit({
+    asphalt: new THREE.MeshStandardMaterial({ color: 0x1b1e26, roughness: 0.78, metalness: 0.15 }),
+    walk: new THREE.MeshStandardMaterial({ color: 0x363b47, roughness: 0.9 }),
+    line: new THREE.MeshStandardMaterial({ color: 0xd9b04a, roughness: 0.8 }),
+    bldgA: new THREE.MeshStandardMaterial({ color: 0x272c39, roughness: 0.85 }),
+    bldgB: new THREE.MeshStandardMaterial({ color: 0x313748, roughness: 0.85 }),
+    brick: new THREE.MeshStandardMaterial({ color: 0x4a3340, roughness: 0.9 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x1a1d26, roughness: 0.8 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x6f7a8a, roughness: 0.4, metalness: 0.75 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x232833, roughness: 0.42, metalness: 0.8 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x5c4630, roughness: 0.85 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x33261a, roughness: 0.88 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x121826, roughness: 0.2, metalness: 0.2, emissive: 0xffbf6a, emissiveIntensity: 1.5 }),
+    glassCool: new THREE.MeshStandardMaterial({ color: 0x0f1a26, roughness: 0.2, metalness: 0.2, emissive: 0x4fd8ff, emissiveIntensity: 1.4 }),
+    neonPink: new THREE.MeshStandardMaterial({ color: 0x3a1030, roughness: 0.4, emissive: 0xff3fa4, emissiveIntensity: 3.2 }),
+    neonCyan: new THREE.MeshStandardMaterial({ color: 0x10343a, roughness: 0.4, emissive: 0x2ff0ff, emissiveIntensity: 3.0 }),
+    neonYellow: new THREE.MeshStandardMaterial({ color: 0x3a3010, roughness: 0.4, emissive: 0xffd23f, emissiveIntensity: 2.8 }),
+    neonPurple: new THREE.MeshStandardMaterial({ color: 0x2a1640, roughness: 0.4, emissive: 0xb060ff, emissiveIntensity: 3.0 }),
+    red: new THREE.MeshStandardMaterial({ color: 0x8a2f2a, roughness: 0.45, metalness: 0.5 }),
+    teal: new THREE.MeshStandardMaterial({ color: 0x2a6a70, roughness: 0.5, metalness: 0.45 }),
+    olive: new THREE.MeshStandardMaterial({ color: 0x4f5540, roughness: 0.5, metalness: 0.45 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xd39a35, roughness: 0.45, metalness: 0.5 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x2f4f9e, roughness: 0.45, metalness: 0.5 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.92 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff0d0, roughness: 0.4, emissive: 0xffe2b0, emissiveIntensity: 2.6 }),
+    bylight: new THREE.MeshStandardMaterial({ color: 0xbfd8ff, roughness: 0.4, emissive: 0xcfe6ff, emissiveIntensity: 2.4 }),
+    puddle: new THREE.MeshStandardMaterial({ color: 0x121826, roughness: 0.05, metalness: 0.85 }),
+    poolPink: new THREE.MeshBasicMaterial({ color: 0xff3fa4, transparent: true, opacity: 0.17, depthWrite: false }),
+    poolCyan: new THREE.MeshBasicMaterial({ color: 0x2ff0ff, transparent: true, opacity: 0.15, depthWrite: false }),
+    poolYellow: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.13, depthWrite: false }),
+    poolViolet: new THREE.MeshBasicMaterial({ color: 0xb060ff, transparent: true, opacity: 0.15, depthWrite: false }),
+    leaf: new THREE.MeshStandardMaterial({ color: 0x2f5a3a, roughness: 0.9 }),
+    canvas: new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.92 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x1a1a30, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x0f1020, roughness: 1.0 }),
+  });
+  const { box, cyl, plane, solid, addSign } = k;
+
+  /* Ground */
+  plane('asphalt', 0, 0, 0, 64, 64);
+  plane('walk', 0, 0.012, 13.5, 50, 3);
+  plane('walk', 0, 0.012, -11.5, 50, 3);
+  plane('walk', -11.2, 0.012, 1, 3, 22);
+  plane('walk', 11.2, 0.012, 1, 3, 22);
+  for (let i = 0; i < 9; i++) plane('line', 0, 0.024, -8 + i * 3.4, 0.2, 1.5);
+  for (let i = 0; i < 4; i++) plane('line', 0, 0.026, 15.2, 3.0, 0.28, 0);
+
+  /* Outer city block walls: buildings all around the plaza */
+  solid('bldgA', -17.3, -23, 16.4, 6.5, 12);
+  solid('bldgB', 0, -23, 18, 6.5, 15);
+  solid('bldgA', 17.3, -23, 16.4, 6.5, 10);
+  solid('bldgB', -22.7, -4.8, 6.0, 22, 11);
+  solid('bldgB', -22.7, -17.8, 6.0, 4.0, 9);
+  solid('bldgA', -22.7, 15.8, 6.0, 19.2, 9);
+  solid('bldgA', 22.7, -4.8, 6.0, 22, 13);
+  solid('bldgB', 22.7, -17.8, 6.0, 4.0, 11);
+  solid('bldgB', 22.7, 15.8, 6.0, 19.2, 8);
+  solid('bldgB', -15.5, 23.2, 20, 5.6, 9);
+  solid('bldgA', 15.5, 23.2, 19, 5.6, 11);
+  solid('brick', -5.0, 24.4, 1.0, 3.2, 8.4);
+  solid('brick', 5.5, 24.4, 1.0, 3.2, 8.4);
+  solid('skyDark', 0.25, 26.3, 10.4, 0.8, 9);
+  box('bldgA', 0.25, 7.4, 24.4, 11.4, 1.1, 0.9);
+  box('neonPink', 0.25, 6.8, 23.94, 11.4, 0.12, 0.12);
+  addSign('NEON DISTRICT', 0.25, 7.4, 23.9, 7.4, 1.0, Math.PI, { bg: '#160b1c', fg: '#ff9ad6', border: '#ff3fa4', font: '800 62px Inter, Arial, sans-serif' });
+
+  /* Window rows and roof lines on the outer block */
+  k.windowGrid('glass', 'z', -19.72, -23.5, 6, 2.3, [3.4, 6.2, 9.0], 1.2, 1.3);
+  k.windowGrid('glassCool', 'z', -19.72, -7.0, 6, 2.3, [3.4, 6.4, 9.4, 12.4], 1.2, 1.3);
+  k.windowGrid('glass', 'z', -19.72, 10.2, 6, 2.4, [3.2, 6.4], 1.2, 1.3);
+  k.windowGrid('glassCool', 'x', -19.67, -13.8, 7, 2.5, [3.4, 6.4, 9.2], 1.2, 1.3);
+  k.windowGrid('glass', 'x', -19.67, 8.6, 7, 2.4, [3.4, 6.2], 1.2, 1.3);
+  k.windowGrid('glass', 'x', 19.67, -13.8, 7, 2.5, [3.4, 6.4, 9.4, 12.0], 1.2, 1.3);
+  k.windowGrid('glassCool', 'x', 19.67, 8.6, 7, 2.4, [3.4, 6.2], 1.2, 1.3);
+  k.windowGrid('glass', 'z', 20.37, -23.5, 7, 2.4, [3.2, 6.2], 1.3, 1.3);
+  k.windowGrid('glassCool', 'z', 20.37, 8.0, 7, 2.4, [3.2, 6.2, 9.0], 1.3, 1.3);
+  box('neonCyan', 0, 15.2, -19.7, 18.2, 0.16, 0.16);
+  box('neonPink', -17.3, 12.2, -19.7, 16.6, 0.16, 0.16);
+  box('neonYellow', 17.3, 10.2, -19.7, 16.6, 0.16, 0.16);
+  box('neonPink', -19.67, 11.2, -4.8, 0.16, 0.16, 22.2);
+  box('neonCyan', 19.67, 13.2, -4.8, 0.16, 0.16, 22.2);
+  box('neonPurple', -19.67, 9.2, 15.8, 0.16, 0.16, 19.4);
+  box('neonCyan', 19.67, 8.2, 15.8, 0.16, 0.16, 19.4);
+  box('neonPink', 15.5, 11.2, 20.37, 19.2, 0.16, 0.16);
+  box('neonYellow', -15.5, 9.2, 20.37, 20.2, 0.16, 0.16);
+
+  /* Interior buildings */
+  // B1: Hotel block (west)
+  solid('brick', -15, -8, 8, 13, 9);
+  box('roof', -15, 9.12, -8, 8.6, 0.24, 13.6);
+  k.windowGrid('glass', 'x', -10.96, -12.6, 5, 2.2, [2.6, 5.4], 1.1, 1.3);
+  k.windowGrid('glassCool', 'z', -1.46, -17.4, 4, 1.8, [2.6, 5.4], 1.1, 1.3);
+  box('woodDark', -10.94, 1.15, -8, 0.12, 2.3, 1.4);
+  box('glass', -10.9, 1.7, -8, 0.06, 1.0, 0.9);
+  box('neonYellow', -10.94, 9.02, -8, 0.14, 0.14, 13.2);
+  box('neonYellow', -10.94, 4.5, -1.46, 0.14, 9.0, 0.14);
+  box('neonYellow', -10.94, 4.5, -14.54, 0.14, 9.0, 0.14);
+  addSign('HOTEL', -10.88, 7.2, -8, 4.2, 1.05, Math.PI / 2, { bg: '#1a1408', fg: '#ffe27a', border: '#ffd23f', font: '800 78px Inter, Arial, sans-serif' });
+
+  // B2: Arcade tower (east)
+  solid('bldgB', 16, -9, 9, 12, 11);
+  box('roof', 16, 11.14, -9, 9.6, 0.26, 12.6);
+  k.windowGrid('glassCool', 'x', 11.47, -13.6, 5, 2.3, [2.8, 5.6, 8.4], 1.2, 1.4);
+  k.windowGrid('glass', 'z', -2.96, 12.4, 4, 2.2, [2.8, 5.6, 8.4], 1.2, 1.4);
+  box('woodDark', 11.46, 1.2, -9, 0.12, 2.4, 1.5);
+  box('glassCool', 11.4, 1.8, -9, 0.06, 1.1, 1.0);
+  box('neonCyan', 11.44, 11.04, -9, 0.14, 0.14, 12.2);
+  box('neonCyan', 16, 11.04, -2.96, 9.2, 0.14, 0.14);
+  box('neonCyan', 11.44, 5.5, -14.96, 0.14, 11.0, 0.14);
+  box('neonCyan', 11.44, 5.5, -3.04, 0.14, 11.0, 0.14);
+  addSign('ARCADE', 11.38, 8.7, -9, 4.6, 1.15, -Math.PI / 2, { bg: '#08171c', fg: '#8ff6ff', border: '#2ff0ff', font: '800 78px Inter, Arial, sans-serif' });
+
+  // B3: Noodles shop (north-centre)
+  solid('brick', 0, -15.5, 12, 7, 8);
+  box('roof', 0, 8.14, -15.5, 12.6, 0.24, 7.6);
+  k.windowGrid('glass', 'z', -11.96, -4.6, 4, 3.05, [2.6, 5.2], 1.5, 1.1);
+  box('woodDark', 0, 1.2, -11.94, 1.6, 2.4, 0.12);
+  box('glass', 0, 1.8, -11.88, 1.0, 1.1, 0.06);
+  box('neonPink', 0, 8.04, -11.94, 12.2, 0.14, 0.14);
+  box('neonPink', -5.94, 4.0, -11.94, 0.14, 8.0, 0.14);
+  box('neonPink', 5.94, 4.0, -11.94, 0.14, 8.0, 0.14);
+  addSign('NOODLES', 0, 6.6, -11.88, 5.2, 1.15, 0, { bg: '#1c0a16', fg: '#ff8ad0', border: '#ff3fa4', font: '800 76px Inter, Arial, sans-serif' });
+
+  // B4: 24H kiosk (south-east)
+  solid('bldgA', 14, 13, 6, 6, 4.2);
+  box('roof', 14, 4.32, 13, 6.6, 0.22, 6.6);
+  box('glass', 14, 2.6, 16.02, 4.4, 1.3, 0.08);
+  box('woodDark', 12.6, 1.2, 15.96, 1.2, 2.4, 0.12);
+  box('neonYellow', 14, 4.24, 10, 6.2, 0.14, 0.14);
+  box('neonYellow', 14, 4.24, 16, 6.2, 0.14, 0.14);
+  box('neonYellow', 11, 4.24, 13, 0.14, 0.14, 6.2);
+  box('neonYellow', 17, 4.24, 13, 0.14, 0.14, 6.2);
+  addSign('24H', 14, 5.15, 16.2, 2.6, 0.95, 0, { bg: '#06181c', fg: '#8ff6ff', border: '#2ff0ff', font: '800 80px Inter, Arial, sans-serif' });
+
+  // B5: Garage (south-west)
+  solid('brick', -15, 13, 9, 7, 5.5);
+  box('roof', -15, 5.62, 13, 9.6, 0.24, 7.6);
+  box('metalDark', -10.96, 1.65, 13, 0.1, 3.3, 4.0);
+  for (let i = 0; i < 6; i++) box('metal', -10.9, 1.65, 11.3 + i * 0.68, 0.07, 3.2, 0.07);
+  k.windowGrid('glassCool', 'z', 9.46, -18.0, 3, 2.6, [3.4], 1.3, 1.0);
+  box('neonPurple', -15, 5.52, 9.44, 9.2, 0.14, 0.14);
+  box('neonPurple', -10.42, 3.0, 13, 0.14, 5.4, 0.14);
+  addSign('GARAGE', -10.4, 4.1, 15.2, 3.2, 0.85, Math.PI / 2, { bg: '#140a20', fg: '#d7a8ff', border: '#b060ff', font: '800 72px Inter, Arial, sans-serif' });
+
+  /* Parked cars as cover */
+  function car(x, z, ry, key) {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const pt = (dx, dz) => [x + dx * c + dz * s, z - dx * s + dz * c];
+    box(key, x, 0.64, z, 1.9, 0.62, 4.1, ry);
+    box('glassCool', x, 1.12, z, 1.72, 0.5, 2.0, ry);
+    box(key, x, 1.4, z, 1.76, 0.08, 2.1, ry);
+    box('metalDark', x, 0.34, z, 1.94, 0.18, 4.16, ry);
+    for (const [dx, dz] of [[-0.92, 1.25], [0.92, 1.25], [-0.92, -1.3], [0.92, -1.3]]) {
+      const [wx, wz] = pt(dx, dz);
+      box('tire', wx, 0.34, wz, 0.26, 0.62, 0.72, ry);
+    }
+    for (const dx of [-0.62, 0.62]) {
+      const [hx, hz] = pt(dx, 2.06);
+      box('lamp', hx, 0.72, hz, 0.34, 0.16, 0.06, ry);
+      const [tx, tz] = pt(dx, -2.06);
+      box('neonPink', tx, 0.74, tz, 0.36, 0.14, 0.06, ry);
+    }
+    const alongX = Math.abs(Math.sin(ry)) > 0.5;
+    k.solids.push({ x, z, w: alongX ? 4.1 : 1.94, d: alongX ? 1.94 : 4.1, top: 1.45, base: 0 });
+  }
+  car(4, 6, 0, 'yellow');
+  car(-6, 10.2, Math.PI / 2, 'blue');
+  car(5.5, -5, 0, 'red');
+  car(-3, -7.5, 0, 'teal');
+  car(9, 17.8, 0, 'olive');
+
+  /* Street props */
+  k.barrier('metal', 'neonYellow', -10, 4, Math.PI / 2);
+  k.barrier('metal', 'neonYellow', 9.5, 0.2, 0);
+  k.barrier('metal', 'neonYellow', -10, 17.5, 0);
+  k.barrier('metal', 'neonYellow', 8, 13.5, 0);
+  k.container('teal', 'metalDark', -8.2, -8, 4.0, 2.0, 2.2);
+  k.crate('wood', 'woodDark', 2, 15.5, 1.1);
+  k.crate('wood', 'woodDark', 3.2, 15.7, 0.9);
+  k.crate('wood', 'woodDark', -4, 3.5, 1.0);
+  k.crate('wood', 'woodDark', 6, -9.5, 1.1);
+  k.crate('wood', 'woodDark', 7.2, -9.7, 0.9);
+  k.crate('blue', 'metalDark', -9.2, -4, 1.0);
+  k.crate('wood', 'woodDark', -12, 10.6, 1.0);
+  k.crate('red', 'metalDark', 18.2, 6.5, 1.1);
+  k.barrel('red', 'metalDark', 1.4, 16.4);
+  k.barrel('teal', 'metalDark', -8.4, 8.6);
+  k.barrel('yellow', 'metalDark', 8.6, -10.6);
+  k.barrel('blue', 'metalDark', 5.6, -2.2);
+  k.barrel('red', 'metalDark', 12.4, 8.4);
+  k.barrel('teal', 'metalDark', -12.5, 1.9);
+  k.tireStack(11.8, 18.2);
+  k.tireStack(-6, -4.5);
+  k.tireStack(8.5, 15.8);
+  k.lampPost(-4, 18.6, 'lamp', true, { color: 0xffb066, intensity: 11, distance: 15 });
+  k.lampPost(4, 11, 'lamp', true, { color: 0xffc080, intensity: 11, distance: 15 });
+  k.lampPost(9.6, 8.4, 'bylight', true, { color: 0x8fdcff, intensity: 11, distance: 15 });
+  k.lampPost(-9.2, -1.2, 'lamp', false);
+  k.lampPost(8.5, -11.2, 'bylight', false);
+
+  /* Detail pass: neon reflections on wet asphalt, puddles, roof gear, planters and machines */
+  k.disc('poolPink', 0, 0.03, -8.8, 3.6, 20);
+  k.disc('poolPink', 0, 0.03, -10.4, 2.4, 16);
+  k.disc('poolCyan', 8.8, 0.03, -9, 3.2, 20);
+  k.disc('poolCyan', 10.2, 0.03, -6.6, 2.2, 16);
+  k.disc('poolYellow', -8.8, 0.03, -8, 3.0, 20);
+  k.disc('poolYellow', -9.6, 0.03, -5.4, 2.0, 16);
+  k.disc('poolCyan', 14, 0.03, 17.4, 2.8, 18);
+  k.disc('poolViolet', -9.2, 0.03, 13, 2.6, 18);
+  k.disc('poolPink', 3.6, 0.03, -11.0, 2.4, 16);
+  k.disc('poolPink', 0.25, 0.03, 22.6, 3.4, 18);
+  k.disc('poolPink', 14, 0.03, 9.0, 2.0, 16);
+  k.disc('poolYellow', -12.8, 0.03, -8.6, 2.0, 16);
+  const neonPuddles = [[-2.4, 11.8, 1.9], [3.2, 2.4, 1.5], [-8.2, 1.4, 1.7], [7.4, 8.8, 2.0], [-1.6, 5.2, 1.4], [11.6, 4.4, 1.5], [2.2, -2.8, 1.8], [-5.8, -6.0, 1.4], [4.8, -11.4, 1.6], [-12.2, -3.4, 1.3], [10.4, 16.0, 1.4], [-3.6, 18.6, 1.5], [-6.2, 14.6, 1.2], [6.8, 12.8, 1.3], [1.2, 19.8, 1.6], [-11.8, 16.4, 1.2], [17.2, 9.0, 1.2]];
+  for (const [px, pz, pr] of neonPuddles) {
+    k.disc('puddle', px, 0.027, pz, pr, 16);
+    k.disc('puddle', px + pr * 0.65, 0.027, pz - pr * 0.32, pr * 0.55, 14);
+  }
+  // Roof gear: AC units, water tank, antennas on the inner buildings.
+  for (const [rx, rz] of [[-16.4, -11.6], [-13.4, -4.4]]) {
+    box('metal', rx, 9.75, rz, 1.3, 0.7, 1.0);
+    cyl('metalDark', rx, 10.14, rz, 0.42, 0.1, 10);
+  }
+  box('metalDark', -15, 10.4, -13.4, 1.6, 2.0, 1.6);
+  cyl('metalDark', -15, 11.65, -13.4, 0.9, 0.5, 12);
+  for (const [rx, rz] of [[14.2, -12.4], [18.2, -6.2]]) box('metal', rx, 11.7, rz, 1.4, 0.7, 1.0);
+  cyl('metalDark', 19.2, 12.9, -13.6, 0.09, 3.2, 8);
+  box('neonPink', 19.2, 14.6, -13.6, 0.22, 0.22, 0.22);
+  box('metal', -1.4, 8.6, -16.4, 1.6, 0.7, 1.1);
+  box('glassCool', 2.2, 8.45, -16.2, 1.0, 0.5, 0.7);
+  cyl('metalDark', 3.2, 9.4, -17.2, 0.08, 2.4, 8);
+  box('neonCyan', 3.2, 10.65, -17.2, 0.2, 0.2, 0.2);
+  box('metal', 13.2, 4.72, 12.0, 1.0, 0.5, 0.8);
+  // Planter boxes with bushes around the plaza.
+  for (const [px, pz, len] of [[-4.8, 19.4, 2.0], [4.8, 19.4, 2.0], [-12.6, 6.2, 1.8], [12.6, 6.4, 1.8]]) {
+    box('metalDark', px, 0.28, pz, len, 0.56, 0.9);
+    box('woodDark', px, 0.58, pz, len * 0.94, 0.08, 0.84);
+    k.sphere('leaf', px - len * 0.24, 0.86, pz, 0.4, 8);
+    k.sphere('leaf', px + len * 0.22, 0.92, pz, 0.46, 8);
+    k.sphere('leaf', px, 0.8, pz + 0.22, 0.34, 8);
+  }
+  // Vending machines on the noodle shop wall.
+  box('bldgA', -5.0, 0.95, -11.6, 0.95, 1.9, 0.7);
+  box('glassCool', -5.0, 1.12, -11.22, 0.7, 1.05, 0.06);
+  box('bldgA', 5.1, 0.95, -11.6, 0.95, 1.9, 0.7);
+  box('glass', 5.1, 1.12, -11.22, 0.7, 1.05, 0.06);
+  // Extra signs and awnings on the inner shops.
+  addSign('RAMEN', -10.82, 4.1, -11.6, 2.2, 0.62, Math.PI / 2, { bg: '#1c0a16', fg: '#ff8ad0', border: '#ff3fa4', font: '800 72px Inter, Arial, sans-serif' });
+  for (let i = 0; i < 5; i++) box(i % 2 ? 'red' : 'canvas', 2.9, 2.95, -11.25, 0.52, 0.09, 1.3);
+  for (let i = 0; i < 5; i++) box(i % 2 ? 'teal' : 'canvas', -2.9, 2.95, -11.25, 0.52, 0.09, 1.3);
+
+  /* Skyline towers */
+  const towers = [
+    [-34, -34, 14, 34, 14, true], [-12, -40, 12, 46, 12, false], [12, -42, 13, 38, 12, true], [36, -34, 15, 50, 14, false],
+    [44, -8, 12, 32, 16, true], [44, 22, 14, 40, 14, false], [30, 42, 15, 30, 13, true], [4, 44, 14, 42, 12, false],
+    [-24, 42, 13, 34, 14, true], [-44, 22, 14, 44, 13, false], [-46, -6, 12, 36, 14, true],
+  ];
+  for (const [x, z, w, h, d, lit] of towers) {
+    box(lit ? 'sky' : 'skyDark', x, h / 2, z, w, h, d, 0, true);
+    box('skyDark', x, h + 0.5, z, w * 0.8, 1, d * 0.8, 0, true);
+    for (let i = 0; i < 5; i++) {
+      for (let j = 0; j < 3; j++) {
+        const key = (i + j) % 3 === 0 ? 'neonCyan' : (i + j) % 3 === 1 ? 'glass' : 'neonPink';
+        box(key, x - w * 0.3 + j * w * 0.3, 4 + i * (h - 6) / 5, z + d / 2 + 0.05, w * 0.16, 1.0, 0.1, 0, true);
+        box(key, x + w / 2 + 0.05, 4 + i * (h - 6) / 5, z - d * 0.3 + j * d * 0.3, 0.1, 1.0, d * 0.16, 0, true);
+      }
+    }
+  }
+
+  const enemySpawns = [
+    { x: 0, z: 8, patrol: [[0, 8], [-3, 6], [3, 10]] },
+    { x: -6, z: 1, patrol: [[-6, 1], [-4, 0], [-7, 4]] },
+    { x: 6, z: 5, patrol: [[6, 5], [9, 5], [6, 9]] },
+    { x: -3, z: -2, patrol: [[-3, -2], [-7, -3], [-5, -9]] },
+    { x: 2, z: -9, patrol: [[2, -9], [-1, -8], [3, -6]] },
+    { x: 9.5, z: -5.5, patrol: [[9.5, -5.5], [10, -9], [9.5, -1.5]] },
+    { x: -11, z: 8, patrol: [[-11, 8], [-13, 5], [-12, 3]] },
+    { x: 10, z: 3.2, patrol: [[10, 3.2], [8, 4], [10, 7]] },
+    { x: -2, z: 17, patrol: [[0, 14], [-2, 17], [1, 13]] },
+    { x: 8, z: -17, patrol: [[8, -17], [10, -14], [7, -13]] },
+  ];
+  return k.finish({
+    id: 'neon', name: 'Neon District', spawn: { x: 0, z: 21.5 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0x1a1430, density: 0.0072 },
+    sunIntensity: 0.95, sunColor: 0x9aa8ff, skyExposure: 1.0, sky: 'neon', ambient: 'rainNeon', exposure: 1.14,
+    hemi: { sky: 0x7a6fc0, ground: 0x2a2030, intensity: 0.55 },
+    fill: { color: 0x8f6fff, intensity: 0.3 },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Map 6: Jungle Ruins — overgrown temple in the rainforest            */
+/* ------------------------------------------------------------------ */
+function buildRuins() {
+  const k = makeKit({
+    moss: new THREE.MeshStandardMaterial({ color: 0x3f5a34, roughness: 0.96 }),
+    mossDark: new THREE.MeshStandardMaterial({ color: 0x304828, roughness: 0.96 }),
+    dirt: new THREE.MeshStandardMaterial({ color: 0x6b5a3c, roughness: 0.95 }),
+    stone: new THREE.MeshStandardMaterial({ color: 0x8f8c7c, roughness: 0.88 }),
+    stoneDark: new THREE.MeshStandardMaterial({ color: 0x5c5a50, roughness: 0.9 }),
+    mossStone: new THREE.MeshStandardMaterial({ color: 0x5f7350, roughness: 0.9 }),
+    gold: new THREE.MeshStandardMaterial({ color: 0xd4a63f, roughness: 0.35, metalness: 0.7 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x5f4327, roughness: 0.85 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x3a2918, roughness: 0.88 }),
+    leaf: new THREE.MeshStandardMaterial({ color: 0x2f6b3a, roughness: 0.9 }),
+    leafDark: new THREE.MeshStandardMaterial({ color: 0x1f4a2c, roughness: 0.92 }),
+    leafBright: new THREE.MeshStandardMaterial({ color: 0x4a8a44, roughness: 0.88 }),
+    trunk: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.92 }),
+    water: new THREE.MeshStandardMaterial({ color: 0x2e6f6a, roughness: 0.12, metalness: 0.3 }),
+    glow: new THREE.MeshStandardMaterial({ color: 0xffb050, roughness: 0.4, emissive: 0xff9a30, emissiveIntensity: 2.8 }),
+    glowTeal: new THREE.MeshStandardMaterial({ color: 0x1f4a48, roughness: 0.35, emissive: 0x3fe8d8, emissiveIntensity: 2.4 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xa8402f, roughness: 0.7 }),
+    teal: new THREE.MeshStandardMaterial({ color: 0x2c7a76, roughness: 0.65 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xd0a040, roughness: 0.6 }),
+    olive: new THREE.MeshStandardMaterial({ color: 0x5f6b3f, roughness: 0.72 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x7fa080, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x4d6b57, roughness: 1.0 }),
+  });
+  const { box, cyl, cone, plane, sphere, solid, addSign } = k;
+
+  function tree(x, z, h = 7.0, r = 2.5) {
+    cyl('trunk', x, h / 2, z, r * 0.17, h, 8);
+    sphere('leafDark', x + r * 0.45, h + 0.1, z - r * 0.2, r * 0.78, 9);
+    sphere('leaf', x, h + 0.8, z, r * 0.95, 10);
+    sphere('leafBright', x - r * 0.45, h + 1.3, z + r * 0.3, r * 0.6, 8);
+    cone('leafDark', x + r * 0.1, h + r * 1.25, z, r * 0.7, r * 0.95, 8);
+    k.solids.push({ x, z, w: 0.75, d: 0.75, top: 2.8, base: 0 });
+  }
+  function bush(x, z, r = 0.9) {
+    sphere('leaf', x, r * 0.5, z, r, 8);
+    sphere('leafBright', x + r * 0.35, r * 0.68, z - r * 0.2, r * 0.62, 8);
+    sphere('leafDark', x - r * 0.4, r * 0.4, z + r * 0.25, r * 0.55, 8);
+  }
+  function pillar(x, z, h = 4.2) {
+    box('stoneDark', x, 0.16, z, 2.0, 0.32, 2.0);
+    solid('stone', x, z, 1.5, 1.5, h);
+    box('mossStone', x, h + 0.09, z, 1.64, 0.18, 1.64);
+    box('stoneDark', x, h + 0.3, z, 1.15, 0.24, 1.15);
+    box('leaf', x + 0.5, h * 0.62, z + 0.82, 0.5, h * 0.5, 0.08);
+  }
+  function fallenCol(x, z, alongX, len = 3.2) {
+    if (alongX) k.pushGeo('stone', new THREE.CylinderGeometry(0.5, 0.5, len, 12), x, 0.52, z, 0, 0, Math.PI / 2);
+    else k.pushGeo('stone', new THREE.CylinderGeometry(0.5, 0.5, len, 12), x, 0.52, z, 0, Math.PI / 2, 0);
+    k.solids.push({ x, z, w: alongX ? len : 1.0, d: alongX ? 1.0 : len, top: 1.0, base: 0 });
+  }
+
+  /* Ground */
+  plane('moss', 0, 0, 0, 64, 64);
+  plane('stoneDark', 0, 0.012, -2, 27, 26);
+  plane('dirt', 0, 0.02, 14, 5.5, 20);
+  plane('dirt', 0, 0.022, -4, 30, 4);
+  plane('water', -10, 0.026, 16, 6.4, 4.4);
+  for (const [rx, rz, rw, rd] of [[-10, 13.75, 7.0, 0.35], [-10, 18.25, 7.0, 0.35], [-13.35, 16, 0.35, 4.4], [-6.65, 16, 0.35, 4.4]]) {
+    box('stoneDark', rx, 0.12, rz, rw, 0.24, rd);
+  }
+
+  /* Perimeter: thick mossy stone walls */
+  const wallH = 4.6;
+  solid('stoneDark', 0, -26, 53, 1.2, wallH);
+  solid('stoneDark', 26, 0, 1.2, 53, wallH);
+  solid('stoneDark', -26, 0, 1.2, 53, wallH);
+  solid('stoneDark', 0, 26, 53, 1.2, wallH);
+  box('mossStone', 0, wallH + 0.12, -26, 53, 0.24, 1.4);
+  box('mossStone', 26, wallH + 0.12, 0, 1.4, 0.24, 53);
+  box('mossStone', -26, wallH + 0.12, 0, 1.4, 0.24, 53);
+  box('mossStone', 0, wallH + 0.12, 26, 53, 0.24, 1.4);
+  for (let i = -22; i <= 22; i += 5.5) {
+    box('stone', 0 + i, wallH + 0.5, -26, 2.6, 0.6, 1.5);
+    box('stone', 0 + i, wallH + 0.5, 26, 2.6, 0.6, 1.5);
+    box('stone', -26, wallH + 0.5, i, 1.5, 0.6, 2.6);
+    box('stone', 26, wallH + 0.5, i, 1.5, 0.6, 2.6);
+  }
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    solid('stone', sx * 25.0, sz * 25.0, 3.8, 3.8, 7.4);
+    box('mossStone', sx * 25.0, 7.56, sz * 25.0, 4.4, 0.26, 4.4);
+    box('stoneDark', sx * 25.0, 8.0, sz * 25.0, 2.2, 0.7, 2.2);
+    box('glow', sx * 25.0, 6.4, sz * 25.0 - sz * 1.94, 0.36, 0.5, 0.16);
+  }
+
+  /* Ruined stone arch at the south path (in front of the spawn) */
+  for (const sx of [-1, 1]) {
+    solid('stone', sx * 2.7, 18, 1.3, 1.3, 4.0);
+    box('stoneDark', sx * 2.7, 0.2, 18, 1.8, 0.4, 1.8);
+    box('mossStone', sx * 2.7, 4.06, 18, 1.46, 0.14, 1.46);
+  }
+  box('stoneDark', 0, 4.3, 18, 6.9, 0.75, 1.5);
+  box('mossStone', 0, 4.75, 18, 7.1, 0.16, 1.62);
+  for (const [vx, vh] of [[-2.0, 1.3], [-0.7, 1.9], [0.8, 1.1], [2.1, 1.6]]) {
+    box('leaf', vx, 4.15 - vh / 2, 17.3, 0.14, vh, 0.14);
+    box('leafBright', vx + 0.16, 4.05 - vh * 0.38, 17.32, 0.1, vh * 0.6, 0.12);
+  }
+
+  /* Stepped temple (north) */
+  solid('stone', 0, -15, 16, 12, 2.2);
+  solid('stoneDark', 0, -16, 11, 8, 4.6);
+  solid('mossStone', 0, -17, 6.5, 5, 7.2);
+  solid('stone', 0, -17.5, 4.2, 3.6, 8.8);
+  box('mossStone', 0, 2.3, -15, 16.5, 0.14, 12.5);
+  box('stoneDark', 0, 4.74, -16, 11.6, 0.2, 8.6);
+  box('mossStone', 0, 7.34, -17, 7.0, 0.2, 5.5);
+  box('gold', 0, 9.05, -17.5, 4.8, 0.35, 4.2);
+  cone('gold', 0, 10.35, -17.5, 2.0, 2.3, 4);
+  box('glow', 0, 3.4, -11.94, 1.9, 2.5, 0.1);
+  box('stoneDark', 0, 4.8, -11.96, 2.6, 0.26, 0.16);
+  for (const sx of [-1, 1]) {
+    box('stoneDark', sx * 1.18, 3.4, -11.96, 0.3, 2.8, 0.16);
+    box('glow', sx * 4.2, 3.3, -11.94, 0.3, 1.0, 0.14);
+    box('stoneDark', sx * 4.2, 2.68, -11.9, 0.5, 0.2, 0.24);
+    box('stoneDark', sx * 6.9, 1.45, -7.9, 0.9, 1.3, 0.9);
+    box('glow', sx * 6.9, 2.25, -7.9, 0.5, 0.4, 0.5);
+  }
+  solid('stoneDark', 0, -8.45, 7.6, 1.0, 0.2);
+  box('stoneDark', 0, 0.3, -7.6, 6.4, 0.6, 0.9);
+  for (let i = 0; i < 5; i++) {
+    box('mossStone', -6.4 + i * 3.2, 2.5, -8.9, 2.2, 0.3, 0.14);
+    box('leaf', -5.2 + i * 2.6, 2.0, -8.86, 0.16, 1.2, 0.14, 0, false);
+  }
+  k.lights.push({ x: -4.2, y: 3.8, z: -11.2, color: 0xffa040, intensity: 11, distance: 15 });
+  k.lights.push({ x: 4.2, y: 3.8, z: -11.2, color: 0xffa040, intensity: 11, distance: 15 });
+
+  /* Courtyard pillars */
+  pillar(-7, 0, 4.2);
+  pillar(7, 0, 3.2);
+  pillar(-7, 8, 4.6);
+  pillar(7, 8, 4.0);
+  pillar(-11, -4, 3.6);
+  pillar(11, -4, 4.4);
+
+  /* West shrine */
+  solid('mossStone', -17, 6, 8, 8, 4.2);
+  box('stoneDark', -17, 4.45, 6, 9.0, 0.3, 9.0);
+  box('mossStone', -17, 4.64, 6, 8.6, 0.14, 8.6);
+  box('glow', -12.94, 1.5, 6, 0.1, 2.2, 1.5);
+  box('glowTeal', -12.94, 3.5, 3.6, 0.1, 0.8, 0.8);
+  box('glowTeal', -12.94, 3.5, 8.4, 0.1, 0.8, 0.8);
+  box('stoneDark', -12.96, 4.72, 6, 0.2, 0.3, 2.2);
+  k.lights.push({ x: -12.0, y: 2.3, z: 6, color: 0xffa040, intensity: 9, distance: 13 });
+  for (const vz of [3.2, 6.0, 8.8]) box('leaf', -12.7, 3.6, vz, 0.14, 1.4, 0.16);
+
+  /* East ruin */
+  solid('stone', 16, 8, 9, 7, 3.4);
+  box('stoneDark', 17.6, 4.25, 6.6, 3.2, 1.7, 2.4);
+  box('mossStone', 16, 3.5, 8, 9.3, 0.16, 7.3);
+  box('glowTeal', 11.44, 2.1, 8, 0.1, 1.2, 1.2);
+  box('stoneDark', 11.46, 2.9, 8, 0.16, 0.25, 1.8);
+  box('stoneDark', 11.46, 1.85, 8, 0.16, 0.16, 1.2);
+  for (const vz of [5.0, 7.2, 10.0]) box('leaf', 11.32, 2.6, vz, 0.14, 1.8, 0.16);
+
+  /* South-east watch post */
+  solid('stoneDark', 18, -7, 5, 5, 3.0);
+  box('mossStone', 18, 3.1, -7, 5.4, 0.18, 5.4);
+  box('glow', 18, 3.7, -7, 0.8, 0.7, 0.8);
+  box('stone', 15.4, 0.5, -5.4, 1.6, 1.0, 1.6);
+
+  /* Fallen columns and cover */
+  fallenCol(4, -1.2, true, 3.0);
+  fallenCol(-8, 12.5, true, 3.0);
+  fallenCol(12.6, 14.5, false, 3.0);
+  k.barrier('stoneDark', 'mossStone', -5, 5, 0);
+  k.barrier('stoneDark', 'mossStone', 5, 4, 0);
+  k.barrier('stoneDark', 'mossStone', -10, 10.5, Math.PI / 2);
+  k.barrier('stoneDark', 'mossStone', 10, 9.5, Math.PI / 2);
+  k.crate('wood', 'woodDark', -4, 12, 1.0);
+  k.crate('wood', 'woodDark', -2.8, 12.2, 0.9);
+  k.crate('wood', 'woodDark', 9, 12.5, 1.0);
+  k.crate('wood', 'woodDark', 10.2, 12.3, 0.9);
+  k.crate('wood', 'woodDark', -13, -8, 1.1);
+  k.crate('olive', 'woodDark', 14.2, 16.6, 1.1);
+  k.crate('wood', 'woodDark', 18.2, -12.2, 1.1);
+  k.barrel('red', 'woodDark', 3.5, 12.8);
+  k.barrel('teal', 'woodDark', -9.5, 14.5);
+  k.barrel('yellow', 'woodDark', 12.8, 2.4);
+  k.barrel('red', 'woodDark', -13.5, -1.6);
+  k.barrel('teal', 'woodDark', 2.4, -6.2);
+  k.tireStack(-14.6, -13.2);
+
+  tree(-22, -14, 7.5, 2.8);
+  tree(-22.5, 17.5, 7.0, 2.5);
+  tree(22, -16, 7.2, 2.6);
+  tree(22, 20, 6.8, 2.4);
+  tree(-10, 22.5, 6.6, 2.3);
+  tree(10, 22.5, 6.6, 2.3);
+  tree(22, -2, 6.2, 2.2);
+  tree(-13, -21.5, 7.0, 2.5);
+  tree(13, -21.5, 7.0, 2.5);
+  tree(-22.5, -5, 6.4, 2.3);
+  tree(6, 20.6, 5.8, 2.0);
+  bush(-9, -5.5, 0.95);
+  bush(9.6, -6.2, 0.9);
+  bush(-12.6, 11.4, 0.85);
+  bush(13.2, 4.4, 0.9);
+  bush(-15, 18.6, 0.85);
+  bush(16, -1.8, 0.9);
+  bush(-15.5, -3.5, 0.85);
+  bush(5.6, 16.4, 0.8);
+  bush(-17, -16.5, 1.0);
+
+  /* Detail pass: grass tufts, flowers, moss, water lilies, glowing runes and braziers */
+  for (const [gx, gz] of [[-22, -20], [-21.5, -10], [-22, 8.4], [-17, 22], [-2.2, 23.2], [15, 21.5], [22, 12], [23, -6], [21, -20], [15, -23.2], [-5, -23.2], [-15, -11], [8.4, -10.4], [-9, 9.2], [12.5, 3.4], [-10.6, 21.6], [20.4, 2.6]]) {
+    cone('leafBright', gx, 0.26, gz, 0.34, 0.5, 5);
+    cone('leaf', gx + 0.34, 0.2, gz + 0.16, 0.26, 0.42, 5);
+    cone('leafBright', gx - 0.28, 0.18, gz - 0.18, 0.24, 0.38, 5);
+  }
+  for (const [fx, fz, key] of [[-8, -4.4, 'red'], [-9.8, -6.2, 'yellow'], [9.2, -5.2, 'red'], [10.6, -7.0, 'yellow'], [-12.0, 12.4, 'red'], [12.2, 5.2, 'yellow'], [-14.2, 19.4, 'red'], [16.8, -0.8, 'yellow'], [6.2, 17.4, 'red'], [-16, 12.4, 'yellow'], [19.4, 13.4, 'red'], [-19.8, -10.2, 'yellow']]) {
+    k.sphere(key, fx, 0.62, fz, 0.16, 6);
+    k.sphere(key === 'red' ? 'yellow' : 'red', fx + 0.4, 0.5, fz + 0.25, 0.13, 6);
+  }
+  for (const [mx, mz, mr, key] of [[-3.2, 1.6, 2.4, 'mossDark'], [5.4, 2.6, 2.0, 'mossDark'], [-7.4, 7.2, 1.8, 'mossStone'], [4.2, 9.0, 1.6, 'mossDark'], [-1.4, 11.2, 1.4, 'mossStone'], [8.8, -1.4, 1.5, 'mossDark'], [-4.6, -4.2, 1.7, 'mossStone'], [2.4, -5.0, 1.3, 'mossDark'], [-9.6, 12.6, 1.5, 'mossStone'], [7.6, 14.4, 1.5, 'mossDark'], [-17.6, -6.4, 1.8, 'mossDark'], [16.4, 17.6, 1.6, 'mossStone']]) {
+    k.disc(key, mx, 0.03, mz, mr, 14);
+  }
+  // Water lilies and glowing lotus flowers in the pool.
+  for (const [lx, lz, lr] of [[-11.8, 15.4, 0.46], [-9.2, 16.8, 0.4], [-8.0, 15.0, 0.36], [-12.2, 17.2, 0.34]]) {
+    k.disc('leaf', lx, 0.036, lz, lr, 12);
+    k.sphere('leafBright', lx + 0.1, 0.1, lz + 0.05, 0.1, 6);
+  }
+  for (const [lx, lz] of [[-10.4, 15.8], [-8.8, 16.2]]) {
+    k.sphere('glowTeal', lx, 0.13, lz, 0.075, 6);
+  }
+  // Teal runes on the temple base, stairs and pillars.
+  for (let i = 0; i < 5; i++) box('glowTeal', -5.2 + i * 2.6, 1.35, -8.97, 0.34, 0.9, 0.06);
+  for (const [px, pz] of [[-7, 0], [7, 0], [-7, 8], [7, 8]]) box('glowTeal', px, 2.5, pz + 0.78, 0.24, 0.95, 0.05);
+  // Fire braziers beside the south path.
+  for (const sx of [-4.4, 4.4]) {
+    box('stoneDark', sx, 0.5, 19.3, 0.62, 1.0, 0.62);
+    box('mossStone', sx, 1.04, 19.3, 0.78, 0.12, 0.78);
+    box('glow', sx, 1.24, 19.3, 0.42, 0.34, 0.42);
+  }
+  // More hanging vines on the temple and the east ruin.
+  for (const [vx, vz, vh] of [[-3.4, -14.4, 1.6], [-1.9, -14.45, 2.2], [0.6, -14.4, 1.4], [2.4, -14.45, 1.9], [3.6, -14.4, 1.2], [-5.6, -11.9, 1.8], [5.7, -11.9, 1.5], [-11.0, -8.0, 1.4], [-7.2, 11.2, 1.3], [8.6, 4.2, 1.5], [15.4, 4.3, 1.2]]) {
+    box('leaf', vx, vz < -9 ? 6.4 - vh / 2 : 3.2 - vh / 2, vz, 0.14, vh, 0.14);
+  }
+  // Rubble blocks around the ruins.
+  for (const [bx, bz, bw, bh, bd, ry] of [[13.4, 11.6, 0.9, 0.5, 0.7, 0.4], [21.2, 11.8, 0.7, 0.4, 0.6, 1.1], [-11.6, 9.9, 0.8, 0.45, 0.6, 0.3], [-13.4, -11.6, 0.9, 0.55, 0.7, 0.8], [10.6, 15.4, 0.6, 0.35, 0.5, 0.5], [2.2, 5.0, 0.55, 0.3, 0.45, 0.9]]) {
+    box('stone', bx, bh / 2, bz, bw, bh, bd, ry);
+  }
+
+  /* Skyline: giant canopy, far temple and misty ridges */
+  const canopy = [
+    [-44, -24, 22, 34], [-36, -50, 26, 40], [-6, -58, 30, 46], [26, -54, 26, 38], [46, -30, 22, 32],
+    [48, 4, 24, 34], [42, 40, 24, 32], [14, 56, 28, 38], [-20, 56, 26, 36], [-46, 34, 24, 32], [-52, 4, 20, 30],
+  ];
+  for (const [x, z, r, h] of canopy) {
+    cone('skyDark', x, h * 0.28, z, r, h * 0.56, 7, true);
+    cone('sky', x, h * 0.72, z, r * 0.7, h * 0.56, 7, true);
+  }
+  box('sky', -34, 13, -48, 14, 26, 12, 0, true);
+  box('skyDark', -34, 27, -48, 10, 3, 9, 0, true);
+  cone('sky', -34, 31.5, -48, 6, 8, 4, true);
+  box('skyDark', 30, 10, -50, 16, 20, 12, 0, true);
+  for (const [x, z, r, h] of [[-56, -40, 30, 44], [8, -66, 40, 52], [52, -48, 34, 44]]) cone('sky', x, h / 2 - 2, z, r, h, 6, true);
+
+  const enemySpawns = [
+    { x: 0, z: 6, patrol: [[0, 6], [-3, 6], [3, 8]] },
+    { x: -3, z: -3, patrol: [[-3, -3], [-5, -1], [-2, -5]] },
+    { x: 4, z: -5, patrol: [[4, -5], [8, -3], [3.2, -7.5]] },
+    { x: -10, z: 1, patrol: [[-10, 1], [-9, 4], [-12, 3]] },
+    { x: 10, z: 1, patrol: [[10, 1], [9, 4], [11, -2]] },
+    { x: 0, z: 13, patrol: [[0, 13], [-2, 10], [2, 14]] },
+    { x: -8, z: 14, patrol: [[-8, 14], [-11, 13], [-6, 16]] },
+    { x: 8, z: 15, patrol: [[8, 15], [11, 16], [6, 15]] },
+    { x: 13, z: -9, patrol: [[13, -9], [11, -11], [14, -5]] },
+    { x: 4, z: 16, patrol: [[4, 16], [2, 15], [6, 17]] },
+  ];
+  return k.finish({
+    id: 'ruins', name: 'Jungle Ruins', spawn: { x: 0, z: 21.5 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0x5f7a5a, density: 0.009 },
+    sunIntensity: 3.0, sunColor: 0xffe6b0, skyExposure: 1.0, sky: 'jungle', ambient: 'fireflies', exposure: 1.08,
+    hemi: { sky: 0xa8d0a0, ground: 0x3a4a2a, intensity: 0.72 },
+    fill: { color: 0x6fa86f, intensity: 0.4 },
+  });
+}
+
+const extraCache = new Map();
+
+export function buildExtraMap(id) {
+  if (extraCache.has(id)) return extraCache.get(id);
+  let m = null;
+  if (id === 'frost') m = buildFrost();
+  else if (id === 'harbor') m = buildHarbor();
+  else if (id === 'neon') m = buildNeon();
+  else if (id === 'ruins') m = buildRuins();
+  if (m) extraCache.set(id, m);
+  return m;
+}

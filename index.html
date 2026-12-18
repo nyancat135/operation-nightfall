@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Operation Nightfall</title>
+    <meta name="description" content="Operation Nightfall is a low-poly third-person shooter demo. Play six maps, five guns and two knives in first or third person." />
+    <meta name="application-name" content="Operation Nightfall" />
+    <meta name="apple-mobile-web-app-title" content="Operation Nightfall" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#0b0a0b" />
+    <meta property="og:title" content="Operation Nightfall" />
+    <meta property="og:description" content="Low-poly third-person shooter demo with six maps." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff8a3a'/%3E%3Cpath d='M32 14 50 50 32 42 14 50Z' fill='%2320120a'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" tabindex="0" aria-label="3D combat demo map"></canvas>
+
+      <!-- Loading / start overlay -->
+      <section id="overlay" aria-live="polite">
+        <div class="overlay-bg"></div>
+        <button id="btnSettingsOverlay" class="overlay-gear" type="button" title="Settings">SETTINGS</button>
+        <button id="btnInstall" class="overlay-install" type="button" hidden>INSTALL APP</button>
+        <div class="overlay-inner">
+          <div class="eyebrow"><span class="dot"></span> Playable demo · First &amp; third person</div>
+          <h1>OPERATION<br /><span>NIGHTFALL</span></h1>
+          <p class="lede">
+            Step into the golden-hour compound as a special-forces operator. Pick guns with
+            1–5 and knives with 6–7, choose emotes with B, and fight in first or third person.
+          </p>
+
+          <div class="map-picker" role="group" aria-label="Choose a map">
+            <button class="map-card active" data-map="compound" type="button">
+              <span class="map-art compound" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Sector 7</span>
+                <span class="map-desc">Golden-hour compound with a shooting range.</span>
+                <span class="map-tag">RANGE · 5 TARGETS</span>
+              </span>
+            </button>
+            <button class="map-card" data-map="outpost" type="button">
+              <span class="map-art outpost" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Dune Outpost</span>
+                <span class="map-desc">Sunset desert fort with six hostiles.</span>
+                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+              </span>
+            </button>
+            <button class="map-card" data-map="frost" type="button">
+              <span class="map-art frost" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Frost Ridge</span>
+                <span class="map-desc">Snowed-in research base in the mountains.</span>
+                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+              </span>
+            </button>
+            <button class="map-card" data-map="harbor" type="button">
+              <span class="map-art harbor" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Harbor Docks</span>
+                <span class="map-desc">Night port with containers and a gantry crane.</span>
+                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+              </span>
+            </button>
+            <button class="map-card" data-map="neon" type="button">
+              <span class="map-art neon" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Neon District</span>
+                <span class="map-desc">Neon-lit city plaza with parked cars.</span>
+                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+              </span>
+            </button>
+            <button class="map-card" data-map="ruins" type="button">
+              <span class="map-art ruins" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Jungle Ruins</span>
+                <span class="map-desc">Overgrown temple, pillars and old shrines.</span>
+                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+              </span>
+            </button>
+          </div>
+          <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
+
+          <div class="control-grid" aria-label="Controls">
+            <div class="ctrl"><div class="keys"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd></div><span>Move</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="sprint">Shift</kbd></div><span>Sprint</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="jump">Space</kbd></div><span>Jump</span></div>
+            <div class="ctrl"><div class="keys"><kbd>Mouse</kbd></div><span>Look</span></div>
+            <div class="ctrl"><div class="keys"><kbd>LMB</kbd><kbd>RMB</kbd></div><span>Fire / Aim</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="reload">R</kbd><kbd data-bind="holster">G</kbd></div><span>Reload / draw</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd></div><span>Guns / knives</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="emotes">B</kbd><kbd data-bind="view">V</kbd></div><span>Emotes / view</span></div>
+            <div class="ctrl"><div class="keys"><kbd data-bind="maps">P</kbd><kbd data-bind="settings">O</kbd></div><span>Maps / settings</span></div>
+          </div>
+
+          <div id="padChip" class="pad-chip" data-state="off" aria-live="polite">
+            <span class="pad-dot"></span>
+            <span id="padChipText">Controller ready: pair it by Bluetooth, then press a button. L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · B emote menu.</span>
+          </div>
+
+          <div class="enter-row">
+            <button id="enterBtn" disabled>
+              <span id="enterLabel">Loading…</span>
+              <span class="arrow">→</span>
+            </button>
+            <div class="load-wrap">
+              <div class="load-track"><div id="loadBar"></div></div>
+              <div id="loadText">Preparing the compound…</div>
+            </div>
+          </div>
+
+          <div id="shortHint" class="short-hint">WASD move · LMB fire · RMB aim · 1–5 guns · 6–7 knives · B emotes · G draw · V view</div>
+
+          <div class="credits">Created by <strong>Nyan_Cat</strong> · <button id="btnCreditsOverlay" class="credits-link" type="button">Credits &amp; licences</button></div>
+        </div>
+      </section>
+
+      <!-- In-game HUD -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <header class="hud-top">
+          <div class="brand" data-ui-el="brand">
+            <div class="brand-mark"></div>
+            <div>
+              <div class="brand-title">OPERATION NIGHTFALL</div>
+              <div id="brandSub" class="brand-sub">SECTOR 7 · HP 100</div>
+            </div>
+            <div class="hp-track"><div id="hpFill" class="hp-fill"></div></div>
+          </div>
+          <div class="top-right" data-ui-el="topRight">
+            <div class="status">
+              <span id="stance" class="stance">STANDING</span>
+              <span class="sep"></span>
+              <span id="speed" class="speed">0.0 m/s</span>
+              <span class="sep sep-fps"></span>
+              <span id="fps" class="speed">60 fps</span>
+            </div>
+            <button id="btnMap" class="map-btn" type="button" title="Choose a map (P)">MAPS</button>
+            <button id="btnSettings" class="map-btn" type="button" title="Settings (O)">SETTINGS</button>
+          </div>
+        </header>
+
+        <div id="missionChip" class="mission-chip" data-map="compound" data-ui-el="chip">
+          <span class="mc-dot"></span>
+          <span id="missionText">RANGE · 0 PTS · 0%</span>
+        </div>
+
+        <div id="hintToast" class="toast">
+          Click the view to capture the mouse — or drag to look. Press 1–5 for guns, G to draw, V for first person, B for emotes.
+        </div>
+
+        <!-- Crosshair + hit marker -->
+        <div id="crosshair" aria-hidden="true">
+          <span class="ch-line ch-t"></span>
+          <span class="ch-line ch-b"></span>
+          <span class="ch-line ch-l"></span>
+          <span class="ch-line ch-r"></span>
+          <span class="ch-dot"></span>
+        </div>
+        <div id="hitMarker" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+
+        <!-- Sniper scope overlay -->
+        <div id="scopeOverlay" aria-hidden="true">
+          <div class="scope-lens"></div>
+          <div class="scope-h"></div>
+          <div class="scope-v"></div>
+          <div class="scope-ring"></div>
+        </div>
+
+        <footer class="hud-bottom">
+          <div class="panel help">
+            <div class="panel-head">CONTROLS</div>
+            <div class="help-row"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd><span>Move</span><kbd data-bind="sprint">Shift</kbd><span>Sprint</span></div>
+            <div class="help-row"><kbd data-bind="jump">Space</kbd><span>Jump</span><kbd data-bind="reload">R</kbd><span>Reload</span><kbd data-bind="fire">F</kbd><span>Fire</span></div>
+            <div class="help-row"><kbd>LMB</kbd><span>Fire</span><kbd>RMB</kbd><span>Aim</span></div>
+            <div class="help-row"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><span>Guns</span><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd><span>Knives</span></div>
+            <div class="help-row"><kbd data-bind="holster">G</kbd><span>Draw / holster</span><kbd data-bind="emotes">B</kbd><span>Emotes</span></div>
+            <div class="help-row"><kbd data-bind="view">V</kbd><span>1P / 3P</span><kbd data-bind="respawn">T</kbd><span>Respawn</span><kbd data-bind="maps">P</kbd><span>Maps</span></div>
+            <div class="help-row"><kbd data-bind="settings">O</kbd><span>Settings</span><kbd data-bind="hud">H</kbd><span>HUD</span><kbd data-bind="emote1">Z</kbd><span>Wave</span></div>
+            <div class="help-row"><kbd>L stick</kbd><span>Move</span><kbd>R stick</kbd><span>Look</span></div>
+            <div class="help-row"><kbd>RT</kbd><span>Fire</span><kbd>LT</kbd><span>Aim</span><kbd>L3</kbd><span>Sprint</span></div>
+            <div class="help-row"><kbd>LB</kbd><kbd>RB</kbd><span>Weapon</span><kbd>Y</kbd><span>Holster</span></div>
+            <div class="help-row"><kbd>X</kbd><span>Reload</span><kbd>Back</kbd><span>View</span></div>
+            <div class="help-row"><kbd>D-pad</kbd><span>Emotes</span><kbd>B</kbd><span>Emote menu</span></div>
+          </div>
+
+          <div class="emotes" role="group" aria-label="Emotes" data-ui-el="emotes">
+            <button id="btnEmotes" class="emote" title="Choose an emote (B)"><kbd data-bind="emotes">B</kbd><span>Emotes</span></button>
+          </div>
+
+          <div id="weaponPanel" class="panel weapon-panel holstered" data-ui-el="weapon">
+            <div class="wp-head">
+              <span id="weaponName">M4A1 CARBINE</span>
+              <span id="weaponMode" class="wp-mode">AUTO</span>
+            </div>
+            <div class="wp-ammo-row">
+              <div class="wp-ammo"><span id="ammoMag">30</span><span id="ammoSlash" class="wp-slash">/</span><span id="ammoReserve">150</span></div>
+              <div id="weaponState" class="wp-state">HOLSTERED</div>
+            </div>
+            <div class="wp-slots" id="weaponSlots" role="group" aria-label="Weapons">
+              <button class="wslot" data-slot="0" title="M4A1 Carbine (1)"><kbd>1</kbd></button>
+              <button class="wslot" data-slot="1" title="AK-47 (2)"><kbd>2</kbd></button>
+              <button class="wslot" data-slot="2" title="MP5 SMG (3)"><kbd>3</kbd></button>
+              <button class="wslot" data-slot="3" title="SPAS-12 Shotgun (4)"><kbd>4</kbd></button>
+              <button class="wslot" data-slot="4" title="Intervention Sniper (5)"><kbd>5</kbd></button>
+              <button class="wslot" data-slot="5" title="Combat Knife (6)"><kbd>6</kbd></button>
+              <button class="wslot" data-slot="6" title="Karambit (7)"><kbd>7</kbd></button>
+            </div>
+            <div class="wp-foot">
+              <span id="viewMode">3RD PERSON</span>
+              <span id="hits">HITS 0</span>
+            </div>
+            <div class="wp-actions">
+              <button id="btnView" class="wp-btn" title="Toggle first / third person (V)"><kbd data-bind="view">V</kbd><span>VIEW</span></button>
+              <button id="btnHolster" class="wp-btn" title="Draw or holster weapon (G)"><kbd data-bind="holster">G</kbd><span>DRAW</span></button>
+              <button id="btnReload" class="wp-btn" title="Reload (R)"><kbd data-bind="reload">R</kbd><span>RELOAD</span></button>
+            </div>
+          </div>
+        </footer>
+
+        <!-- Emote chooser (opened with B) -->
+        <div id="emoteMenu" class="emote-menu hidden" aria-hidden="true">
+          <div class="emote-card" role="dialog" aria-modal="true" aria-label="Choose an emote">
+            <div class="emote-card-head">
+              <span class="emote-card-title">CHOOSE AN EMOTE</span>
+              <span class="emote-card-close"><kbd>1</kbd>–<kbd>6</kbd> pick · <kbd data-bind="emotes">B</kbd> close</span>
+            </div>
+            <div class="emote-grid" role="group" aria-label="Emotes">
+              <button class="emote-item" data-emote="Wave" aria-pressed="false"><kbd>1</kbd><span class="emote-label">Wave<small>Quick greeting</small></span></button>
+              <button class="emote-item" data-emote="Salute" aria-pressed="false"><kbd>2</kbd><span class="emote-label">Salute<small>Show respect</small></span></button>
+              <button class="emote-item" data-emote="Dance" data-loop="1" aria-pressed="false"><kbd>3</kbd><span class="emote-label">Dance<small>Loops until you move</small></span></button>
+              <button class="emote-item" data-emote="Look Around" data-loop="1" aria-pressed="false"><kbd>4</kbd><span class="emote-label">Look around<small>Loops until you move</small></span></button>
+              <button class="emote-item" data-emote="Cheering" aria-pressed="false"><kbd>5</kbd><span class="emote-label">Cheer<small>Celebrate</small></span></button>
+              <button class="emote-item" data-emote="Clapping" aria-pressed="false"><kbd>6</kbd><span class="emote-label">Clap<small>Slow applause</small></span></button>
+            </div>
+            <div class="emote-card-foot">Quick keys: <kbd data-bind="emote1">Z</kbd> Wave · <kbd data-bind="emote2">X</kbd> Salute · <kbd data-bind="emote3">C</kbd> Dance · <kbd data-bind="emote4">N</kbd> Cheer</div>
+          </div>
+        </div>
+
+        <div id="padHint" class="pad-hint" aria-hidden="true">
+          <span class="pad-dot"></span>
+          <span><strong id="padHintName">Controller</strong> · L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu · D-pad quick emotes</span>
+        </div>
+      </div>
+
+      <!-- Touch controls (shown on touch devices) -->
+      <div id="touchUI" class="hidden" aria-hidden="true">
+        <div id="stickBase" class="stick-base"><div id="stickKnob" class="stick-knob"></div></div>
+        <div class="touch-actions" data-ui-el="touch">
+          <div class="touch-row">
+            <button id="touchAds" class="touch-btn small">AIM</button>
+            <button id="touchSprint" class="touch-btn small">RUN</button>
+          </div>
+          <div class="touch-row">
+            <button id="touchJump" class="touch-btn medium">JUMP</button>
+            <button id="touchFire" class="touch-btn fire">FIRE</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings menu -->
+      <div id="settingsMenu" class="settings-menu hidden" aria-hidden="true">
+        <div class="settings-card" role="dialog" aria-modal="true" aria-label="Settings">
+          <div class="settings-head">
+            <span class="settings-title">SETTINGS</span>
+            <div class="settings-tabs" role="tablist">
+              <button class="stab active" data-tab="controls" type="button" role="tab">Controls</button>
+              <button class="stab" data-tab="keybinds" type="button" role="tab">Keybinds</button>
+              <button class="stab" data-tab="ui" type="button" role="tab">Interface</button>
+              <button class="stab" data-tab="credits" type="button" role="tab">Credits</button>
+            </div>
+            <button id="btnSettingsClose" class="settings-close" type="button" aria-label="Close settings">✕</button>
+          </div>
+          <div class="settings-body">
+            <div class="settings-pane active" data-pane="controls">
+              <div class="set-row">
+                <div class="set-label"><strong>Randomized deploy</strong><small>Each deploy picks a random map and shuffles the hostile spawn points.</small></div>
+                <div class="set-ctl"><input id="setRandomize" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Mouse look speed</strong><small>How fast the view turns with the mouse.</small></div>
+                <div class="set-ctl"><input id="setMouseSens" type="range" min="0.4" max="2.5" step="0.05" /><output id="setMouseSensVal" class="set-val">1.00</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Touch look speed</strong><small>How fast the view turns when you drag on a phone.</small></div>
+                <div class="set-ctl"><input id="setTouchSens" type="range" min="1" max="5" step="0.1" /><output id="setTouchSensVal" class="set-val">2.4</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Invert look Y</strong><small>Push up to look down.</small></div>
+                <div class="set-ctl"><input id="setInvertY" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Touch stick side</strong><small>Which side you drag to move. The other side turns the view.</small></div>
+                <div class="set-ctl seg" role="group" aria-label="Touch stick side">
+                  <button type="button" class="seg-btn active" data-stickside="left">Move left</button>
+                  <button type="button" class="seg-btn" data-stickside="right">Move right</button>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Joystick size</strong><small>Size of the touch move stick.</small></div>
+                <div class="set-ctl"><input id="setStickSize" type="range" min="0.8" max="1.4" step="0.05" /><output id="setStickSizeVal" class="set-val">100%</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Field of view</strong><small>Wider shows more of the map. 60 is the default.</small></div>
+                <div class="set-ctl"><input id="setFov" type="range" min="55" max="80" step="1" /><output id="setFovVal" class="set-val">60°</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Sound volume</strong><small>Gun, hit and reload sounds.</small></div>
+                <div class="set-ctl"><input id="setVolume" type="range" min="0" max="100" step="1" /><output id="setVolumeVal" class="set-val">70%</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Mute sound</strong><small>Silence all game sounds.</small></div>
+                <div class="set-ctl"><input id="setMuted" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-note">Controller: L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu · D-pad quick emotes.</div>
+              <div class="set-actions"><button id="btnResetControls" class="set-btn" type="button">Reset controls</button></div>
+            </div>
+
+            <div class="settings-pane" data-pane="keybinds">
+              <div class="set-note">Click a key button, then press the new key. Press Esc to cancel. If the key is already used, the two keys swap.</div>
+              <div id="kbList" class="kb-list"></div>
+              <div class="set-actions"><button id="btnResetKeys" class="set-btn" type="button">Reset keybinds</button></div>
+            </div>
+
+            <div class="settings-pane" data-pane="ui">
+              <div class="set-row">
+                <div class="set-label"><strong>UI size</strong><small>Makes the HUD and the touch buttons smaller or bigger.</small></div>
+                <div class="set-ctl"><input id="setUiScale" type="range" min="0.6" max="1.2" step="0.05" /><output id="setUiScaleVal" class="set-val">100%</output></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>HUD position</strong><small>Move HUD panels and touch buttons to any place on the screen.</small></div>
+                <div class="set-ctl"><button id="btnMoveUi" class="set-btn" type="button">Move HUD…</button></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>HUD layout</strong><small>Put every HUD panel back in its normal place.</small></div>
+                <div class="set-ctl"><button id="btnResetUi" class="set-btn" type="button">Reset layout</button></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Show FPS counter</strong><small>Shows the frame rate in the top bar.</small></div>
+                <div class="set-ctl"><input id="setShowFps" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>Show crosshair</strong><small>The aim marker in the middle of the screen.</small></div>
+                <div class="set-ctl"><input id="setCrosshair" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-row">
+                <div class="set-label"><strong>High quality effects</strong><small>Ambient shadows and glow. Turn off for more speed on slow phones.</small></div>
+                <div class="set-ctl"><input id="setHighFx" type="checkbox" class="switch" /></div>
+              </div>
+              <div class="set-note">UI size shrinks the top bar, the mission chip, the weapon panel, the emote button and the touch action buttons. The joystick is not changed.</div>
+            </div>
+
+            <div class="settings-pane" data-pane="credits">
+              <div class="credits-block">
+                <div class="credits-name">OPERATION NIGHTFALL</div>
+                <p class="credits-sub">Combat demo · Preview build · December 2026</p>
+                <div class="credit-row"><span class="credit-role">Created by</span><strong>Nyan_Cat</strong><span class="credit-what">Game design, code, maps, weapons, UI and sound.</span></div>
+                <div class="credit-row"><span class="credit-role">Operator model</span><strong>vinish.dev</strong><span class="credit-what">“Mannequin Man”, CC BY 4.0. Recoloured with camo cloth and custom military gear; the 36 animation clips are unchanged. <a href="/assets/PLAYER_MODEL_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://vinish.dev/free-3d-models/" target="_blank" rel="noopener">vinish.dev</a></span></div>
+                <div class="credit-row"><span class="credit-role">Tools</span><strong>Three.js · Vite</strong><span class="credit-what">Both MIT licensed. Weapon sounds are made in the browser with Web Audio.</span></div>
+                <div class="credit-row"><span class="credit-role">Scenery</span><strong>Built for this demo</strong><span class="credit-what">Six maps: Sector 7 compound with shooting range, Dune Outpost desert fort, Frost Ridge snow base, Harbor Docks night port, Neon District city block and Jungle Ruins temple.</span></div>
+                <p class="credit-foot">Thank you for playing.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HUD move-mode bar -->
+      <div id="uiEditBar" class="ui-edit-bar hidden" aria-hidden="true">
+        <span class="ui-edit-text">DRAG THE HUD ITEMS TO MOVE THEM</span>
+        <button id="btnUiEditReset" class="set-btn" type="button">Reset</button>
+        <button id="btnUiEditDone" class="set-btn primary" type="button">Done</button>
+      </div>
+
+      <!-- Damage vignette + down overlay -->
+      <div id="damageVignette" aria-hidden="true"></div>
+      <div id="downOverlay" aria-hidden="true">
+        <div class="down-card">
+          <div class="down-title">YOU ARE DOWN</div>
+          <p>Respawning…</p>
+        </div>
+      </div>
+
+      <!-- Landscape-only gate for phones -->
+      <div id="rotateGate" class="rotate-gate" aria-hidden="true">
+        <div class="rotate-card">
+          <div class="rotate-icon" aria-hidden="true"><span class="rotate-phone"></span></div>
+          <div class="rotate-title">ROTATE YOUR PHONE</div>
+          <p>Operation Nightfall plays in landscape. Turn your phone sideways to continue.</p>
+          <p class="rotate-small">Settings stay saved when you rotate.</p>
+        </div>
+      </div>
+
+      <div id="fatal" class="hidden"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

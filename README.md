@@ -55,7 +55,7 @@ The app opens full screen with no browser bars. After the first load it works of
 
 ## Download and run on your computer
 
-The release ZIP has the ready-to-run game with all assets. This git repository has the full source code and small files; the large binary assets (the 3D models `map.glb`, `player.glb`, `collision.glb`, `grid.json` and the poster images) are only in the release ZIP.
+The release ZIP has the ready-to-run game with all assets. The git repository has the full source code and all game files too.
 
 1. Download the ZIP from the Releases page and unzip it.
 2. Serve the folder with any static web server. For example:
@@ -69,7 +69,7 @@ The release ZIP has the ready-to-run game with all assets. This git repository h
 
 ## Build from source
 
-The source needs Node.js 18 or newer. To build the complete game, copy the large asset files from the release ZIP into `public/assets/` first (`map.glb`, `player.glb`, `collision.glb`, `grid.json`, `poster.png` and the `poster_*.jpg` files).
+The source needs Node.js 18 or newer.
 
 ```sh
 npm install
