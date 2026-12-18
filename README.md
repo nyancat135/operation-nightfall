@@ -29,7 +29,7 @@ Open the live link, pick a map, then press **ENTER SECTOR 7** (or the button nam
 | Sprint | Left Shift |
 | Jump | Space |
 | Look | Mouse |
-| Fire / Aim | Left mouse button / Right mouse button |
+| Fire / Aim | Left mouse button / Right mouse button (you can hold right to aim and press left to fire) |
 | Reload / Draw or holster | R / G |
 | Pick a gun | 1 - 5 |
 | Pick a knife | 6 - 7 |
