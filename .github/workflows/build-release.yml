@@ -30,7 +30,8 @@ jobs:
           fetch() { fetchFrom "$1" "$1"; }
           fetchFrom index.html site/home.txt
           for f in README.md package-lock.json \
-            src/main.js src/maps.js src/map2.js src/weapons.js src/audio.js src/style.css \
+            src/main.js src/maps.js src/map2.js src/weapons.js src/gunModels.js src/gunKit.js \
+            src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css \
             tools/build_grid.mjs tools/glb.mjs \
             public/sw.js public/manifest.webmanifest public/icon.svg \
             public/icons/icon-192.png public/icons/icon-512.png \
