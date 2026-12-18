@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v8';
+const VERSION = 'nightfall-v9';
 const CORE = [
   '/',
   '/index.html',
@@ -10,7 +10,11 @@ const CORE = [
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
   '/assets/map.glb',
-  '/assets/player.glb',
+  '/assets/chars/soldier_m.glb',
+  '/assets/chars/soldier_f.glb',
+  '/assets/chars/zombie_a.glb',
+  '/assets/chars/zombie_b.glb',
+  '/assets/chars/zombie_c.glb',
   '/assets/collision.glb',
   '/assets/grid.json',
   '/assets/poster.png',
@@ -20,6 +24,7 @@ const CORE = [
   '/assets/poster_neon.jpg',
   '/assets/poster_ruins.jpg',
   '/assets/PLAYER_MODEL_LICENSE.txt',
+  '/assets/chars/QUATERNIUS_CHARS_LICENSE.txt',
 ];
 
 async function precache() {

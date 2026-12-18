@@ -22,148 +22,215 @@
     <div id="app">
       <canvas id="scene" tabindex="0" aria-label="3D combat demo map"></canvas>
 
-      <!-- Loading / start overlay -->
+      <!-- Loading / start overlay: main menu, game setup and character picker -->
       <section id="overlay" aria-live="polite">
         <div class="overlay-bg"></div>
-        <button id="btnSettingsOverlay" class="overlay-gear" type="button" title="Settings">SETTINGS</button>
         <button id="btnInstall" class="overlay-install" type="button" hidden>INSTALL APP</button>
         <div class="overlay-inner">
-          <div class="eyebrow"><span class="dot"></span> Playable demo · First &amp; third person</div>
-          <h1>OPERATION<br /><span>NIGHTFALL</span></h1>
-          <p class="lede">
-            Step into the golden-hour compound as a special-forces operator. Pick guns with
-            1–5 and knives with 6–7, choose emotes with B, and fight in first or third person.
-          </p>
-
-          <div class="map-picker" role="group" aria-label="Choose a map">
-            <button class="map-card active" data-map="compound" type="button">
-              <span class="map-art compound" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Sector 7</span>
-                <span class="map-desc">Golden-hour compound with a shooting range.</span>
-                <span class="map-tag">RANGE · 5 TARGETS</span>
-              </span>
-            </button>
-            <button class="map-card" data-map="outpost" type="button">
-              <span class="map-art outpost" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Dune Outpost</span>
-                <span class="map-desc">Sunset desert fort with six hostiles.</span>
-                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
-              </span>
-            </button>
-            <button class="map-card" data-map="frost" type="button">
-              <span class="map-art frost" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Frost Ridge</span>
-                <span class="map-desc">Snowed-in research base in the mountains.</span>
-                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
-              </span>
-            </button>
-            <button class="map-card" data-map="harbor" type="button">
-              <span class="map-art harbor" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Harbor Docks</span>
-                <span class="map-desc">Night port with containers and a gantry crane.</span>
-                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
-              </span>
-            </button>
-            <button class="map-card" data-map="neon" type="button">
-              <span class="map-art neon" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Neon District</span>
-                <span class="map-desc">Neon-lit city plaza with parked cars.</span>
-                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
-              </span>
-            </button>
-            <button class="map-card" data-map="ruins" type="button">
-              <span class="map-art ruins" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Jungle Ruins</span>
-                <span class="map-desc">Overgrown temple, pillars and old shrines.</span>
-                <span class="map-tag">HOSTILES · 6 ENEMIES</span>
-              </span>
-            </button>
-            <button class="map-card map-card-sandbox" data-map="sandbox" type="button">
-              <span class="map-art sandbox" aria-hidden="true"></span>
-              <span class="map-info">
-                <span class="map-name">Sandbox Yard</span>
-                <span class="map-desc">Build your own match: bots, dummies, weapons, speed, weather and more.</span>
-                <span class="map-tag">CUSTOM · 0–20 BOTS · TRAINING RANGE · SANDBOX</span>
-              </span>
-            </button>
-          </div>
-          <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
-
-          <div id="modePicker" class="mode-picker" role="group" aria-label="Game mode">
-            <span class="mode-title">GAME MODE</span>
-            <div class="mode-list">
-              <button class="mode-card active" data-mode="classic" type="button"><span class="mode-name">Classic</span><span class="mode-desc">Map default</span></button>
-              <button class="mode-card" data-mode="endless" type="button"><span class="mode-name">Zombie Endless</span><span class="mode-desc">Never ends · gets harder</span></button>
-              <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
-              <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
-              <button class="mode-card mode-card-gg" data-mode="gungame" type="button"><span class="mode-name">Gun Game</span><span class="mode-desc">40 guns · new gun per kill</span></button>
-            </div>
-            <div id="modeNote" class="mode-note"></div>
+          <div class="overlay-head">
+            <div class="eyebrow"><span class="dot"></span> Playable demo · First &amp; third person</div>
+            <h1>OPERATION<br /><span>NIGHTFALL</span></h1>
           </div>
 
-          <div id="sandboxPanel" class="sandbox-panel hidden" aria-label="Sandbox setup">
-            <div class="sb-head">
-              <span class="sb-title">SANDBOX SETUP · CHOOSE BEFORE YOU DEPLOY</span>
-              <button id="sbReset" class="sb-reset" type="button">RESET DEFAULTS</button>
+          <!-- Main menu -->
+          <div id="menuMain" class="menu-screen active">
+            <p class="lede">
+              Pick your soldier, choose a map and a mode, then deploy. Fight in first or third person with guns,
+              knives, medkits and emotes.
+            </p>
+            <nav class="main-menu" aria-label="Main menu">
+              <button class="menu-btn primary" data-menu="game" type="button">
+                <span class="menu-btn-title">GAME</span>
+                <span class="menu-btn-sub">Pick a map and a mode, then Deploy</span>
+                <span class="menu-btn-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="menu-btn" data-menu="characters" type="button">
+                <span class="menu-btn-title">CHARACTERS</span>
+                <span class="menu-btn-sub">Choose the man or the woman soldier</span>
+                <span class="menu-btn-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="menu-btn" data-menu="settings" type="button">
+                <span class="menu-btn-title">SETTINGS</span>
+                <span class="menu-btn-sub">Controls, keybinds and interface</span>
+                <span class="menu-btn-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="menu-btn" data-menu="credits" type="button">
+                <span class="menu-btn-title">CREDITS</span>
+                <span class="menu-btn-sub">Models, licences and thanks</span>
+                <span class="menu-btn-arrow" aria-hidden="true">→</span>
+              </button>
+            </nav>
+            <div id="menuLoad" class="menu-load">
+              <div class="load-track"><div id="menuLoadBar"></div></div>
+              <div id="menuLoadText">Preparing the compound…</div>
             </div>
-            <div class="sb-grid">
-              <label class="sb-field"><span class="sb-label">Bots <output id="sbBotsVal">6</output></span><input id="sbBots" type="range" min="0" max="20" step="1" value="6" /></label>
-              <label class="sb-field"><span class="sb-label">Bot difficulty</span><select id="sbDifficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-              <label class="sb-field"><span class="sb-label">Bot behaviour</span><select id="sbBehaviour"><option value="patrol">Patrol</option><option value="hold">Hold position</option><option value="rush">Rush</option><option value="mixed">Mixed</option><option value="passive">Passive (no shooting)</option></select></label>
-              <label class="sb-field"><span class="sb-label">Bot weapons</span><select id="sbBotWeapon"><option value="mixed">Mixed</option><option value="rifle">Rifles (M4 / AK)</option><option value="smg">SMG (MP5)</option><option value="shotgun">Shotgun (SPAS)</option><option value="sniper">Sniper</option></select></label>
-              <label class="sb-field"><span class="sb-label">Your loadout</span><select id="sbLoadout"><option value="all">All guns and knives</option><option value="rifle">M4A1 + knife</option><option value="smg">MP5 + karambit</option><option value="shotgun">SPAS + knife</option><option value="sniper">Sniper + karambit</option><option value="knives">Knives only</option></select></label>
-              <label class="sb-field"><span class="sb-label">Time of day</span><select id="sbTime"><option value="dawn">Dawn</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
-              <label class="sb-field"><span class="sb-label">Move speed <output id="sbSpeedVal">100%</output></span><input id="sbSpeed" type="range" min="50" max="200" step="5" value="100" /></label>
-              <label class="sb-field"><span class="sb-label">Player health <output id="sbHealthVal">100</output></span><input id="sbHealth" type="range" min="25" max="300" step="25" value="100" /></label>
-              <label class="sb-field"><span class="sb-label">Training dummies <output id="sbDummiesVal">4</output></span><input id="sbDummies" type="range" min="0" max="12" step="1" value="4" /></label>
-              <label class="sb-field"><span class="sb-label">Weather</span><select id="sbWeather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="fog">Fog</option></select></label>
-              <div class="sb-field sb-checks">
-                <label class="sb-check"><input id="sbRespawn" type="checkbox" checked /> Player auto-respawn</label>
-                <label class="sb-check"><input id="sbBotsRespawn" type="checkbox" checked /> Bots respawn</label>
-                <label class="sb-check"><input id="sbLowGrav" type="checkbox" /> Low gravity</label>
-                <label class="sb-check"><input id="sbInfAmmo" type="checkbox" /> Infinite ammo</label>
+            <div class="credits">Created by <strong>Nyan_Cat</strong> · Character models by <strong>Quaternius</strong> (CC0) · Gun models by <strong>Quaternius</strong> (CC0) · <button class="credits-link" data-open-credits type="button">Credits &amp; licences</button></div>
+          </div>
+
+          <!-- Game screen: map + mode + Deploy -->
+          <div id="menuGame" class="menu-screen hidden">
+            <div class="menu-bar">
+              <button class="menu-back" data-back type="button">← MAIN MENU</button>
+              <span class="menu-title">GAME · CHOOSE MAP AND MODE</span>
+            </div>
+            <div class="map-picker" role="group" aria-label="Choose a map">
+              <button class="map-card active" data-map="compound" type="button">
+                <span class="map-art compound" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Sector 7</span>
+                  <span class="map-desc">Golden-hour compound with a shooting range.</span>
+                  <span class="map-tag">RANGE · 5 TARGETS</span>
+                </span>
+              </button>
+              <button class="map-card" data-map="outpost" type="button">
+                <span class="map-art outpost" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Dune Outpost</span>
+                  <span class="map-desc">Sunset desert fort with six hostiles.</span>
+                  <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+                </span>
+              </button>
+              <button class="map-card" data-map="frost" type="button">
+                <span class="map-art frost" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Frost Ridge</span>
+                  <span class="map-desc">Snowed-in research base in the mountains.</span>
+                  <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+                </span>
+              </button>
+              <button class="map-card" data-map="harbor" type="button">
+                <span class="map-art harbor" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Harbor Docks</span>
+                  <span class="map-desc">Night port with containers and a gantry crane.</span>
+                  <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+                </span>
+              </button>
+              <button class="map-card" data-map="neon" type="button">
+                <span class="map-art neon" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Neon District</span>
+                  <span class="map-desc">Neon-lit city plaza with parked cars.</span>
+                  <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+                </span>
+              </button>
+              <button class="map-card" data-map="ruins" type="button">
+                <span class="map-art ruins" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Jungle Ruins</span>
+                  <span class="map-desc">Overgrown temple, pillars and old shrines.</span>
+                  <span class="map-tag">HOSTILES · 6 ENEMIES</span>
+                </span>
+              </button>
+              <button class="map-card map-card-sandbox" data-map="sandbox" type="button">
+                <span class="map-art sandbox" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Sandbox Yard</span>
+                  <span class="map-desc">Build your own match: bots, dummies, weapons, speed, weather and more.</span>
+                  <span class="map-tag">CUSTOM · 0–20 BOTS · TRAINING RANGE · SANDBOX</span>
+                </span>
+              </button>
+            </div>
+            <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
+
+            <div id="modePicker" class="mode-picker" role="group" aria-label="Game mode">
+              <span class="mode-title">GAME MODE</span>
+              <div class="mode-list">
+                <button class="mode-card active" data-mode="classic" type="button"><span class="mode-name">Classic</span><span class="mode-desc">Map default</span></button>
+                <button class="mode-card" data-mode="endless" type="button"><span class="mode-name">Zombie Endless</span><span class="mode-desc">Never ends · gets harder</span></button>
+                <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
+                <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
+                <button class="mode-card mode-card-gg" data-mode="gungame" type="button"><span class="mode-name">Gun Game</span><span class="mode-desc">40 guns · new gun per kill</span></button>
+              </div>
+              <div id="modeNote" class="mode-note"></div>
+            </div>
+
+            <div id="sandboxPanel" class="sandbox-panel hidden" aria-label="Sandbox setup">
+              <div class="sb-head">
+                <span class="sb-title">SANDBOX SETUP · CHOOSE BEFORE YOU DEPLOY</span>
+                <button id="sbReset" class="sb-reset" type="button">RESET DEFAULTS</button>
+              </div>
+              <div class="sb-grid">
+                <label class="sb-field"><span class="sb-label">Bots <output id="sbBotsVal">6</output></span><input id="sbBots" type="range" min="0" max="20" step="1" value="6" /></label>
+                <label class="sb-field"><span class="sb-label">Bot difficulty</span><select id="sbDifficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
+                <label class="sb-field"><span class="sb-label">Bot behaviour</span><select id="sbBehaviour"><option value="patrol">Patrol</option><option value="hold">Hold position</option><option value="rush">Rush</option><option value="mixed">Mixed</option><option value="passive">Passive (no shooting)</option></select></label>
+                <label class="sb-field"><span class="sb-label">Bot weapons</span><select id="sbBotWeapon"><option value="mixed">Mixed</option><option value="rifle">Rifles (M4 / AK)</option><option value="smg">SMG (MP5)</option><option value="shotgun">Shotgun (SPAS)</option><option value="sniper">Sniper</option></select></label>
+                <label class="sb-field"><span class="sb-label">Your loadout</span><select id="sbLoadout"><option value="all">All guns and knives</option><option value="rifle">M4A1 + knife</option><option value="smg">MP5 + karambit</option><option value="shotgun">SPAS + knife</option><option value="sniper">Sniper + karambit</option><option value="knives">Knives only</option></select></label>
+                <label class="sb-field"><span class="sb-label">Time of day</span><select id="sbTime"><option value="dawn">Dawn</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
+                <label class="sb-field"><span class="sb-label">Move speed <output id="sbSpeedVal">100%</output></span><input id="sbSpeed" type="range" min="50" max="200" step="5" value="100" /></label>
+                <label class="sb-field"><span class="sb-label">Player health <output id="sbHealthVal">100</output></span><input id="sbHealth" type="range" min="25" max="300" step="25" value="100" /></label>
+                <label class="sb-field"><span class="sb-label">Training dummies <output id="sbDummiesVal">4</output></span><input id="sbDummies" type="range" min="0" max="12" step="1" value="4" /></label>
+                <label class="sb-field"><span class="sb-label">Weather</span><select id="sbWeather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="fog">Fog</option></select></label>
+                <div class="sb-field sb-checks">
+                  <label class="sb-check"><input id="sbRespawn" type="checkbox" checked /> Player auto-respawn</label>
+                  <label class="sb-check"><input id="sbBotsRespawn" type="checkbox" checked /> Bots respawn</label>
+                  <label class="sb-check"><input id="sbLowGrav" type="checkbox" /> Low gravity</label>
+                  <label class="sb-check"><input id="sbInfAmmo" type="checkbox" /> Infinite ammo</label>
+                </div>
+              </div>
+              <div id="sbSummary" class="sb-summary"></div>
+            </div>
+
+            <div id="padChip" class="pad-chip" data-state="off" aria-live="polite">
+              <span class="pad-dot"></span>
+              <span id="padChipText">Controller ready: pair it by Bluetooth, then press a button. L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · B emote menu.</span>
+            </div>
+
+            <div class="enter-row">
+              <button id="enterBtn" disabled>
+                <span id="enterLabel">Loading…</span>
+                <span class="arrow">→</span>
+              </button>
+              <div class="load-wrap">
+                <div class="load-track"><div id="loadBar"></div></div>
+                <div id="loadText">Preparing the compound…</div>
               </div>
             </div>
-            <div id="sbSummary" class="sb-summary"></div>
-          </div>
 
-          <div class="control-grid" aria-label="Controls">
-            <div class="ctrl"><div class="keys"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd></div><span>Move</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="sprint">Shift</kbd></div><span>Sprint</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="jump">Space</kbd></div><span>Jump</span></div>
-            <div class="ctrl"><div class="keys"><kbd>Mouse</kbd></div><span>Look</span></div>
-            <div class="ctrl"><div class="keys"><kbd>LMB</kbd><kbd>RMB</kbd></div><span>Fire / Aim</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="reload">R</kbd><kbd data-bind="holster">G</kbd></div><span>Reload / draw</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd></div><span>Guns</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="emotes">B</kbd><kbd data-bind="view">V</kbd></div><span>Emotes / view</span></div>
-            <div class="ctrl"><div class="keys"><kbd data-bind="maps">P</kbd><kbd data-bind="settings">O</kbd></div><span>Maps / settings</span></div>
-          </div>
+            <div id="shortHint" class="short-hint">WASD move · LMB fire · RMB aim · 1–5 guns · 6–7 knives · B emotes · G draw · V view</div>
 
-          <div id="padChip" class="pad-chip" data-state="off" aria-live="polite">
-            <span class="pad-dot"></span>
-            <span id="padChipText">Controller ready: pair it by Bluetooth, then press a button. L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · B emote menu.</span>
-          </div>
-
-          <div class="enter-row">
-            <button id="enterBtn" disabled>
-              <span id="enterLabel">Loading…</span>
-              <span class="arrow">→</span>
-            </button>
-            <div class="load-wrap">
-              <div class="load-track"><div id="loadBar"></div></div>
-              <div id="loadText">Preparing the compound…</div>
+            <div class="control-grid" aria-label="Controls">
+              <div class="ctrl"><div class="keys"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd></div><span>Move</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="sprint">Shift</kbd></div><span>Sprint</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="jump">Space</kbd></div><span>Jump</span></div>
+              <div class="ctrl"><div class="keys"><kbd>Mouse</kbd></div><span>Look</span></div>
+              <div class="ctrl"><div class="keys"><kbd>LMB</kbd><kbd>RMB</kbd></div><span>Fire / Aim</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="reload">R</kbd><kbd data-bind="holster">G</kbd></div><span>Reload / draw</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd></div><span>Guns</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="emotes">B</kbd><kbd data-bind="view">V</kbd></div><span>Emotes / view</span></div>
+              <div class="ctrl"><div class="keys"><kbd data-bind="maps">P</kbd><kbd data-bind="settings">O</kbd></div><span>Maps / settings</span></div>
             </div>
+
+            <div class="credits">Character models by <strong>Quaternius</strong> (CC0) · Gun models by <strong>Quaternius</strong> (CC0)</div>
           </div>
 
-          <div id="shortHint" class="short-hint">WASD move · LMB fire · RMB aim · 1–5 guns · 6–7 knives · B emotes · G draw · V view</div>
-
-          <div class="credits">Created by <strong>Nyan_Cat</strong> · Gun models by <strong>Quaternius</strong> (CC0) · <button id="btnCreditsOverlay" class="credits-link" type="button">Credits &amp; licences</button></div>
+          <!-- Characters screen -->
+          <div id="menuChars" class="menu-screen hidden">
+            <div class="menu-bar">
+              <button class="menu-back" data-back type="button">← MAIN MENU</button>
+              <span class="menu-title">CHARACTERS · CHOOSE YOUR SOLDIER</span>
+            </div>
+            <div class="char-grid" role="group" aria-label="Choose your soldier">
+              <button class="char-card" data-char="man" type="button" aria-pressed="false">
+                <span class="char-shot-wrap"><img class="char-shot" data-char-shot="man" alt="" /></span>
+                <span class="char-info">
+                  <span class="char-name">Man · SWAT soldier</span>
+                  <span class="char-desc">Dark tactical gear and a visor. Holds the gun with both hands.</span>
+                  <span class="char-badge">SELECTED</span>
+                </span>
+              </button>
+              <button class="char-card" data-char="woman" type="button" aria-pressed="false">
+                <span class="char-shot-wrap"><img class="char-shot" data-char-shot="woman" alt="" /></span>
+                <span class="char-info">
+                  <span class="char-name">Woman · Field soldier</span>
+                  <span class="char-desc">Light field uniform. Holds the gun with both hands.</span>
+                  <span class="char-badge">SELECTED</span>
+                </span>
+              </button>
+            </div>
+            <div id="charPickNote" class="char-note">Your choice is saved on this device. In third person this soldier is your body. Armed enemies use the other soldier model, so they look different from you. Zombies use Quaternius zombie models.</div>
+            <div class="credits">Character models by <strong>Quaternius</strong> (CC0) · <button class="credits-link" data-open-credits type="button">Credits &amp; licences</button></div>
+          </div>
         </div>
       </section>
 
@@ -477,7 +544,8 @@
                 <div class="credits-name">OPERATION NIGHTFALL</div>
                 <p class="credits-sub">Combat demo · Preview build · December 2026</p>
                 <div class="credit-row"><span class="credit-role">Created by</span><strong>Nyan_Cat</strong><span class="credit-what">Game design, code, maps, weapons, UI and sound.</span></div>
-                <div class="credit-row"><span class="credit-role">Operator model</span><strong>vinish.dev</strong><span class="credit-what">“Mannequin Man”, CC BY 4.0. Recoloured with camo cloth and custom military gear; the 36 animation clips are unchanged. <a href="/assets/PLAYER_MODEL_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://vinish.dev/free-3d-models/" target="_blank" rel="noopener">vinish.dev</a></span></div>
+                <div class="credit-row"><span class="credit-role">Characters</span><strong>Character models by Quaternius (CC0)</strong><span class="credit-what">“Ultimate Modular Men” (Swat soldier), “Ultimate Modular Women” (Soldier) and the Zombie Apocalypse Kit (Basic, Chubby and Arm zombies), CC0 1.0. Packed into compact GLB files for the web. <a href="/assets/chars/QUATERNIUS_CHARS_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://quaternius.com" target="_blank" rel="noopener">quaternius.com</a></span></div>
+                <div class="credit-row"><span class="credit-role">Animation clips</span><strong>vinish.dev</strong><span class="credit-what">“Mannequin Man”, CC BY 4.0. The 36 animation clips (run, jump, death, emotes and more) are retargeted to the Quaternius soldiers; the zombies keep their own pack clips. <a href="/assets/PLAYER_MODEL_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://vinish.dev/free-3d-models/" target="_blank" rel="noopener">vinish.dev</a></span></div>
                 <div class="credit-row"><span class="credit-role">Gun models</span><strong>Quaternius</strong><span class="credit-what">“50+ LowPoly Guns” (Ultimate Gun Pack): 40 guns and the scope attachments, CC0 1.0. Remapped to PBR materials and converted for the web. <a href="/assets/guns/QUATERNIUS_GUNS_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://quaternius.com" target="_blank" rel="noopener">quaternius.com</a> · <a href="https://www.morpheoai.com/library/props/guns" target="_blank" rel="noopener">Model list</a></span></div>
                 <div class="credit-row"><span class="credit-role">Tools</span><strong>Three.js · Vite</strong><span class="credit-what">Both MIT licensed. Weapon sounds are made in the browser with Web Audio.</span></div>
                 <div class="credit-row"><span class="credit-role">Scenery</span><strong>Built for this demo</strong><span class="credit-what">Six maps: Sector 7 compound with shooting range, Dune Outpost desert fort, Frost Ridge snow base, Harbor Docks night port, Neon District city block and Jungle Ruins temple.</span></div>

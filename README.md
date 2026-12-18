@@ -10,7 +10,8 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 - 7 maps: Sector 7 (compound and shooting range), Dune Outpost, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, and the Sandbox Yard.
 - Sandbox Yard: a custom training and fun map. Pick 0–20 bots, bot difficulty (easy, normal, hard), bot behaviour (patrol, hold, rush, mixed, passive), bot weapons, your loadout, move speed, health, respawn, time of day, weather, training dummies, low gravity and infinite ammo in the setup panel before you deploy. The setup is saved in your browser.
 - 5 core guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives, plus 40 guns from the Quaternius 50+ LowPoly Guns pack (CC0). The pack models are used in first person, in third person, on the bots and in the HUD icons. They are stored in a small compact format (`public/assets/guns/*.nfm`, about 1.2 MB for all 43 files) with PBR materials. Scoped guns use the pack's scope attachment models (ACOG prism on the M4A1, PSO on the AK, 8× scope on the sniper, and scopes on the carbines, bullpups and snipers).
-- First-person and third-person view. In third person the operator holds the drawn gun with both hands (arm IK): low-ready at the hip, up to the shoulder when you aim or fire, and the gun aims where the camera looks. The gun rests on the back when holstered.
+- Character models by Quaternius (CC0): in the **Characters** menu you pick a man (SWAT soldier) or a woman (soldier) as your third-person body. The choice is saved in your browser. Armed bots use the other soldier model, tinted warm so you can tell them apart. Zombie bots use three zombie models from the Quaternius Zombie Apocalypse Kit, mixed between bots. All 36 animation clips (run, crouch, reload, medkit, emotes and more) are retargeted to the soldier models; the zombies keep the pack's own walk, attack and death clips.
+- First-person and third-person view. In third person the chosen character holds the drawn gun with both hands (arm IK): low-ready at the hip, up to the shoulder when you aim or fire, and the gun aims where the camera looks. The gun rests on the back when holstered.
 - Scopes: when you zoom in with a scoped gun, the gun model hides and a clean scope view opens (lens mask, reticle, zoom tag and small breathing sway).
 - Score system on the HUD: +100 for a kill, +150 for a headshot kill, wave clear bonus 250 × wave (350 × wave in Nightmare), +100 for a sandbox dummy. Score resets when a map loads or you change map.
 - 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react. A dead bot falls over with a small burst, then returns after 10 seconds with a short rise-up animation.
@@ -24,7 +25,7 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 
 ## How to play
 
-Open the live link, pick a map, then press **ENTER SECTOR 7** (or the button named after your map). The game shows a short control card on screen while you play.
+Open the live link. The start screen is a main menu with four buttons: **Game**, **Characters**, **Settings** and **Credits**. In **Game**, pick a map and a mode, then press Deploy. In **Characters**, pick a man or a woman and see both models. **Settings** opens the settings panel. The game shows a short control card on screen while you play.
 
 ### Keyboard and mouse
 
@@ -98,12 +99,13 @@ Source layout:
 - `src/gunPack.js`, `src/gunPackData.js` — Quaternius gun pack mapping, tuning, Gun Game order and generated model data.
 - `src/gunModels.js`, `src/gunKit.js` — knife builders and shared gun materials.
 - `tools/bake_guns.py` — converts the original Quaternius GLB files (`tools/quaternius_guns/`) into the compact `.nfm` files and `src/gunPackData.js`.
+- `tools/bake_chars.py` — retargets the 36 animation clips from the old mannequin model (`tools/operator_source.glb`) to the Quaternius soldier models and builds the compact character files in `public/assets/chars/` from `tools/quaternius_chars/`.
 - `tools/icon_bake.html`, `tools/icon_bake.js` — dev page that renders the HUD gun icons.
 - `src/medkit.js`, `src/supply.js` — medkit box and supply crate models.
 - `src/textures.js` — procedural PBR detail texture sets.
 - `src/audio.js` — sound effects.
 - `src/style.css` — interface and menu styles.
-- `public/` — models, posters, icons, web app manifest and service worker. Gun pack files are in `public/assets/guns/` (`.nfm` models, `icons/*.webp` HUD icons, `QUATERNIUS_GUNS_LICENSE.txt`).
+- `public/` — models, posters, icons, web app manifest and service worker. Gun pack files are in `public/assets/guns/` (`.nfm` models, `icons/*.webp` HUD icons, `QUATERNIUS_GUNS_LICENSE.txt`). Character files are in `public/assets/chars/` (`soldier_m.glb`, `soldier_f.glb`, `zombie_a.glb`, `zombie_b.glb`, `zombie_c.glb`, `QUATERNIUS_CHARS_LICENSE.txt`).
 - `worker/worker.js` — small Cloudflare Worker that serves the built files with no-cache HTML.
 
 ## Android APK
@@ -113,5 +115,6 @@ There is no APK in the releases. The build machine used for this release had no 
 ## Credits and licence
 
 - Game and code created by Nyan_Cat.
-- Player model licence: `public/assets/PLAYER_MODEL_LICENSE.txt` (CC BY).
+- Animation clips: "Mannequin Man" by vinish.dev (CC BY 4.0), licence in `public/assets/PLAYER_MODEL_LICENSE.txt`. The 36 clips are retargeted to the soldier models. The zombies keep their own pack clips.
+- Character models by Quaternius (CC0 1.0, public domain): soldiers from **Ultimate Modular Men** and **Ultimate Modular Women**; zombies from the **Zombie Apocalypse Kit**. Original files are kept in `tools/quaternius_chars/`, licence in `public/assets/chars/QUATERNIUS_CHARS_LICENSE.txt`.
 - Gun models: **Quaternius — 50+ LowPoly Guns** pack (CC0 1.0, public domain). Original files are kept in `tools/quaternius_guns/`, licence in `public/assets/guns/QUATERNIUS_GUNS_LICENSE.txt`.

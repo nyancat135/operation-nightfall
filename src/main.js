@@ -27,10 +27,18 @@ import {
 const BASE = import.meta.env.BASE_URL || '/';
 const ASSETS = {
   map: `${BASE}assets/map.glb`,
-  player: `${BASE}assets/player.glb`,
+  charMan: `${BASE}assets/chars/soldier_m.glb`,
+  charWoman: `${BASE}assets/chars/soldier_f.glb`,
+  zombies: [
+    `${BASE}assets/chars/zombie_a.glb`,
+    `${BASE}assets/chars/zombie_b.glb`,
+    `${BASE}assets/chars/zombie_c.glb`,
+  ],
   grid: `${BASE}assets/grid.json`,
   collision: `${BASE}assets/collision.glb`,
 };
+const CHAR_KEY = 'nightfall_character_v1';
+const ZOMBIE_SCALE = 1.15;
 const WALK_SPEED = 2.5;
 const SPRINT_SPEED = 6.3;
 const PLAYER_RADIUS = 0.25;
@@ -134,8 +142,16 @@ const appEl = $('#app');
 const shortHintEl = $('#shortHint');
 const settingsMenu = $('#settingsMenu');
 const btnSettings = $('#btnSettings');
-const btnSettingsOverlay = $('#btnSettingsOverlay');
-const btnCreditsOverlay = $('#btnCreditsOverlay');
+const menuScreens = { main: $('#menuMain'), game: $('#menuGame'), chars: $('#menuChars') };
+const menuBtns = [...document.querySelectorAll('.menu-btn[data-menu]')];
+const menuBackBtns = [...document.querySelectorAll('#overlay [data-back]')];
+const menuLoadEl = $('#menuLoad');
+const menuLoadBar = $('#menuLoadBar');
+const menuLoadText = $('#menuLoadText');
+const charCards = [...document.querySelectorAll('.char-card')];
+const charShots = [...document.querySelectorAll('img[data-char-shot]')];
+const creditsLinks = [...document.querySelectorAll('#overlay [data-open-credits]')];
+let menuScreen = 'main';
 const btnSettingsClose = $('#btnSettingsClose');
 const settingsTabs = [...document.querySelectorAll('.stab')];
 const settingsPanes = [...document.querySelectorAll('.settings-pane')];
@@ -489,8 +505,16 @@ let map1Assets = null;
 let map1CollisionMeshes = [];
 let map2Assets = null;
 const extraMapAssets = new Map();
-let playerGltfRef = null;
+// Character models by Quaternius (CC0): male soldier, female soldier and three zombie variants.
+const charGltfs = { man: null, woman: null, zombies: [] };
+let charChoice = 'man';
+let zombieModelSerial = 0;
 let gunLocalMatrix = null;
+const gunLocalCache = new Map();
+try {
+  const storedChar = localStorage.getItem(CHAR_KEY);
+  if (storedChar === 'man' || storedChar === 'woman') charChoice = storedChar;
+} catch { /* storage is optional */ }
 let rangeRoot = null;
 let rangeBoard = null;
 let rangeScore = 0;
@@ -831,19 +855,22 @@ function resetPlayer() {
 /* ------------------------------------------------------------------ */
 /* Loading                                                             */
 /* ------------------------------------------------------------------ */
-const progress = { map: 0, player: 0, grid: 0, collision: 0, guns: 0 };
+const progress = { map: 0, chars: 0, grid: 0, collision: 0, guns: 0 };
 let assetsReady = false;
 
 function updateProgress() {
-  const total = progress.map * 0.52 + progress.player * 0.2 + progress.grid * 0.05 + progress.collision * 0.09 + progress.guns * 0.14;
+  const total = progress.map * 0.46 + progress.chars * 0.3 + progress.grid * 0.04 + progress.collision * 0.08 + progress.guns * 0.12;
   const pct = Math.round(Math.min(1, total) * 100);
   loadBar.style.width = `${pct}%`;
+  if (menuLoadBar) menuLoadBar.style.width = `${pct}%`;
   if (!assetsReady) {
     enterLabel.textContent = `Loading… ${pct}%`;
-    if (pct < 32) loadText.textContent = 'Building the compound…';
-    else if (pct < 62) loadText.textContent = 'Placing props, lights and palm trees…';
-    else if (pct < 90) loadText.textContent = 'Unpacking the Quaternius gun pack…';
-    else loadText.textContent = 'Waking up the operator…';
+    if (menuLoadText) menuLoadText.textContent = `Loading… ${pct}%`;
+    if (pct < 28) loadText.textContent = 'Building the compound…';
+    else if (pct < 55) loadText.textContent = 'Unpacking the Quaternius character models…';
+    else if (pct < 74) loadText.textContent = 'Placing props, lights and palm trees…';
+    else if (pct < 92) loadText.textContent = 'Unpacking the Quaternius gun pack…';
+    else loadText.textContent = 'Waking up the soldiers…';
   }
 }
 
@@ -879,36 +906,63 @@ function loadAll() {
     updateProgress();
   });
 
+  const charLoad = (url, share) => new Promise((resolve, reject) => {
+    loader.load(
+      url,
+      (gltf) => {
+        progress.chars = Math.min(1, progress.chars + share);
+        updateProgress();
+        resolve(gltf);
+      },
+      undefined,
+      reject
+    );
+  });
+
   Promise.all([
     loadGltf(ASSETS.map, 'map'),
-    loadGltf(ASSETS.player, 'player'),
+    charLoad(ASSETS.charMan, 0.4),
+    charLoad(ASSETS.charWoman, 0.4),
+    ...ASSETS.zombies.map((u) => charLoad(u, 0.2 / ASSETS.zombies.length)),
     loadGltf(ASSETS.collision, 'collision'),
     gridPromise,
     gunsPromise,
   ])
-    .then(([mapGltf, playerGltf, collisionGltf, gridData]) => {
+    .then(([mapGltf, manGltf, womanGltf, ...rest]) => {
+      const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
+      const [collisionGltf, gridData] = rest.slice(ASSETS.zombies.length);
       progress.grid = 1;
       progress.guns = 1;
+      progress.chars = 1;
+      manGltf.variant = 'soldier_m';
+      womanGltf.variant = 'soldier_f';
+      const zNames = ['zombie_basic', 'zombie_chubby', 'zombie_arm'];
+      zombieGltfs.forEach((g, i) => { g.variant = zNames[i] || `zombie_${i}`; });
+      charGltfs.man = manGltf;
+      charGltfs.woman = womanGltf;
+      charGltfs.zombies = zombieGltfs;
       map1Assets = { mapGltf, collisionGltf, gridData };
       setupMap(mapGltf);
       setupCollision(collisionGltf);
       map1CollisionMeshes = collisionMeshes.slice();
-      setupPlayer(playerGltf);
+      setupPlayer();
       setupWeapons();
       const q = params.get('map');
       const initial = isMapId(q) ? q : 'compound';
       selectedMapId = initial;
       loadMap(initial);
       assetsReady = true;
+      if (menuLoadEl) menuLoadEl.classList.add('done');
       updateProgress();
       updateWeaponModels();
 
       renderer.compile(scene, camera);
       renderFrame(0.016);
+      renderCharPreviews();
 
       enterBtn.disabled = false;
       updateEnterLabel();
-      loadText.textContent = 'Ready. Pick a map and deploy.';
+      loadText.textContent = 'Ready. Choose Game to pick a map and a mode.';
       window.__nightfall.ready = true;
     })
     .catch((err) => {
@@ -947,17 +1001,95 @@ function setupCollision(gltf) {
   });
 }
 
-function setupPlayer(gltf) {
-  playerGltfRef = gltf;
+function findRigBones(model) {
+  const find = (re) => {
+    let found = null;
+    model.traverse((o) => { if (o.isBone && !found && re.test(o.name)) found = o; });
+    return found;
+  };
+  // Bone names: Quaternius rig (WristR, UpperArmR, ...; GLTFLoader drops the dots) and Mixamo names.
+  return {
+    hips: find(/^(mixamorig:)?Hips$/), spine: find(/^(mixamorig:)?Spine$/), spine1: find(/^(mixamorig:)?Spine1$/), spine2: find(/^(mixamorig:)?Spine2$/),
+    neck: find(/^(mixamorig:)?Neck$/), head: find(/^(mixamorig:)?Head$/),
+    rArm: find(/^(mixamorig:)?RightArm$|^UpperArm\.?R$/), rFore: find(/^(mixamorig:)?RightForeArm$|^LowerArm\.?R$/), rHand: find(/^(mixamorig:)?RightHand$|^Wrist\.?R$/),
+    lArm: find(/^(mixamorig:)?LeftArm$|^UpperArm\.?L$/), lFore: find(/^(mixamorig:)?LeftForeArm$|^LowerArm\.?L$/), lHand: find(/^(mixamorig:)?LeftHand$|^Wrist\.?L$/),
+  };
+}
+
+// Solve the weapon holder offset in the Idle pose so the barrel points forward (+Z)
+// from the right hand. Works for any soldier model with the same hand bone.
+function computeGunLocalMatrix(rootObj, model, handBone, animations, idleAction) {
+  if (!handBone) return null;
+  let tempMixer = null;
+  if (!idleAction) {
+    const idle = animations.find((c) => c.name === 'Idle');
+    if (idle) {
+      tempMixer = new THREE.AnimationMixer(model);
+      tempMixer.clipAction(idle).play();
+      tempMixer.update(0.0001);
+    }
+  }
+  rootObj.updateMatrixWorld(true);
+  const rootInv = new THREE.Matrix4().copy(rootObj.matrixWorld).invert();
+  const handLocal = new THREE.Matrix4().multiplyMatrices(rootInv, handBone.matrixWorld);
+  const handPos = new THREE.Vector3().setFromMatrixPosition(handLocal);
+  const desiredPos = handPos.clone().add(new THREE.Vector3(0.0, 0.02, 0.12));
+  const desired = new THREE.Matrix4().compose(
+    desiredPos,
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)),
+    new THREE.Vector3(1, 1, 1)
+  );
+  const local = handLocal.clone().invert().multiply(desired);
+  if (tempMixer) tempMixer.stopAllAction();
+  return local;
+}
+
+function setupPlayer() {
   playerRoot = new THREE.Group();
   playerRoot.position.copy(player.pos);
   playerRoot.rotation.y = player.yaw;
-  playerModel = gltf.scene;
-  let handBone = null;
+  scene.add(playerRoot);
+
+  // Player's third-person gun holder. It is driven every frame in playerRoot space
+  // so the gun aims where the camera looks; the arms reach it with IK.
+  gunHolder = new THREE.Group();
+  gunHolder.name = 'PlayerGunHolder';
+  gunHolder.visible = false;
+  playerRoot.add(gunHolder);
+
+  // Back holder: the drawn gun rests across the back until the operator shoots or aims.
+  backHolder = new THREE.Group();
+  backHolder.name = 'PlayerBackHolder';
+  backHolder.matrixAutoUpdate = false;
+  const gz = new THREE.Vector3(0.38, 0.92, 0).normalize();
+  const gy = new THREE.Vector3(0, 0, -1);
+  const gx = new THREE.Vector3().crossVectors(gy, gz).normalize();
+  backHolder.matrix.makeBasis(gx, gy, gz);
+  backHolder.matrix.setPosition(0.17, 1.3, -0.23);
+  backHolder.visible = false;
+  playerRoot.add(backHolder);
+
+  contactShadow = makeContactShadow();
+  applyPlayerModel(charChoice);
+  updateCharUi();
+}
+
+// Show the chosen soldier (man or woman) as the third-person player body.
+function applyPlayerModel(gender) {
+  if (!playerRoot) return;
+  const g = gender === 'woman' ? 'woman' : 'man';
+  const gltf = charGltfs[g] || charGltfs.man;
+  if (!gltf) return;
+  if (emote) { emote = null; updateEmoteButtons(); }
+  if (mixer) {
+    mixer.stopAllAction();
+    if (playerModel) mixer.uncacheRoot(playerModel);
+  }
+  if (playerModel && playerModel.parent) playerModel.parent.remove(playerModel);
+  slungRifle = null;
+  playerModel = skeletonClone(gltf.scene);
+  playerModel.name = `Player_${g}`;
   playerModel.traverse((obj) => {
-    if (obj.isBone && /RightHand$/i.test(obj.name)) handBone = obj;
-    // The built-in slung rifle can be a group with several skinned meshes; match any node and hide it all.
-    if (/Soldier_Rifle/i.test(obj.name) && !slungRifle) slungRifle = obj;
     if (obj.isMesh || obj.isSkinnedMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
@@ -971,20 +1103,7 @@ function setupPlayer(gltf) {
     }
   });
   playerRoot.add(playerModel);
-  scene.add(playerRoot);
-
-  // Rig bones used for third-person gun hold and medkit use.
-  const findBone = (re) => {
-    let found = null;
-    playerModel.traverse((o) => { if (o.isBone && !found && re.test(o.name)) found = o; });
-    return found;
-  };
-  rig.bones = {
-    hips: findBone(/Hips$/), spine: findBone(/Spine$/), spine1: findBone(/Spine1$/), spine2: findBone(/Spine2$/),
-    neck: findBone(/Neck$/), head: findBone(/Head$/),
-    rArm: findBone(/RightArm$/), rFore: findBone(/RightForeArm$/), rHand: findBone(/RightHand$/),
-    lArm: findBone(/LeftArm$/), lFore: findBone(/LeftForeArm$/), lHand: findBone(/LeftHand$/),
-  };
+  rig.bones = findRigBones(playerModel);
   rig.ready = !!(rig.bones.rArm && rig.bones.rFore && rig.bones.rHand && rig.bones.lArm && rig.bones.lFore && rig.bones.lHand);
 
   mixer = new THREE.AnimationMixer(playerModel);
@@ -998,55 +1117,95 @@ function setupPlayer(gltf) {
       updateEmoteButtons();
     }
   });
-  if (actions.Idle) {
-    currentAction = actions.Idle;
-    currentClipName = 'Idle';
-    currentAction.play();
-  }
+  currentAction = actions.Idle || null;
+  currentClipName = currentAction ? 'Idle' : '';
+  if (currentAction) currentAction.play();
 
-  // Attach a weapon holder to the right hand. The offset is solved in the Idle
-  // pose so the barrel points along the player's forward (+Z local).
-  if (handBone) {
-    if (actions.Idle) {
-      actions.Idle.reset().play();
-      mixer.update(0.0001);
-    }
-    playerRoot.updateMatrixWorld(true);
-    const rootInv = new THREE.Matrix4().copy(playerRoot.matrixWorld).invert();
-    const handLocal = new THREE.Matrix4().multiplyMatrices(rootInv, handBone.matrixWorld);
-    const handPos = new THREE.Vector3().setFromMatrixPosition(handLocal);
-    const desiredPos = handPos.clone().add(new THREE.Vector3(0.0, 0.02, 0.12));
-    const desired = new THREE.Matrix4().compose(
-      desiredPos,
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)),
-      new THREE.Vector3(1, 1, 1)
-    );
-    const local = handLocal.clone().invert().multiply(desired);
-    gunLocalMatrix = local.clone();
-  }
-  // Player's third-person gun holder. It is driven every frame in playerRoot space
-  // so the gun aims where the camera looks; the arms reach it with IK.
-  gunHolder = new THREE.Group();
-  gunHolder.name = 'PlayerGunHolder';
-  gunHolder.visible = false;
-  playerRoot.add(gunHolder);
-
-  // Back holder: the drawn gun rests across the back until the operator shoots or aims.
-  if (playerRoot) {
-    backHolder = new THREE.Group();
-    backHolder.matrixAutoUpdate = false;
-    const gz = new THREE.Vector3(0.38, 0.92, 0).normalize();
-    const gy = new THREE.Vector3(0, 0, -1);
-    const gx = new THREE.Vector3().crossVectors(gy, gz).normalize();
-    backHolder.matrix.makeBasis(gx, gy, gz);
-    backHolder.matrix.setPosition(0.17, 1.3, -0.23);
-    backHolder.visible = false;
-    playerRoot.add(backHolder);
-  }
-
-  contactShadow = makeContactShadow();
+  // Attach offset for guns held in the hands (player IK target and enemy bots).
+  gunLocalMatrix = computeGunLocalMatrix(playerRoot, playerModel, rig.bones.rHand, gltf.animations, null);
   window.__nightfall.clips = Object.keys(actions);
-  console.info('[Nightfall] player clips:', Object.keys(actions).join(', '));
+  window.__nightfall.character = g;
+  console.info(`[Nightfall] soldier model: ${gltf.variant || g} (${Object.keys(actions).length} clips)`);
+}
+
+// Pick the man or the woman soldier and remember the choice.
+function setCharacter(gender, save = true) {
+  const g = gender === 'woman' ? 'woman' : 'man';
+  charChoice = g;
+  if (save) { try { localStorage.setItem(CHAR_KEY, g); } catch { /* storage is optional */ } }
+  if (charGltfs.man && charGltfs.woman) applyPlayerModel(g);
+  updateCharUi();
+  window.__nightfall.character = g;
+  return g;
+}
+
+// Render small pictures of the two soldiers for the Characters screen. Runs once at load.
+function renderCharPreviews() {
+  if (!charGltfs.man || !charGltfs.woman || !renderer) return;
+  const W = 300, H = 380;
+  const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: true });
+  const pScene = new THREE.Scene();
+  const hemi = new THREE.HemisphereLight(0xfff0dc, 0x2a1c14, 1.1);
+  const key = new THREE.DirectionalLight(0xfff2e2, 2.5);
+  key.position.set(1.4, 2.2, 2.6);
+  const fill = new THREE.DirectionalLight(0xffb070, 1.0);
+  fill.position.set(-2.2, 1.0, 1.8);
+  const rim = new THREE.DirectionalLight(0xff8a4a, 1.8);
+  rim.position.set(-0.8, 1.8, -2.4);
+  pScene.add(hemi, key, fill, rim);
+  const cam = new THREE.PerspectiveCamera(24, W / H, 0.1, 30);
+  cam.position.set(0.9, 1.2, 4.9);
+  cam.lookAt(0, 1.0, 0);
+  const prevTarget = renderer.getRenderTarget();
+  const prevExposure = renderer.toneMappingExposure;
+  const prevClear = renderer.getClearColor(new THREE.Color());
+  const prevAlpha = renderer.getClearAlpha();
+  renderer.toneMappingExposure = 1.02;
+  renderer.setClearColor(0x000000, 0);
+  const canvas2d = document.createElement('canvas');
+  canvas2d.width = W; canvas2d.height = H;
+  const ctx = canvas2d.getContext('2d');
+  const img = ctx.createImageData(W, H);
+  const lin2srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+  for (const g of ['man', 'woman']) {
+    const gltf = charGltfs[g];
+    const model = skeletonClone(gltf.scene);
+    model.rotation.y = 0.32;
+    const idle = gltf.animations.find((c) => c.name === 'Idle');
+    let pm = null;
+    if (idle) {
+      pm = new THREE.AnimationMixer(model);
+      pm.clipAction(idle).play();
+      pm.update(0.4);
+    }
+    pScene.add(model);
+    renderer.setRenderTarget(rt);
+    renderer.clear();
+    renderer.render(pScene, cam);
+    const buf = new Uint8Array(W * H * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf);
+    for (let y = 0; y < H; y++) {
+      const src = (H - 1 - y) * W * 4;
+      const dst = y * W * 4;
+      for (let x = 0; x < W * 4; x += 4) {
+        const a = buf[src + x + 3];
+        if (a === 0) { img.data[dst + x + 3] = 0; continue; }
+        img.data[dst + x] = Math.round(lin2srgb(buf[src + x] / 255) * 255);
+        img.data[dst + x + 1] = Math.round(lin2srgb(buf[src + x + 1] / 255) * 255);
+        img.data[dst + x + 2] = Math.round(lin2srgb(buf[src + x + 2] / 255) * 255);
+        img.data[dst + x + 3] = a;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const url = canvas2d.toDataURL('image/webp', 0.9);
+    for (const el of charShots) if (el.dataset.charShot === g) el.src = url;
+    pScene.remove(model);
+    if (pm) pm.stopAllAction();
+  }
+  renderer.setRenderTarget(prevTarget);
+  renderer.setClearColor(prevClear, prevAlpha);
+  renderer.toneMappingExposure = prevExposure;
+  rt.dispose();
 }
 
 function makeContactShadow() {
@@ -2952,11 +3111,24 @@ function enemyStep(e, stepX, stepZ, px, pz, minDist = 1.4) {
   return false;
 }
 
+// Zombies mix the three Quaternius zombie models. Armed bots use the other soldier
+// model, so they never look the same as the player.
+function charGltfForEnemy(zombieMode) {
+  if (zombieMode && charGltfs.zombies.length) {
+    const g = charGltfs.zombies[zombieModelSerial % charGltfs.zombies.length];
+    zombieModelSerial += 1;
+    return g;
+  }
+  return charGltfs[charChoice === 'man' ? 'woman' : 'man'] || charGltfs.man;
+}
+
 function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
   const root = new THREE.Group();
-  const model = skeletonClone(playerGltfRef.scene);
+  const gltf = charGltfForEnemy(zombieMode);
+  const model = skeletonClone(gltf.scene);
   const mats = [];
-  const tint = zombieMode ? new THREE.Color(0.48, 0.78, 0.46) : new THREE.Color(0.86, 0.5, 0.44);
+  // Zombies keep their own painted colours. Armed bots get a warm enemy tint.
+  const tint = zombieMode ? null : new THREE.Color(0.86, 0.5, 0.44);
   model.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
       o.castShadow = !isTouch && !zombieMode;
@@ -2965,7 +3137,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
       const list = Array.isArray(o.material) ? o.material : [o.material];
       const cloned = list.map((m) => {
         const c = m.clone();
-        if (c.color) c.color.multiply(tint);
+        if (tint && c.color) c.color.multiply(tint);
         c.envMapIntensity = 0.8;
         mats.push({ m: c, em: c.emissive ? c.emissive.getHex() : 0, ei: c.emissiveIntensity || 0 });
         return c;
@@ -2973,26 +3145,33 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
       o.material = Array.isArray(o.material) ? cloned : cloned[0];
     }
   });
+  if (zombieMode) model.scale.setScalar(ZOMBIE_SCALE);
   root.add(model);
-  let hand = null;
-  model.traverse((o) => { if (o.isBone && /RightHand$/i.test(o.name)) hand = o; });
+  const hand = findRigBones(model).rHand;
   const botGunIdx = sandboxMode ? pickBotGunIndex() : 1;
   const botGunTune = SANDBOX_GUN_TUNE[WEAPON_DEFS[botGunIdx].id] || SANDBOX_GUN_TUNE.m4;
   const diff = SANDBOX_DIFF[sandbox.difficulty] || SANDBOX_DIFF.normal;
   let botBeh = sandbox.behaviour;
   if (botBeh === 'mixed') botBeh = ['patrol', 'hold', 'rush'][Math.floor(Math.random() * 3)];
-  if (!zombieMode && hand && gunLocalMatrix) {
-    const holder = new THREE.Group();
-    holder.matrixAutoUpdate = false;
-    holder.matrix.copy(gunLocalMatrix);
-    const gun = buildWeaponModel(WEAPON_DEFS[botGunIdx]);
-    gun.traverse((o) => { if (o.isMesh) { o.castShadow = !isTouch; o.receiveShadow = true; o.frustumCulled = false; } });
-    holder.add(gun);
-    hand.add(holder);
+  if (!zombieMode && hand) {
+    let gunLocal = gunLocalCache.get(gltf);
+    if (!gunLocal) {
+      gunLocal = computeGunLocalMatrix(root, model, hand, gltf.animations, null);
+      gunLocalCache.set(gltf, gunLocal);
+    }
+    if (gunLocal) {
+      const holder = new THREE.Group();
+      holder.matrixAutoUpdate = false;
+      holder.matrix.copy(gunLocal);
+      const gun = buildWeaponModel(WEAPON_DEFS[botGunIdx]);
+      gun.traverse((o) => { if (o.isMesh) { o.castShadow = !isTouch; o.receiveShadow = true; o.frustumCulled = false; } });
+      holder.add(gun);
+      hand.add(holder);
+    }
   }
   const mixer = new THREE.AnimationMixer(model);
   const actions = {};
-  for (const clip of playerGltfRef.animations) actions[clip.name] = mixer.clipAction(clip);
+  for (const clip of gltf.animations) actions[clip.name] = mixer.clipAction(clip);
   const bar = makeEnemyBar();
   scene.add(bar.group);
   const flashMat = new THREE.SpriteMaterial({ map: makeFlashTexture(), color: 0xffc070, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -3008,7 +3187,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
     strafeDir: Math.random() < 0.5 ? -1 : 1, strafeT: 1 + Math.random() * 2, flash: 0, hitT: 0,
     wp: 0, waitT: Math.random() * 2, current: '', flashT: 0,
     sandbox: !!sandboxMode,
-    zombie: !!zombieMode, spawnK: 0, deathT: 0, deathFall: 0, deathSink: 0,
+    zombie: !!zombieMode, modelName: gltf.variant || '', spawnK: 0, deathT: 0, deathFall: 0, deathSink: 0,
     zDmg: 8, zSpeed: 1.2, zAtk: 0, zWind: 0, zStagger: 0, zSide: 1, zSideT: 0,
     beh: zombieMode ? 'rush' : sandboxMode ? botBeh : 'patrol',
     accMul: sandboxMode ? diff.acc * botGunTune.acc : 1,
@@ -3617,8 +3796,9 @@ function openMapMenu() {
   touchUI.setAttribute('aria-hidden', 'true');
   overlay.classList.remove('gone');
   selectedMapId = currentMapId;
+  showMenuScreen('game');
   updateMapUi();
-  loadText.textContent = 'Pick a map, then deploy.';
+  loadText.textContent = 'Pick a map and a mode, then Deploy.';
   updateEnterLabel();
 }
 
@@ -3771,6 +3951,39 @@ function updateEnterLabel() {
     return;
   }
   enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `Enter ${name}`);
+}
+
+// Main menu screens: Main -> Game (map + mode + Deploy), Characters, Settings, Credits.
+function showMenuScreen(name) {
+  const n = menuScreens[name] ? name : 'main';
+  menuScreen = n;
+  for (const k of Object.keys(menuScreens)) {
+    const el = menuScreens[k];
+    if (!el) continue;
+    el.classList.toggle('hidden', k !== n);
+    el.classList.toggle('active', k === n);
+  }
+  if (overlay) {
+    overlay.scrollTop = 0;
+    overlay.classList.toggle('on-game', n === 'game');
+    overlay.classList.toggle('on-chars', n === 'chars');
+  }
+  if (n === 'game') updateMapUi();
+  if (n === 'chars') updateCharUi();
+  window.__nightfall.menuScreen = n;
+  return n;
+}
+
+function updateCharUi() {
+  for (const c of charCards) {
+    const on = c.dataset.char === charChoice;
+    c.classList.toggle('active', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  const note = $('#charPickNote');
+  if (note) note.textContent = charChoice === 'woman'
+    ? 'Selected: woman soldier. Your choice is saved on this device. In third person she is your body; armed enemies use the man soldier model.'
+    : 'Selected: man soldier. Your choice is saved on this device. In third person he is your body; armed enemies use the woman soldier model.';
 }
 
 function shortPadName(id) {
@@ -5035,8 +5248,21 @@ for (const b of settingsTabs) b.addEventListener('click', () => selectSettingsTa
 btnSettingsClose?.addEventListener('click', closeSettings);
 settingsMenu?.addEventListener('pointerdown', (e) => { if (e.target === settingsMenu) closeSettings(); });
 btnSettings?.addEventListener('click', (e) => { e.preventDefault(); openSettings(); btnSettings.blur(); });
-btnSettingsOverlay?.addEventListener('click', (e) => { e.preventDefault(); openSettings(); btnSettingsOverlay.blur(); });
-btnCreditsOverlay?.addEventListener('click', (e) => { e.preventDefault(); openSettings('credits'); });
+for (const b of menuBtns) {
+  b.addEventListener('click', () => {
+    const target = b.dataset.menu;
+    if (target === 'game') showMenuScreen('game');
+    else if (target === 'characters') showMenuScreen('chars');
+    else if (target === 'settings') openSettings('controls');
+    else if (target === 'credits') openSettings('credits');
+    b.blur();
+  });
+}
+for (const b of menuBackBtns) b.addEventListener('click', () => { showMenuScreen('main'); b.blur(); });
+for (const c of charCards) {
+  c.addEventListener('click', () => { setCharacter(c.dataset.char, true); c.blur(); });
+}
+for (const l of creditsLinks) l.addEventListener('click', (e) => { e.preventDefault(); openSettings('credits'); });
 document.getElementById('btnResetControls')?.addEventListener('click', resetControls);
 document.getElementById('btnResetKeys')?.addEventListener('click', resetKeybinds);
 document.getElementById('btnMoveUi')?.addEventListener('click', startUiEdit);
@@ -5113,7 +5339,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!started) {
-    if (e.code === 'Enter' && !enterBtn.disabled) enterBtn.click();
+    if (e.code === 'Enter' && menuScreen === 'game' && !enterBtn.disabled) enterBtn.click();
+    else if (e.code === 'Escape' && menuScreen !== 'main' && overlay.classList.contains('gone') === false) { e.preventDefault(); showMenuScreen('main'); }
     return;
   }
   if (isPortraitPhone()) return;
@@ -6208,6 +6435,7 @@ if (screen.orientation && screen.orientation.addEventListener) {
 window.__nightfall = {
   ready: false,
   started: false,
+  character: 'man',
   clips: [],
   getState() {
     const def = weapon.def;
@@ -6371,8 +6599,8 @@ window.__nightfall = {
       waveHp, waveDmg, waveSpeed, waveMaxAlive,
       nextWave: isZombieMode() && gameMode !== 'endless' ? waveParams(waveActive ? wave : wave + 1) : null,
       endlessT: +endlessT.toFixed(1), endlessCap: Math.min(16, 4 + Math.max(0, Math.floor(endlessT / 45))), kills: zombieKills,
-      zombies: enemies.filter((e) => e.zombie).map((e) => ({ hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead, x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible, dmg: e.zDmg, speed: +e.zSpeed.toFixed(2) })),
-      bots: enemies.filter((e) => !e.zombie).map((e) => ({ hp: Math.round(e.hp), dead: e.dead, respawn: +e.respawn.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), tiltX: +e.root.rotation.x.toFixed(2), y: +e.root.position.y.toFixed(2), visible: e.root.visible })),
+      zombies: enemies.filter((e) => e.zombie).map((e) => ({ model: e.modelName, hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead, x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible, dmg: e.zDmg, speed: +e.zSpeed.toFixed(2) })),
+      bots: enemies.filter((e) => !e.zombie).map((e) => ({ model: e.modelName, hp: Math.round(e.hp), dead: e.dead, respawn: +e.respawn.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), tiltX: +e.root.rotation.x.toFixed(2), y: +e.root.position.y.toFixed(2), visible: e.root.visible })),
     };
   },
   damageEnemy(i, dmg = 999, head = false) {
@@ -6474,6 +6702,17 @@ window.__nightfall = {
   packFiles: PACK_FILE_NAMES,
   addMedkits,
   playClip(name) { playAction(name, { fade: 0.05 }); return currentClipName; },
+  setCharacter(gender) { return setCharacter(gender, true); },
+  getCharacter() { return charChoice; },
+  getCharacterState() {
+    const b = rig.bones;
+    return {
+      choice: charChoice, model: charGltfs[charChoice] ? charGltfs[charChoice].variant : '', playerModel: playerModel ? playerModel.name : '',
+      clips: Object.keys(actions), rigReady: rig.ready, gunLocal: !!gunLocalMatrix,
+      bones: { rHand: b.rHand ? b.rHand.name : null, lHand: b.lHand ? b.lHand.name : null, rArm: b.rArm ? b.rArm.name : null, rFore: b.rFore ? b.rFore.name : null },
+      enemyModels: enemies.map((e) => ({ model: e.modelName, zombie: e.zombie, clip: e.current })),
+    };
+  },
   getRigState() {
     if (playerRoot) playerRoot.updateMatrixWorld(true);
     const b = rig.bones;

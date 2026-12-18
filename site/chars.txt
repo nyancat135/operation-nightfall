@@ -1,0 +1,6 @@
+assets/chars/soldier_m.glb
+assets/chars/soldier_f.glb
+assets/chars/zombie_a.glb
+assets/chars/zombie_b.glb
+assets/chars/zombie_c.glb
+assets/chars/QUATERNIUS_CHARS_LICENSE.txt

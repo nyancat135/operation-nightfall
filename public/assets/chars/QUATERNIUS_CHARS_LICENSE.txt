@@ -1,0 +1,22 @@
+Character models by Quaternius (CC0)
+
+All character models in this folder are made by @Quaternius and released under
+CC0 1.0 Universal (Public Domain Dedication).
+https://creativecommons.org/publicdomain/zero/1.0/
+https://quaternius.com
+
+Sources:
+  soldier_m.glb  - "Ultimate Modular Men" (Feb 2022), Swat character.
+  soldier_f.glb  - "Ultimate Modular Women" (Apr 2022), Soldier character.
+  zombie_a.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Basic.
+  zombie_b.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Chubby.
+  zombie_c.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Arm.
+
+Changes: the models are converted to compact GLB files, the built-in pistol of the
+man model is removed, and the two soldiers use 36 animation clips that are
+retargeted from "Mannequin Man" by vinish.dev (CC BY 4.0). See
+../PLAYER_MODEL_LICENSE.txt for that licence. The zombie files keep the
+animations that come with the Quaternius pack.
+
+The original licence text files from the packs are kept in the source repository
+in tools/quaternius_chars/ (men_license.txt, women_license.txt, zombie_license.txt).
