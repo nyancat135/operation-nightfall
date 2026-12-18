@@ -14,7 +14,7 @@ A low-poly third-person shooter demo for the browser. It runs on desktop, phone 
 - 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react. A dead bot falls over with a small burst, then returns after 10 seconds with a short rise-up animation.
 - Game modes on the start menu: **Classic**, **Zombie Endless**, **Zombie Waves** and **Nightmare**. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
 - Gamepad, keyboard/mouse and touch controls. On touch screens, hold the FIRE button and slide your thumb to turn the aim and the gun.
-- 36 emote animations, plus a **Meditate** button (sits the character down with a soft ring of light; slow healing while seated).
+- 36 emote animations, plus a **Medkit** button: the character kneels and uses a medkit with a green heal effect. Each life has 2 medkits, each one heals 55 HP over about a second, and there is a short cooldown between uses. Medkits restock when you respawn.
 - "Randomized deploy" option: picks a random map and shuffles enemy positions.
 
 ## How to play
@@ -34,7 +34,7 @@ Open the live link, pick a map, then press **ENTER SECTOR 7** (or the button nam
 | Pick a gun | 1 - 5 |
 | Pick a knife | 6 - 7 |
 | Emotes / Emote menu | B / V |
-| Meditate | J |
+| Medkit | K |
 | First or third person | V (hold the View button on screen) |
 | Respawn | T |
 | Maps / Settings / HUD / Wave | P / O / H / Z |
