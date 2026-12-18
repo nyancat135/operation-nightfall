@@ -70,7 +70,7 @@ const touchFireBtn = $('#touchFire');
 const touchAdsBtn = $('#touchAds');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
-const btnMeditate = $('#btnMeditate');
+const btnMedkit = $('#btnMedkit');
 const emoteItems = [...document.querySelectorAll('.emote-item')];
 const padChip = $('#padChip');
 const padChipText = $('#padChipText');
@@ -483,8 +483,16 @@ let gunHolder = null;
 let backHolder = null;
 let lastThirdInHand = null;
 let thirdOwner = -1;
-let meditating = false;
-let meditationAura = null;
+const MEDKIT_MAX = 2;
+const MEDKIT_HEAL = 55;
+const MEDKIT_TIME = 1.1;
+const MEDKIT_COOLDOWN = 1.5;
+let medkitUses = MEDKIT_MAX;
+let medkitT = 0;
+let medkitCd = 0;
+let medkitHealLeft = 0;
+let medkitHealed = 0;
+let medkitFx = null;
 let mixer = null;
 let currentAction = null;
 let currentClipName = '';
@@ -740,6 +748,13 @@ function resetPlayer() {
   view.shake = 0;
   document.body.classList.remove('down');
   emote = null;
+  medkitUses = MEDKIT_MAX;
+  medkitT = 0;
+  medkitCd = 0;
+  medkitHealLeft = 0;
+  medkitHealed = 0;
+  if (medkitFx) medkitFx.visible = false;
+  updateMedkitButton();
   jumpBuffer = 0;
   coyoteT = 0;
   closeEmoteMenu(false);
@@ -3621,15 +3636,11 @@ function triggerEmote(name, loop = false) {
     weapon.drawT = 0;
     updateWeaponModels();
   }
+  if (medkitT > 0) stopMedkit();
   if (emote && emote.name === name) {
     emote = null;
   } else {
     emote = { name, loop: !!loop };
-  }
-  if (!emote || emote.name !== 'Sitting On Ground') stopMeditation();
-  else {
-    meditating = true;
-    document.body.classList.add('meditating');
   }
   updateEmoteButtons();
 }
@@ -3641,65 +3652,94 @@ function updateEmoteButtons() {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   if (btnEmotes) btnEmotes.classList.toggle('active', !!emote || emoteMenuOpen);
-  if (btnMeditate) btnMeditate.classList.toggle('active', meditating || (!!emote && emote.name === 'Sitting On Ground'));
 }
 
-function ensureMeditationAura() {
-  if (meditationAura) return meditationAura;
+/* Medkit: limited uses per life, heals over about a second with a kneel + green heal effect. */
+function ensureMedkitFx() {
+  if (medkitFx) return medkitFx;
+  const g = new THREE.Group();
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.62, 0.022, 6, 28),
-    new THREE.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+    new THREE.TorusGeometry(0.56, 0.022, 6, 26),
+    new THREE.MeshBasicMaterial({ color: 0x7dffa8, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
   );
   ring.rotation.x = -Math.PI / 2;
-  const inner = new THREE.Mesh(
-    new THREE.TorusGeometry(0.4, 0.014, 6, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffd699, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
-  );
-  inner.rotation.x = -Math.PI / 2;
-  ring.add(inner);
-  ring.visible = false;
-  scene.add(ring);
-  meditationAura = ring;
-  return ring;
+  g.add(ring);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x8dffb0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const cross = new THREE.Group();
+  cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.055, 0.02), mat));
+  cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.17, 0.02), mat));
+  cross.position.y = 2.0;
+  g.add(cross);
+  g.visible = false;
+  scene.add(g);
+  medkitFx = g;
+  return g;
 }
-function stopMeditation() {
-  meditating = false;
-  document.body.classList.remove('meditating');
-  if (btnMeditate) btnMeditate.classList.remove('active');
-  if (meditationAura) meditationAura.visible = false;
+function updateMedkitButton() {
+  if (!btnMedkit) return;
+  const label = btnMedkit.querySelector('span');
+  if (label) label.textContent = `Medkit ×${medkitUses}`;
+  btnMedkit.classList.toggle('active', medkitT > 0);
+  btnMedkit.classList.toggle('empty', medkitUses <= 0);
 }
-function triggerMeditation() {
-  if (!started || !player.grounded || player.downT > 0) return;
-  if (emote && emote.name === 'Sitting On Ground') {
-    emote = null;
-    stopMeditation();
-    updateEmoteButtons();
-    showToast('Stood up.', 1200);
-    return;
-  }
-  triggerEmote('Sitting On Ground', true);
-  if (emote && emote.name === 'Sitting On Ground') {
-    meditating = true;
-    document.body.classList.add('meditating');
-    updateEmoteButtons();
-    showToast('Meditating... press J or move to stand up.', 2400);
-  }
+function stopMedkit() {
+  medkitT = 0;
+  if (medkitFx) medkitFx.visible = false;
+  updateMedkitButton();
 }
-function updateMeditation(dt) {
-  if (meditating && (!emote || emote.name !== 'Sitting On Ground')) {
-    stopMeditation();
-    return;
+function useMedkit() {
+  if (!started || player.downT > 0 || !player.grounded) return;
+  if (medkitT > 0) return;
+  if (medkitUses <= 0) { showToast('No medkits left. Respawn to restock.', 1600); return; }
+  if (medkitCd > 0) { showToast('Medkit is not ready yet.', 1200); return; }
+  if (player.hp >= player.maxHp) { showToast('Health is already full.', 1400); return; }
+  if (emoteMenuOpen) closeEmoteMenu(false);
+  if (emote) { emote = null; updateEmoteButtons(); }
+  if (view.first) setFirstPerson(false, true);
+  if (weapon.drawn) {
+    weapon.drawn = false;
+    weapon.reloading = 0;
+    weapon.ads = 0;
+    weapon.drawT = 0;
+    updateWeaponModels();
   }
-  if (btnMeditate) btnMeditate.classList.toggle('active', meditating || (!!emote && emote.name === 'Sitting On Ground'));
-  if (!meditating) return;
-  const aura = ensureMeditationAura();
-  aura.visible = true;
-  aura.position.set(player.pos.x, player.pos.y + 0.06, player.pos.z);
-  aura.rotation.y = elapsed * 0.4;
-  aura.scale.setScalar(1 + Math.sin(elapsed * 2.2) * 0.06);
-  aura.children[0].rotation.z = elapsed * 0.9;
-  // Slow breathing heals a little while sitting still.
-  if (player.hp > 0 && player.hp < player.maxHp) player.hp = Math.min(player.maxHp, player.hp + 10 * dt);
+  medkitUses -= 1;
+  medkitT = MEDKIT_TIME;
+  medkitCd = MEDKIT_TIME + MEDKIT_COOLDOWN;
+  medkitHealLeft = Math.min(MEDKIT_HEAL, player.maxHp - player.hp);
+  medkitHealed = 0;
+  updateMedkitButton();
+  showToast('Using medkit...', 1100);
+}
+function updateMedkit(dt) {
+  if (medkitCd > 0) medkitCd = Math.max(0, medkitCd - dt);
+  if (medkitT > 0) {
+    if (player.downT > 0) {
+      stopMedkit();
+    } else {
+      medkitT = Math.max(0, medkitT - dt);
+      const heal = Math.min(medkitHealLeft, (MEDKIT_HEAL / MEDKIT_TIME) * dt);
+      if (heal > 0) {
+        player.hp = Math.min(player.maxHp, player.hp + heal);
+        medkitHealLeft -= heal;
+        medkitHealed += heal;
+      }
+      const fx = ensureMedkitFx();
+      fx.visible = true;
+      fx.position.set(player.pos.x, player.pos.y, player.pos.z);
+      const ring = fx.children[0], cross = fx.children[1];
+      ring.scale.setScalar(1 + Math.sin(elapsed * 9) * 0.08);
+      ring.material.opacity = 0.55 + Math.sin(elapsed * 9) * 0.2;
+      cross.position.y = 1.95 + Math.sin(elapsed * 5) * 0.06;
+      cross.quaternion.copy(camera.quaternion);
+      if (medkitT <= 0) {
+        const healed = Math.round(medkitHealed);
+        stopMedkit();
+        showToast(`Medkit used: +${healed} HP · ${medkitUses} left`, 1800);
+      }
+    }
+  }
+  updateMedkitButton();
 }
 
 /* Emote chooser (B): works with keyboard, mouse, touch and controller. */
@@ -3771,6 +3811,10 @@ function updateAnimation(dt, moving, sprinting) {
     }
     return;
   }
+  if (medkitT > 0) {
+    if (currentClipName !== 'Kneeling') playAction('Kneeling', { fade: 0.15, timeScale: 1.4 });
+    return;
+  }
   if (!moving) {
     // Third person: raise the hands into a ready pose while the gun is held.
     if (!view.first && weapon.drawn && weapon.holdK > 0.55) playAction('Fight Idle', { fade: 0.18 });
@@ -3800,7 +3844,7 @@ const KEY_ACTIONS = [
   { id: 'nextWeapon', label: 'Next weapon', key: 'KeyE' },
   { id: 'prevWeapon', label: 'Previous weapon', key: 'KeyQ' },
   { id: 'emotes', label: 'Emote menu', key: 'KeyB' },
-  { id: 'meditate', label: 'Meditate', key: 'KeyJ' },
+  { id: 'medkit', label: 'Medkit', key: 'KeyK' },
   { id: 'maps', label: 'Map menu', key: 'KeyP' },
   { id: 'respawn', label: 'Respawn', key: 'KeyT' },
   { id: 'hud', label: 'Show / hide HUD', key: 'KeyH' },
@@ -4366,7 +4410,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === b.jump) queueJump();
   if (e.code === b.respawn) resetPlayer();
-  if (e.code === b.meditate) triggerMeditation();
+  if (e.code === b.medkit) useMedkit();
   if (e.code === b.hud) hud.classList.toggle('hidden');
   if (e.code === b.mute) {
     const m = toggleMute();
@@ -4599,10 +4643,10 @@ if (btnEmotes) {
     btnEmotes.blur();
   });
 }
-if (btnMeditate) {
-  btnMeditate.addEventListener('click', () => {
-    triggerMeditation();
-    btnMeditate.blur();
+if (btnMedkit) {
+  btnMedkit.addEventListener('click', () => {
+    useMedkit();
+    btnMedkit.blur();
   });
 }
 if (emoteMenuEl) {
@@ -5227,6 +5271,10 @@ function renderFrame(dt) {
     emote = null;
     updateEmoteButtons();
   }
+  if (medkitT > 0 && moving) {
+    stopMedkit();
+    showToast('Medkit cancelled.', 1000);
+  }
 
   updatePlayer(dt, moving, sprinting, firingHeld);
   if (moving && sprinting && player.grounded) {
@@ -5247,7 +5295,7 @@ function renderFrame(dt) {
   updateEnemies(dt);
   updateWeapons(dt);
   updateEffects(dt);
-  updateMeditation(dt);
+  updateMedkit(dt);
   updateDust(dt);
   updateSun();
   skyMesh.position.copy(camera.position);
@@ -5503,13 +5551,15 @@ window.__nightfall = {
       scoped: document.body.classList.contains('scoped'), viewRootVisible: !!(viewRoot && viewRoot.visible),
     };
   },
-  getMeditationState() {
+  getMedkitState() {
     return {
-      meditating, emote: emote ? emote.name : null, loop: !!(emote && emote.loop), clip: currentClipName,
-      auraVisible: !!(meditationAura && meditationAura.visible), bodyClass: document.body.classList.contains('meditating'),
-      hp: Math.round(player.hp),
+      uses: medkitUses, max: MEDKIT_MAX, t: +medkitT.toFixed(2), cd: +medkitCd.toFixed(2),
+      fxVisible: !!(medkitFx && medkitFx.visible), clip: currentClipName, emote: emote ? emote.name : null,
+      hp: Math.round(player.hp), maxHp: player.maxHp, label: btnMedkit ? btnMedkit.textContent.trim() : '',
+      active: !!(btnMedkit && btnMedkit.classList.contains('active')), empty: !!(btnMedkit && btnMedkit.classList.contains('empty')),
     };
   },
+  useMedkit,
   getTouchAimState() {
     return {
       active: touchFireAim.active, id: touchFireAim.id, x: +touchFireAim.x.toFixed(1), y: +touchFireAim.y.toFixed(1),

@@ -1189,7 +1189,6 @@ body.pad-connected #touchUI { display: none !important; }
 .mode-desc { font-size: 9px; color: var(--muted); line-height: 1.25; }
 .mode-note { margin-top: 6px; font-size: 9.5px; line-height: 1.35; color: #ffd699; }
 .mode-note:empty { display: none; }
-body.meditating .stance.emote { color: #8fe6ff; }
 
 /* Sandbox Yard: wide map card, poster-less backdrop, setup panel */
 .map-picker .map-card[data-map="sandbox"] {
@@ -1721,3 +1720,6 @@ body.settings-open #touchUI * { pointer-events: none !important; }
 /* Zombie modes: Sector 7 card is unavailable, touch FIRE shows drag-aim hint */
 body.mode-zombie .map-card[data-map="compound"] { opacity: 0.32; filter: grayscale(0.8); }
 #touchFire.aiming { box-shadow: 0 0 0 3px rgba(255, 190, 106, 0.55), 0 0 22px rgba(255, 120, 47, 0.5); }
+
+/* Medkit button: dim when empty */
+#btnMedkit.empty { opacity: 0.45; }
