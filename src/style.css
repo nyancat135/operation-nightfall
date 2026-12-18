@@ -1799,3 +1799,84 @@ body.mode-zombie .map-card[data-map="compound"] { opacity: 0.32; filter: graysca
   .enter-row { margin-bottom: 8px; }
 }
 .ctrl > span { white-space: nowrap; }
+
+/* ---------------- Quaternius gun icons + Gun Game ---------------- */
+.wp-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.wp-icon { width: 32px; height: 18px; object-fit: contain; object-position: left center; flex: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+.wp-head { gap: 5px; font-size: 10px; }
+.wp-title { gap: 4px; }
+.wp-mode { font-size: 8.5px; padding: 1px 4px; }
+body.gungame .wp-slots { display: none; }
+body.gungame .wp-icon { display: none; }
+.gg-strip {
+  margin-top: 8px;
+  padding: 7px 8px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 196, 106, 0.42);
+  background: linear-gradient(120deg, rgba(255, 176, 70, 0.16), rgba(40, 120, 90, 0.14));
+}
+.gg-strip.hidden { display: none; }
+.gg-top { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.16em; color: #ffc47a; font-weight: 700; }
+.gg-step { color: #fff3e2; font-size: 9.5px; }
+.gg-row { display: flex; align-items: center; gap: 5px; margin-top: 5px; font-family: var(--mono); white-space: nowrap; }
+.gg-row-next { opacity: 0.9; }
+.gg-icon { width: 44px; height: 21px; object-fit: contain; flex: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65)); }
+.gg-lbl { font-size: 7.5px; letter-spacing: 0.14em; color: #bfb29e; border: 1px solid rgba(255, 214, 166, 0.25); border-radius: 3px; padding: 1px 3px; flex: none; }
+.gg-name { font-size: 10px; color: #fff3e2; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; }
+.gg-kills { font-size: 8px; color: #9fe6b8; letter-spacing: 0.1em; margin-left: auto; }
+.gg-bar { height: 4px; margin-top: 7px; border-radius: 3px; background: rgba(255, 236, 214, 0.12); overflow: hidden; }
+.gg-bar-fill { height: 100%; width: 2.5%; border-radius: 3px; background: linear-gradient(90deg, #ffb24a, #ffe08a); transition: width 0.25s ease; }
+.mode-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mode-card[data-mode="gungame"] .mode-name { color: #ffe08a; }
+.mode-card[data-mode="gungame"].active {
+  border-color: rgba(255, 214, 110, 0.95);
+  background: linear-gradient(100deg, rgba(255, 200, 90, 0.26), rgba(60, 170, 120, 0.2));
+  box-shadow: 0 0 0 2px rgba(255, 200, 90, 0.18);
+}
+@media (max-width: 760px) {
+  .mode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mode-card[data-mode="gungame"] { grid-column: 1 / -1; }
+}
+.gg-win {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 42%, rgba(255, 170, 60, 0.22), rgba(6, 7, 10, 0.8) 62%);
+}
+.gg-win.hidden { display: none; }
+.gg-win-card {
+  width: min(92vw, 460px);
+  padding: 26px 26px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 210, 130, 0.6);
+  background: linear-gradient(160deg, rgba(34, 28, 20, 0.96), rgba(14, 14, 18, 0.97));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 200, 90, 0.12) inset;
+  text-align: center;
+  color: #fff0dc;
+  animation: ggWinIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes ggWinIn { 0% { transform: scale(0.86) translateY(14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.gg-win-kicker { font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; color: #ffc26e; font-weight: 700; }
+.gg-win-title { margin-top: 6px; font-size: 54px; font-weight: 900; letter-spacing: 0.02em; line-height: 1; color: #ffe7a8; text-shadow: 0 4px 24px rgba(255, 150, 40, 0.55); }
+.gg-win-sub { margin: 12px 0 14px; font-size: 13.5px; line-height: 1.5; color: #e3d4bd; }
+.gg-win-stats { display: flex; justify-content: center; gap: 26px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; color: #cfc2af; }
+.gg-win-stats b { color: #ffe9b0; font-size: 20px; margin-left: 6px; letter-spacing: 0.02em; }
+.gg-win-btns { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+.gg-win-btn {
+  height: 42px; padding: 0 20px; border-radius: 10px; cursor: pointer;
+  border: 1px solid rgba(255, 214, 166, 0.32); background: rgba(255, 236, 214, 0.07);
+  color: #f1e4d0; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+}
+.gg-win-btn.primary { border-color: rgba(255, 200, 90, 0.9); background: linear-gradient(100deg, rgba(255, 190, 100, 0.9), rgba(255, 130, 50, 0.85)); color: #1b1208; }
+.gg-win-btn:hover { filter: brightness(1.12); }
+@media (max-height: 470px) {
+  .gg-win-card { padding: 14px 18px 14px; }
+  .gg-win-title { font-size: 38px; }
+  .gg-win-sub { display: none; }
+  .gg-win-btns { margin-top: 12px; }
+  .gg-win-btn { height: 36px; padding: 0 14px; }
+  .gg-icon { width: 34px; height: 16px; }
+  .gg-strip { margin-top: 5px; padding: 5px 6px 6px; }
+  .gg-row { margin-top: 3px; }
+  .gg-bar { margin-top: 5px; }
+  .gg-win-stats b { font-size: 17px; }
+}

@@ -2,11 +2,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getGunMats, addRBox, addBox, addTorus } from './gunKit.js';
 import { GUN_BUILDERS } from './gunModels.js';
+import { PACK_MODELS } from './gunPackData.js';
+import { GG_DEFS, PACK_MAT_KEYS } from './gunPack.js';
+
+const BASE = import.meta.env.BASE_URL || '/';
 
 /* ------------------------------------------------------------------ */
 /* Weapon definitions                                                  */
 /* ------------------------------------------------------------------ */
-// Model space: barrel points along -Z, up is +Y, origin sits at the grip.
+// Gun models are baked from the Quaternius 50+ LowPoly Guns pack (CC0 1.0).
+// Model space: barrel points along -Z, up is +Y, origin sits on the bore line at the grip.
+// `model` is the pack model, `scopeModel` the pack scope attached on top (scoped guns).
 // `scope` is the first-person scope overlay type when zoomed in (ADS).
 export const WEAPON_DEFS = [
   {
@@ -14,45 +20,50 @@ export const WEAPON_DEFS = [
     magSize: 30, reserve: 150, rpm: 720, damage: 32, pellets: 1,
     spread: 1.15, adsSpread: 0.22, reloadTime: 1.9, range: 150, falloffStart: 30,
     recoilPitch: 0.0105, recoilYaw: 0.0042, adsFov: 34, cycleTime: 0.12, shake: 0.22,
-    viewPos: [0.165, -0.175, -0.47], adsPos: [0.0, -0.156, -0.40], viewScale: 0.92,
-    rightHand: [0.0, -0.07, 0.09], leftHand: [0.0, -0.025, -0.30],
+    viewPos: [0.165, -0.175, -0.47], adsPos: [0.0, -0.09, -0.40], viewScale: 0.92,
+    rightHand: [0.0, -0.12, 0.05], leftHand: [0.0, -0.07, -0.27],
     sound: 'm4', tracer: 0xffd27a, muzzleScale: 1.0, scope: 'acog', scopeName: '2.5× PRISM',
+    model: 'assaultrifle2-2', scopeModel: 'scope-1', icon: '/assets/guns/icons/assaultrifle2-2.webp',
   },
   {
     id: 'ak', name: 'AK-47', short: 'AK-47', type: 'gun', mode: 'AUTO', key: '2',
     magSize: 30, reserve: 120, rpm: 600, damage: 40, pellets: 1,
     spread: 1.45, adsSpread: 0.30, reloadTime: 2.25, range: 150, falloffStart: 28,
     recoilPitch: 0.0155, recoilYaw: 0.0062, adsFov: 34, cycleTime: 0.14, shake: 0.3,
-    viewPos: [0.17, -0.18, -0.49], adsPos: [0.0, -0.164, -0.42], viewScale: 0.92,
-    rightHand: [0.0, -0.075, 0.09], leftHand: [0.0, -0.005, -0.26],
+    viewPos: [0.17, -0.18, -0.49], adsPos: [0.0, -0.10, -0.42], viewScale: 0.92,
+    rightHand: [0.0, -0.12, 0.055], leftHand: [0.0, -0.065, -0.26],
     sound: 'ak', tracer: 0xffc46a, muzzleScale: 1.1, scope: 'pso', scopeName: '4× PSO',
+    model: 'assaultrifle-2', scopeModel: 'scope-2', icon: '/assets/guns/icons/assaultrifle-2.webp',
   },
   {
     id: 'mp5', name: 'MP5 SMG', short: 'MP5', type: 'gun', mode: 'AUTO', key: '3',
     magSize: 30, reserve: 180, rpm: 850, damage: 24, pellets: 1,
     spread: 1.0, adsSpread: 0.34, reloadTime: 1.65, range: 110, falloffStart: 16,
     recoilPitch: 0.0072, recoilYaw: 0.0038, adsFov: 44, cycleTime: 0.1, shake: 0.16,
-    viewPos: [0.16, -0.165, -0.43], adsPos: [0.0, -0.152, -0.36], viewScale: 0.95,
-    rightHand: [0.0, -0.07, 0.09], leftHand: [0.0, -0.01, -0.24],
+    viewPos: [0.16, -0.165, -0.43], adsPos: [0.0, -0.075, -0.36], viewScale: 0.95,
+    rightHand: [0.0, -0.12, 0.045], leftHand: [0.0, -0.06, -0.20],
     sound: 'mp5', tracer: 0xffe09a, muzzleScale: 0.85,
+    model: 'submachinegun-1', icon: '/assets/guns/icons/submachinegun-1.webp',
   },
   {
     id: 'spas', name: 'SPAS-12 SHOTGUN', short: 'SPAS', type: 'gun', mode: 'PUMP', key: '4',
     magSize: 7, reserve: 35, rpm: 68, damage: 16, pellets: 8,
     spread: 4.4, adsSpread: 3.1, reloadTime: 2.6, range: 55, falloffStart: 8,
     recoilPitch: 0.034, recoilYaw: 0.009, adsFov: 48, cycleTime: 0.55, shake: 0.6,
-    viewPos: [0.18, -0.185, -0.50], adsPos: [0.0, -0.119, -0.42], viewScale: 0.90,
-    rightHand: [0.0, -0.07, 0.12], leftHand: [0.0, 0.0, -0.33],
+    viewPos: [0.18, -0.185, -0.50], adsPos: [0.0, -0.045, -0.42], viewScale: 0.90,
+    rightHand: [0.0, -0.115, 0.06], leftHand: [0.0, -0.055, -0.34],
     sound: 'spas', tracer: 0xffd9a0, muzzleScale: 1.5,
+    model: 'shotgun-2', icon: '/assets/guns/icons/shotgun-2.webp',
   },
   {
     id: 'sniper', name: 'INTERVENTION SNIPER', short: 'SNIPER', type: 'gun', mode: 'BOLT', key: '5',
     magSize: 5, reserve: 30, rpm: 46, damage: 120, pellets: 1,
     spread: 4.2, adsSpread: 0.02, reloadTime: 2.9, range: 260, falloffStart: 80,
     recoilPitch: 0.045, recoilYaw: 0.007, adsFov: 17, cycleTime: 0.8, shake: 0.7,
-    viewPos: [0.18, -0.185, -0.52], adsPos: [0.0, -0.148, -0.44], viewScale: 0.88,
-    rightHand: [0.0, -0.075, 0.13], leftHand: [0.0, 0.0, -0.29],
+    viewPos: [0.18, -0.185, -0.52], adsPos: [0.0, -0.06, -0.44], viewScale: 0.88,
+    rightHand: [0.0, -0.115, 0.06], leftHand: [0.0, -0.055, -0.30],
     sound: 'sniper', tracer: 0xfff0c0, muzzleScale: 1.7, scope: 'sniper', scopeName: '8× SCOPE',
+    model: 'sniperrifle-2', icon: '/assets/guns/icons/sniperrifle-2.webp',
   },
   {
     id: 'knife', name: 'COMBAT KNIFE', short: 'KNIFE', type: 'knife', mode: 'MELEE', key: '6',
@@ -70,8 +81,93 @@ export const WEAPON_DEFS = [
   },
 ];
 
+// Everything selectable by index: the 7 regular slots, then the 40 Gun Game guns (index 7..46).
+export const ALL_WEAPON_DEFS = [...WEAPON_DEFS, ...GG_DEFS];
+
+/* Put the sights on the camera line when aiming: the scope / rail height comes from the baked model. */
+for (const def of ALL_WEAPON_DEFS) {
+  if (!def.model || !PACK_MODELS[def.model]) continue;
+  const info = PACK_MODELS[def.model];
+  const scopeInfo = def.scopeModel && PACK_MODELS[def.scopeModel];
+  const sightY = scopeInfo ? info.topY + scopeInfo.eyeY : (typeof info.eyeY === 'number' ? info.eyeY : info.topY + 0.014);
+  def.sightY = +sightY.toFixed(4);
+  def.adsPos = [0, -(sightY * (def.viewScale || 1)), def.adsPos[2]];
+  def.icon = `${BASE}assets/guns/icons/${def.model}.webp`;
+}
+
+// Model files to fetch at boot: the pack models used by regular guns and by the Gun Game ladder, plus the scopes.
+export const PACK_FILE_NAMES = [...new Set(
+  ALL_WEAPON_DEFS.flatMap((d) => [d.model, d.scopeModel].filter(Boolean))
+)];
+
 /* ------------------------------------------------------------------ */
-/* Merge static parts per material to keep draw calls low              */
+/* Pack model loader (.nfm: compact baked GLB, see tools/bake_guns.py) */
+/* ------------------------------------------------------------------ */
+const packParts = new Map(); // model name -> [{ matKey, geo, tris }]
+
+function parseNfm(buf) {
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'NFM1') throw new Error('bad gun model file');
+  const n = dv.getUint16(4, true);
+  let off = 6;
+  const heads = [];
+  for (let i = 0; i < n; i++) {
+    const nl = dv.getUint8(off); off += 1;
+    let mat = '';
+    for (let k = 0; k < nl; k++) mat += String.fromCharCode(dv.getUint8(off + k));
+    off += nl;
+    const verts = dv.getUint16(off, true); off += 2;
+    const tris = dv.getUint32(off, true); off += 4;
+    const mn = [dv.getFloat32(off, true), dv.getFloat32(off + 4, true), dv.getFloat32(off + 8, true)]; off += 12;
+    const mx = [dv.getFloat32(off, true), dv.getFloat32(off + 4, true), dv.getFloat32(off + 8, true)]; off += 12;
+    heads.push({ mat, verts, tris, mn, mx });
+  }
+  off = (off + 3) & ~3;
+  const out = [];
+  for (const h of heads) {
+    const v = h.verts, t = h.tris;
+    const q = new Int16Array(buf, off, v * 3); off = (off + v * 6 + 3) & ~3;
+    const nb = new Int8Array(buf, off, v * 3); off = (off + v * 3 + 3) & ~3;
+    const ib = new Uint16Array(buf, off, t * 3); off = (off + t * 6 + 3) & ~3;
+    const pos = new Float32Array(v * 3);
+    const nrm = new Float32Array(v * 3);
+    for (let i = 0; i < v; i++) {
+      for (let k = 0; k < 3; k++) {
+        pos[i * 3 + k] = h.mn[k] + ((q[i * 3 + k] + 32768) / 65535) * (h.mx[k] - h.mn[k]);
+        nrm[i * 3 + k] = nb[i * 3 + k] / 127;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint16Array(ib), 1));
+    geo.computeBoundingSphere();
+    out.push({ matKey: PACK_MAT_KEYS[h.mat] || 'gunmetal', geo, tris: t });
+  }
+  return out;
+}
+
+export async function loadGunPack(onProgress) {
+  let done = 0;
+  const total = PACK_FILE_NAMES.length;
+  await Promise.all(PACK_FILE_NAMES.map(async (name) => {
+    const res = await fetch(`${BASE}assets/guns/${name}.nfm`);
+    if (!res.ok) throw new Error(`gun model ${name}: HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    packParts.set(name, parseNfm(buf));
+    done += 1;
+    if (onProgress) onProgress(done / total);
+  }));
+}
+
+export function getPackModelStats(name) {
+  const parts = packParts.get(name) || [];
+  return { parts: parts.length, tris: parts.reduce((s, p) => s + p.tris, 0), mats: parts.map((p) => p.matKey) };
+}
+
+/* ------------------------------------------------------------------ */
+/* Merge static parts per material (melee weapons built from boxes)    */
 /* ------------------------------------------------------------------ */
 function mergeMeshes(group) {
   const byMat = new Map();
@@ -92,7 +188,6 @@ function mergeMeshes(group) {
     let merged = null;
     if (geos.length === 1) merged = geos[0];
     else {
-      // mergeGeometries needs matching attribute sets; all parts share position/normal/uv.
       merged = mergeGeometries(geos, false);
       if (!merged) {
         for (const g of geos) group.add(new THREE.Mesh(g, mat));
@@ -109,16 +204,45 @@ function mergeMeshes(group) {
 /* Public builder                                                      */
 /* ------------------------------------------------------------------ */
 export function buildWeaponModel(def) {
-  const M = getGunMats();
   const group = new THREE.Group();
-  const builder = GUN_BUILDERS[def.id];
-  const muzzlePos = builder(group, M);
-  for (const ch of group.children) {
-    if (ch.isGroup) mergeMeshes(ch);
+  group.userData.model = def.model || null;
+  const M = getGunMats();
+
+  if (!def.model) {
+    // Melee weapons: built from primitives in gunModels.js.
+    const builder = GUN_BUILDERS[def.id];
+    const muzzlePos = builder(group, M);
+    for (const ch of group.children) {
+      if (ch.isGroup) mergeMeshes(ch);
+    }
+    mergeMeshes(group);
+    const muzzle = new THREE.Object3D();
+    muzzle.position.set(muzzlePos[0], muzzlePos[1], muzzlePos[2]);
+    group.add(muzzle);
+    group.userData.muzzle = muzzle;
+    return group;
   }
-  mergeMeshes(group);
+
+  // Quaternius pack model: one mesh per material, geometry shared between the view and third-person copies.
+  const info = PACK_MODELS[def.model];
+  for (const p of packParts.get(def.model) || []) {
+    const mesh = new THREE.Mesh(p.geo, M[p.matKey] || M.gunmetal);
+    mesh.userData.matKey = p.matKey;
+    mesh.userData.modelPart = true;
+    group.add(mesh);
+  }
+  // Pack scope attachment on top of the receiver (scoped guns).
+  if (def.scopeModel && PACK_MODELS[def.scopeModel]) {
+    for (const p of packParts.get(def.scopeModel) || []) {
+      const mesh = new THREE.Mesh(p.geo, M[p.matKey] || M.gunmetal);
+      mesh.position.set(0, info.topY - 0.004, info.scopeZ);
+      mesh.userData.matKey = p.matKey;
+      mesh.userData.scopePart = true;
+      group.add(mesh);
+    }
+  }
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(muzzlePos[0], muzzlePos[1], muzzlePos[2]);
+  muzzle.position.set(0, 0, info.muzzleZ);
   group.add(muzzle);
   group.userData.muzzle = muzzle;
   return group;

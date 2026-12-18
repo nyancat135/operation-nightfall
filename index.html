@@ -16,7 +16,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff8a3a'/%3E%3Cpath d='M32 14 50 50 32 42 14 50Z' fill='%2320120a'/%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" crossorigin src="/assets/index-Bt10epNe.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DKcmJsRh.css">
   </head>
   <body>
     <div id="app">
@@ -102,6 +103,7 @@
               <button class="mode-card" data-mode="endless" type="button"><span class="mode-name">Zombie Endless</span><span class="mode-desc">Never ends · gets harder</span></button>
               <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
               <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
+              <button class="mode-card mode-card-gg" data-mode="gungame" type="button"><span class="mode-name">Gun Game</span><span class="mode-desc">40 guns · new gun per kill</span></button>
             </div>
             <div id="modeNote" class="mode-note"></div>
           </div>
@@ -162,7 +164,7 @@
 
           <div id="shortHint" class="short-hint">WASD move · LMB fire · RMB aim · 1–5 guns · 6–7 knives · B emotes · G draw · V view</div>
 
-          <div class="credits">Created by <strong>Nyan_Cat</strong> · <button id="btnCreditsOverlay" class="credits-link" type="button">Credits &amp; licences</button></div>
+          <div class="credits">Created by <strong>Nyan_Cat</strong> · Gun models by <strong>Quaternius</strong> (CC0) · <button id="btnCreditsOverlay" class="credits-link" type="button">Credits &amp; licences</button></div>
         </div>
       </section>
 
@@ -293,7 +295,7 @@
 
           <div id="weaponPanel" class="panel weapon-panel holstered" data-ui-el="weapon">
             <div class="wp-head">
-              <span id="weaponName">M4A1 CARBINE</span>
+              <span class="wp-title"><img id="weaponIcon" class="wp-icon" alt="" /><span id="weaponName">M4A1 CARBINE</span></span>
               <span id="weaponMode" class="wp-mode">AUTO</span>
             </div>
             <div class="wp-ammo-row">
@@ -308,6 +310,24 @@
               <button class="wslot" data-slot="4" title="Intervention Sniper (5)"><kbd>5</kbd></button>
               <button class="wslot" data-slot="5" title="Combat Knife (6)"><kbd>6</kbd></button>
               <button class="wslot" data-slot="6" title="Karambit (7)"><kbd>7</kbd></button>
+            </div>
+            <div id="ggStrip" class="gg-strip hidden" aria-live="polite">
+              <div class="gg-top">
+                <span class="gg-tag">GUN GAME</span>
+                <span id="ggStep" class="gg-step">1 / 40</span>
+              </div>
+              <div class="gg-row">
+                <img id="ggCurIcon" class="gg-icon" alt="" />
+                <span class="gg-lbl">NOW</span>
+                <b id="ggCurName" class="gg-name">PISTOL 1</b>
+              </div>
+              <div class="gg-row gg-row-next">
+                <img id="ggNextIcon" class="gg-icon" alt="" />
+                <span class="gg-lbl">NEXT</span>
+                <b id="ggNextName" class="gg-name">PISTOL 2</b>
+                <span id="ggKills" class="gg-kills">· 1 KILL</span>
+              </div>
+              <div class="gg-bar"><div id="ggBar" class="gg-bar-fill"></div></div>
             </div>
             <div class="wp-foot">
               <span id="viewMode">3RD PERSON</span>
@@ -459,6 +479,7 @@
                 <p class="credits-sub">Combat demo · Preview build · December 2026</p>
                 <div class="credit-row"><span class="credit-role">Created by</span><strong>Nyan_Cat</strong><span class="credit-what">Game design, code, maps, weapons, UI and sound.</span></div>
                 <div class="credit-row"><span class="credit-role">Operator model</span><strong>vinish.dev</strong><span class="credit-what">“Mannequin Man”, CC BY 4.0. Recoloured with camo cloth and custom military gear; the 36 animation clips are unchanged. <a href="/assets/PLAYER_MODEL_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://vinish.dev/free-3d-models/" target="_blank" rel="noopener">vinish.dev</a></span></div>
+                <div class="credit-row"><span class="credit-role">Gun models</span><strong>Quaternius</strong><span class="credit-what">“50+ LowPoly Guns” (Ultimate Gun Pack): 40 guns and the scope attachments, CC0 1.0. Remapped to PBR materials and converted for the web. <a href="/assets/guns/QUATERNIUS_GUNS_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://quaternius.com" target="_blank" rel="noopener">quaternius.com</a> · <a href="https://www.morpheoai.com/library/props/guns" target="_blank" rel="noopener">Model list</a></span></div>
                 <div class="credit-row"><span class="credit-role">Tools</span><strong>Three.js · Vite</strong><span class="credit-what">Both MIT licensed. Weapon sounds are made in the browser with Web Audio.</span></div>
                 <div class="credit-row"><span class="credit-role">Scenery</span><strong>Built for this demo</strong><span class="credit-what">Six maps: Sector 7 compound with shooting range, Dune Outpost desert fort, Frost Ridge snow base, Harbor Docks night port, Neon District city block and Jungle Ruins temple.</span></div>
                 <p class="credit-foot">Thank you for playing.</p>
@@ -484,6 +505,23 @@
         </div>
       </div>
 
+      <!-- Gun Game win screen -->
+      <div id="ggWin" class="gg-win hidden" aria-hidden="true">
+        <div class="gg-win-card" role="dialog" aria-modal="true" aria-label="Gun Game win">
+          <div class="gg-win-kicker">GUN GAME COMPLETE · ALL 40 GUNS</div>
+          <div class="gg-win-title">YOU WIN!</div>
+          <p class="gg-win-sub">You worked through every gun, from the first pistol to the last sniper rifle.</p>
+          <div class="gg-win-stats">
+            <span>FINAL SCORE <b id="ggWinScore">0</b></span>
+            <span>KILLS <b id="ggWinKills">40</b></span>
+          </div>
+          <div class="gg-win-btns">
+            <button id="ggWinAgain" class="gg-win-btn primary" type="button">PLAY AGAIN</button>
+            <button id="ggWinMenu" class="gg-win-btn" type="button">CHANGE MODE / MAP</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Landscape-only gate for phones -->
       <div id="rotateGate" class="rotate-gate" aria-hidden="true">
         <div class="rotate-card">
@@ -496,6 +534,5 @@
 
       <div id="fatal" class="hidden"></div>
     </div>
-    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

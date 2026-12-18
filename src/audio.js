@@ -138,10 +138,30 @@ export function playShot(kind, vol = 1) {
       noise({ dur: 0.05, freq: 2000, q: 2.5, gain: v(0.16), when: 0.72, type: 'bandpass' });
       noise({ dur: 0.05, freq: 1500, q: 2.5, gain: v(0.16), when: 0.9, type: 'bandpass' });
       break;
+    case 'pistol':
+      noise({ dur: 0.09, freq: 3400, q: 0.8, gain: v(0.46) });
+      noise({ dur: 0.035, freq: 6400, q: 0.6, gain: v(0.24), type: 'highpass' });
+      tone({ f0: 220, f1: 75, dur: 0.08, gain: v(0.36) });
+      break;
+    case 'revolver':
+      noise({ dur: 0.24, freq: 1900, q: 0.6, gain: v(0.72) });
+      noise({ dur: 0.07, freq: 4300, q: 0.5, gain: v(0.32), type: 'highpass' });
+      tone({ f0: 105, f1: 34, dur: 0.2, gain: v(0.66) });
+      noise({ dur: 0.04, freq: 2600, q: 3, gain: v(0.14), when: 0.3, type: 'bandpass' });
+      break;
     default:
       noise({ dur: 0.16, freq: 2400, gain: v(0.5) });
       tone({ f0: 140, f1: 45, dur: 0.12, gain: v(0.45) });
   }
+}
+
+export function playFanfare() {
+  const notes = [[523, 0], [659, 0.12], [784, 0.24], [1046, 0.38]];
+  for (const [f, when] of notes) {
+    tone({ f0: f, f1: f * 1.01, dur: 0.26, gain: 0.2, type: 'triangle', when });
+    tone({ f0: f * 2, f1: f * 2, dur: 0.2, gain: 0.07, type: 'sine', when });
+  }
+  noise({ dur: 0.5, freq: 5200, q: 0.6, gain: 0.08, when: 0.38, type: 'highpass' });
 }
 
 export function playHurt() {

@@ -9,12 +9,13 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 
 - 7 maps: Sector 7 (compound and shooting range), Dune Outpost, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, and the Sandbox Yard.
 - Sandbox Yard: a custom training and fun map. Pick 0–20 bots, bot difficulty (easy, normal, hard), bot behaviour (patrol, hold, rush, mixed, passive), bot weapons, your loadout, move speed, health, respawn, time of day, weather, training dummies, low gravity and infinite ammo in the setup panel before you deploy. The setup is saved in your browser.
-- 5 guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives, with detailed high-poly models: rails, stocks, grips, mags, shell casings, and scope models on the guns that have scopes (ACOG prism on the M4A1, PSO on the AK, 8× scope on the sniper, reflex sight on the MP5, ghost ring on the SPAS).
+- 5 core guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives, plus 40 guns from the Quaternius 50+ LowPoly Guns pack (CC0). The pack models are used in first person, in third person, on the bots and in the HUD icons. They are stored in a small compact format (`public/assets/guns/*.nfm`, about 1.2 MB for all 43 files) with PBR materials. Scoped guns use the pack's scope attachment models (ACOG prism on the M4A1, PSO on the AK, 8× scope on the sniper, and scopes on the carbines, bullpups and snipers).
 - First-person and third-person view. In third person the operator holds the drawn gun with both hands (arm IK): low-ready at the hip, up to the shoulder when you aim or fire, and the gun aims where the camera looks. The gun rests on the back when holstered.
 - Scopes: when you zoom in with a scoped gun, the gun model hides and a clean scope view opens (lens mask, reticle, zoom tag and small breathing sway).
 - Score system on the HUD: +100 for a kill, +150 for a headshot kill, wave clear bonus 250 × wave (350 × wave in Nightmare), +100 for a sandbox dummy. Score resets when a map loads or you change map.
 - 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react. A dead bot falls over with a small burst, then returns after 10 seconds with a short rise-up animation.
-- Game modes on the start menu: **Classic**, **Zombie Endless**, **Zombie Waves** and **Nightmare**. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
+- Game modes on the start menu: **Classic**, **Zombie Endless**, **Zombie Waves**, **Nightmare** and **Gun Game**. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
+- **Gun Game** mode: you start with Pistol 1 and every kill gives you the next gun, in order through all 40 pack guns (pistols, revolvers, SMGs, shotguns, assault rifles, scoped carbines, bullpups, snipers). The HUD shows the current gun, the next gun, a step counter (1 / 40) and a progress bar. Gun switching is locked in this mode. Zombies and sandbox bots both count as kills. After a kill with the last gun (Sniper Rifle 6) you win: +1000 score and a win screen with Play Again and Change Mode buttons. Gun Game uses Sandbox Yard and keeps your sandbox bot settings.
 - Gamepad, keyboard/mouse and touch controls. On touch screens, hold the FIRE button and slide your thumb to turn the aim and the gun.
 - 36 emote animations, plus a **Medkit** button with a real item animation: in first person you hold an open olive medkit box, take a pill from the blister and raise it to your mouth, then lift the brown bottle and drink; in third person the operator holds the box at the chest and brings the pill and bottle to the face. The lid opens and closes, there are sound cues, and a green heal ring plays. Each life has 2 medkits (max 2), each one heals 55 HP over 2.8 seconds. Medkits restock when you respawn. Using a medkit does not switch view and keeps the gun drawn (firing and aiming are locked for the 2.8 s).
 - Supply drops in Zombie Waves and Nightmare: after every third wave clear a crate falls in with a parachute, beam, ground ring and floating marker. Walk up to the crate and it opens by itself: you get ammo for every gun, and medkits if you have used at least one medkit since you last spawned (never more than 2 medkits). The crate sinks away after about 15 seconds.
@@ -93,13 +94,16 @@ Source layout:
 - `src/main.js` — game loop, player, camera, HUD, settings, sky, effects.
 - `src/maps.js` — five procedural maps (Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, Sandbox Yard).
 - `src/map2.js` — Dune Outpost map.
-- `src/weapons.js` — gun and knife stats, model assembly and first-person hands.
-- `src/gunModels.js`, `src/gunKit.js` — gun part builders, scope models and shared gun materials.
+- `src/weapons.js` — gun and knife stats, model assembly, the `.nfm` loader and first-person hands.
+- `src/gunPack.js`, `src/gunPackData.js` — Quaternius gun pack mapping, tuning, Gun Game order and generated model data.
+- `src/gunModels.js`, `src/gunKit.js` — knife builders and shared gun materials.
+- `tools/bake_guns.py` — converts the original Quaternius GLB files (`tools/quaternius_guns/`) into the compact `.nfm` files and `src/gunPackData.js`.
+- `tools/icon_bake.html`, `tools/icon_bake.js` — dev page that renders the HUD gun icons.
 - `src/medkit.js`, `src/supply.js` — medkit box and supply crate models.
 - `src/textures.js` — procedural PBR detail texture sets.
 - `src/audio.js` — sound effects.
 - `src/style.css` — interface and menu styles.
-- `public/` — models, posters, icons, web app manifest and service worker.
+- `public/` — models, posters, icons, web app manifest and service worker. Gun pack files are in `public/assets/guns/` (`.nfm` models, `icons/*.webp` HUD icons, `QUATERNIUS_GUNS_LICENSE.txt`).
 - `worker/worker.js` — small Cloudflare Worker that serves the built files with no-cache HTML.
 
 ## Android APK
@@ -110,3 +114,4 @@ There is no APK in the releases. The build machine used for this release had no 
 
 - Game and code created by Nyan_Cat.
 - Player model licence: `public/assets/PLAYER_MODEL_LICENSE.txt` (CC BY).
+- Gun models: **Quaternius — 50+ LowPoly Guns** pack (CC0 1.0, public domain). Original files are kept in `tools/quaternius_guns/`, licence in `public/assets/guns/QUATERNIUS_GUNS_LICENSE.txt`.

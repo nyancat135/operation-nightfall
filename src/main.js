@@ -9,7 +9,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { WEAPON_DEFS, buildWeaponModel, buildHands } from './weapons.js';
+import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, loadGunPack, getPackModelStats } from './weapons.js';
+import { GG_DEFS } from './gunPack.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
 import { applyNamedPbr } from './textures.js';
@@ -17,7 +18,7 @@ import { buildMedkitModel } from './medkit.js';
 import { buildSupplyCrate } from './supply.js';
 import {
   initAudio, toggleMute, setMuted, setVolume, playShot, playKnife, playHit, playEmpty, playReload, playDraw, playHolster, playHurt,
-  playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup,
+  playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup, playFanfare,
 } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -80,6 +81,20 @@ const padChip = $('#padChip');
 const padChipText = $('#padChipText');
 const padHintName = $('#padHintName');
 const weaponPanel = $('#weaponPanel');
+const weaponIconEl = $('#weaponIcon');
+const ggStripEl = $('#ggStrip');
+const ggStepEl = $('#ggStep');
+const ggCurIconEl = $('#ggCurIcon');
+const ggCurNameEl = $('#ggCurName');
+const ggNextIconEl = $('#ggNextIcon');
+const ggNextNameEl = $('#ggNextName');
+const ggKillsEl = $('#ggKills');
+const ggBarEl = $('#ggBar');
+const ggWinEl = $('#ggWin');
+const ggWinScoreEl = $('#ggWinScore');
+const ggWinKillsEl = $('#ggWinKills');
+const ggWinAgainBtn = $('#ggWinAgain');
+const ggWinMenuBtn = $('#ggWinMenu');
 const weaponNameEl = $('#weaponName');
 const weaponModeEl = $('#weaponMode');
 const ammoMagEl = $('#ammoMag');
@@ -513,6 +528,8 @@ let medkitSfx = { open: false, pill: false, gulp: false, gulp2: false, close: fa
 let score = 0;
 let scorePopT = 0;
 let scoreShown = -1;
+const gg = { idx: 0, kills: 0, won: false, total: GG_DEFS.length };
+let ggWinOpen = false;
 const supply = { model: null, root: null, active: false, phase: 'idle', x: 0, z: 0, groundY: 0, y: 0, t: 0, landT: 0, openT: 0, removeT: 0, landed: false, opened: false };
 const rig = { ready: false, bones: {}, errorR: 0, errorL: 0, targetR: new THREE.Vector3(), targetL: new THREE.Vector3(), activeR: false, activeL: false };
 let mixer = null;
@@ -568,7 +585,7 @@ const view = { first: false, fpPitch: 0, bob: 0, shake: 0 };
 let dbgWallK = 1;
 const lookDelta = { x: 0, y: 0 };
 
-const ammo = WEAPON_DEFS.map((d) => ({ mag: d.magSize || 0, reserve: d.reserve || 0 }));
+const ammo = ALL_WEAPON_DEFS.map((d) => ({ mag: d.magSize || 0, reserve: d.reserve || 0 }));
 const weapon = {
   index: 0,
   drawn: false,
@@ -591,7 +608,7 @@ const weapon = {
   cycleDur: 0,
   shotsFired: 0,
   holdK: 0,
-  get def() { return WEAPON_DEFS[this.index]; },
+  get def() { return ALL_WEAPON_DEFS[this.index]; },
 };
 
 let mouseFire = false;
@@ -814,17 +831,18 @@ function resetPlayer() {
 /* ------------------------------------------------------------------ */
 /* Loading                                                             */
 /* ------------------------------------------------------------------ */
-const progress = { map: 0, player: 0, grid: 0, collision: 0 };
+const progress = { map: 0, player: 0, grid: 0, collision: 0, guns: 0 };
 let assetsReady = false;
 
 function updateProgress() {
-  const total = progress.map * 0.62 + progress.player * 0.22 + progress.grid * 0.06 + progress.collision * 0.10;
+  const total = progress.map * 0.52 + progress.player * 0.2 + progress.grid * 0.05 + progress.collision * 0.09 + progress.guns * 0.14;
   const pct = Math.round(Math.min(1, total) * 100);
   loadBar.style.width = `${pct}%`;
   if (!assetsReady) {
     enterLabel.textContent = `Loading… ${pct}%`;
-    if (pct < 35) loadText.textContent = 'Building the compound…';
-    else if (pct < 82) loadText.textContent = 'Placing props, lights and palm trees…';
+    if (pct < 32) loadText.textContent = 'Building the compound…';
+    else if (pct < 62) loadText.textContent = 'Placing props, lights and palm trees…';
+    else if (pct < 90) loadText.textContent = 'Unpacking the Quaternius gun pack…';
     else loadText.textContent = 'Waking up the operator…';
   }
 }
@@ -856,14 +874,21 @@ function loadAll() {
     return r.json();
   });
 
+  const gunsPromise = loadGunPack((k) => {
+    progress.guns = k;
+    updateProgress();
+  });
+
   Promise.all([
     loadGltf(ASSETS.map, 'map'),
     loadGltf(ASSETS.player, 'player'),
     loadGltf(ASSETS.collision, 'collision'),
     gridPromise,
+    gunsPromise,
   ])
     .then(([mapGltf, playerGltf, collisionGltf, gridData]) => {
       progress.grid = 1;
+      progress.guns = 1;
       map1Assets = { mapGltf, collisionGltf, gridData };
       setupMap(mapGltf);
       setupCollision(collisionGltf);
@@ -1112,7 +1137,7 @@ function setupWeapons() {
   muzzleLight = new THREE.PointLight(0xffc070, 0, 9, 2);
   scene.add(muzzleLight);
 
-  for (const def of WEAPON_DEFS) {
+  for (const def of ALL_WEAPON_DEFS) {
     const vm = buildWeaponModel(def);
     vm.traverse((o) => {
       if (o.isMesh) {
@@ -1181,6 +1206,10 @@ function updateWeaponModels() {
 
 function selectWeapon(i) {
   if (i < 0 || i >= WEAPON_DEFS.length) return;
+  if (gameMode === 'gungame') {
+    if (weapon.index !== i && !gg.won) showToast('GUN GAME · Each kill gives you the next gun.', 1500);
+    return;
+  }
   if (!sandboxLoadoutAllowed(i)) return;
   if (weapon.index === i && weapon.drawn) return;
   weapon.index = i;
@@ -1544,6 +1573,7 @@ function applyTargetHit(t, damage) {
     t.respawn = t.respawnTime || 4.0;
     if (t.dummy) { sandboxDummyKills += 1; addScore(100, 'DUMMY DOWN'); }
     showToast(t.dummy ? 'Dummy down!' : 'Target down!', 1200);
+    if (t.dummy) gunGameOnKill();
   }
 }
 
@@ -2410,7 +2440,7 @@ loadSandboxConfig();
 /* ------------------------------------------------------------------ */
 /* Game modes: Classic, Zombie Endless, Zombie Waves, Nightmare        */
 /* ------------------------------------------------------------------ */
-const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true };
+const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true };
 const MODE_KEY = 'nightfall_mode_v1';
 let gameMode = 'classic';
 try {
@@ -2428,6 +2458,7 @@ let endlessT = 0, endlessNext = 0;
 
 function modeNoteText() {
   if (gameMode === 'classic') return '';
+  if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and any Sandbox bots you set in the setup panel count too. Uses Sandbox Yard.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
   if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
@@ -2439,6 +2470,8 @@ function updateModeUi() {
   for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
   if (modeNote) modeNote.textContent = modeNoteText();
   document.body.classList.toggle('mode-zombie', isZombieMode());
+  document.body.classList.toggle('gungame', gameMode === 'gungame');
+  if (gameMode !== 'gungame' && ggWinOpen) hideGunGameWin();
   updateEnterLabel();
 }
 function waveParams(n) {
@@ -2548,7 +2581,7 @@ function setupSandbox(m) {
   sandboxDummyKills = 0;
   sandboxTotal = sandbox.bots;
   for (let i = 0; i < ammo.length; i++) {
-    const d = WEAPON_DEFS[i];
+    const d = ALL_WEAPON_DEFS[i];
     ammo[i].mag = d.magSize || 0;
     ammo[i].reserve = d.reserve || 0;
   }
@@ -2557,7 +2590,8 @@ function setupSandbox(m) {
   else updateWeaponModels();
   spawnSandboxDummies();
   if (isZombieMode()) {
-    setupZombieMode();
+    if (gameMode === 'gungame') setupGunGame(m);
+    else setupZombieMode();
     return;
   }
   if (sandbox.bots > 0) setupEnemies((m.enemySpawns || []).slice(0, sandbox.bots), true);
@@ -2655,6 +2689,14 @@ function clearMapContent() {
 
 function loadMap(id) {
   if (isZombieMode() && (!isMapId(id) || id === 'compound')) { id = 'sandbox'; selectedMapId = 'sandbox'; }
+  if (gameMode !== 'gungame') {
+    resetGunGameRun();
+    if (weapon.index >= WEAPON_DEFS.length) {
+      weapon.index = 0;
+      weapon.reloading = 0;
+      weapon.drawn = true;
+    }
+  }
   clearMapContent();
   currentMapId = isMapId(id) ? id : 'compound';
   rangeScore = 0;
@@ -3156,6 +3198,7 @@ function applyEnemyHit(e, dmg, isHead, point) {
       showToast(isHead ? `Headshot! Hostile down. ${left} left.` : `Hostile down. ${left} left.`, 1400);
       if (left === 0) showToast('Area clear! Hostiles return in 10 seconds.', 2600);
     }
+    gunGameOnKill();
   }
 }
 
@@ -3308,7 +3351,8 @@ function spawnWaveZombies() {
 
 function updateGameModes(dt) {
   if (!started || !isZombieMode()) return;
-  if (gameMode === 'endless') {
+  if (gameMode === 'gungame' && gg.won) return;
+  if (gameMode === 'endless' || gameMode === 'gungame') {
     endlessT += dt;
     const tier = Math.max(0, Math.floor(endlessT / 45));
     const cap = Math.min(16, 4 + tier);
@@ -3706,7 +3750,7 @@ function updateEnterLabel() {
   if (!assetsReady) return;
   const name = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name;
   if (isZombieMode()) {
-    const tag = gameMode === 'nightmare' ? 'Start Nightmare on' : gameMode === 'endless' ? 'Start Zombie Endless on' : 'Start Zombie Waves on';
+    const tag = gameMode === 'nightmare' ? 'Start Nightmare on' : gameMode === 'endless' ? 'Start Zombie Endless on' : gameMode === 'gungame' ? 'Start Gun Game on' : 'Start Zombie Waves on';
     enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `${tag} ${name}`);
     return;
   }
@@ -4113,6 +4157,139 @@ function resetScore() {
   if (scoreValEl) scoreValEl.textContent = '0';
   if (scorePopEl) scorePopEl.classList.remove('show');
   if (scoreChip) scoreChip.classList.remove('pop');
+}
+
+/* ------------------------------------------------------------------ */
+/* Gun Game: every kill gives the next gun, 40 guns, win on the last   */
+/* ------------------------------------------------------------------ */
+function ggEquip(i) {
+  gg.idx = Math.max(0, Math.min(GG_DEFS.length - 1, i | 0));
+  const gi = WEAPON_DEFS.length + gg.idx;
+  const d = ALL_WEAPON_DEFS[gi];
+  weapon.index = gi;
+  ammo[gi].mag = d.magSize;
+  ammo[gi].reserve = d.reserve;
+  weapon.reloading = 0;
+  weapon.autoReloadAt = 0;
+  weapon.drawT = DRAW_TIME;
+  weapon.drawn = true;
+  weapon.ads = 0;
+  weapon.cooldown = Math.max(weapon.cooldown, 0.2);
+  if (emote) {
+    emote = null;
+    updateEmoteButtons();
+  }
+  playDraw();
+  updateWeaponModels();
+  pulseWeaponPanel();
+  updateGunGameHud();
+}
+
+function resetGunGameRun() {
+  gg.idx = 0;
+  gg.kills = 0;
+  gg.won = false;
+  hideGunGameWin();
+}
+
+function setupGunGame(m) {
+  resetGunGameRun();
+  setupZombieMode();
+  // Sandbox bots (set in the setup panel) count for the ladder as well as zombies.
+  const spawns = (m && m.enemySpawns) || [];
+  const botCount = Math.min(sandbox.bots, spawns.length);
+  for (let i = 0; i < botCount; i++) createEnemy(spawns[i], enemies.length, true);
+  ggEquip(0);
+  showToast(`GUN GAME · ${GG_DEFS.length} guns. Kill to earn the next gun!`, 3000);
+}
+
+function gunGameOnKill() {
+  if (gameMode !== 'gungame' || !started || gg.won) return;
+  gg.kills += 1;
+  if (gg.idx >= GG_DEFS.length - 1) { gunGameWin(); return; }
+  ggEquip(gg.idx + 1);
+  const d = ALL_WEAPON_DEFS[weapon.index];
+  const last = gg.idx === GG_DEFS.length - 1;
+  showToast(last ? `GUN ${gg.idx + 1}/${GG_DEFS.length} · ${d.name} · LAST GUN — one more kill wins!` : `GUN ${gg.idx + 1}/${GG_DEFS.length} · ${d.name}`, 1700);
+  updateGunGameHud();
+}
+
+function gunGameWin() {
+  gg.won = true;
+  addScore(1000, 'GUN GAME WIN');
+  ggWinOpen = true;
+  mouseFire = false;
+  mouseAds = false;
+  touchFire = false;
+  adsTouch = false;
+  drag = null;
+  dragRight = null;
+  for (const k of Object.keys(keys)) keys[k] = false;
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  if (ggWinScoreEl) ggWinScoreEl.textContent = String(score);
+  if (ggWinKillsEl) ggWinKillsEl.textContent = String(gg.kills);
+  if (ggWinEl) {
+    ggWinEl.classList.remove('hidden');
+    ggWinEl.setAttribute('aria-hidden', 'false');
+  }
+  document.body.classList.add('gg-won');
+  playFanfare();
+  updateGunGameHud();
+}
+
+function hideGunGameWin() {
+  ggWinOpen = false;
+  if (ggWinEl) {
+    ggWinEl.classList.add('hidden');
+    ggWinEl.setAttribute('aria-hidden', 'true');
+  }
+  document.body.classList.remove('gg-won');
+}
+
+function gunGameRestart() {
+  if (gameMode !== 'gungame') return;
+  hideGunGameWin();
+  resetScore();
+  gg.kills = 0;
+  gg.won = false;
+  endlessT = -6;
+  endlessNext = 1.0;
+  ggEquip(0);
+  showToast('GUN GAME · New run. Kill to earn the next gun!', 2200);
+  if (started && !isTouch && !NOLOCK) requestLock();
+}
+
+function gunGameMenu() {
+  hideGunGameWin();
+  openMapMenu();
+}
+
+function updateGunGameHud() {
+  const on = gameMode === 'gungame';
+  if (ggStripEl) ggStripEl.classList.toggle('hidden', !on);
+  if (!on) return;
+  const cur = weapon.def;
+  const next = GG_DEFS[gg.idx + 1] || null;
+  const stepTxt = `${gg.idx + 1} / ${GG_DEFS.length}`;
+  if (ggStepEl && ggStepEl.textContent !== stepTxt) ggStepEl.textContent = stepTxt;
+  if (ggCurNameEl) ggCurNameEl.textContent = gg.won ? 'ALL CLEAR' : (cur.short || cur.name);
+  const cSrc = cur.icon || '';
+  if (ggCurIconEl) {
+    if (cSrc) {
+      if (ggCurIconEl.getAttribute('src') !== cSrc) ggCurIconEl.src = cSrc;
+      if (ggCurIconEl.style.visibility) ggCurIconEl.style.visibility = '';
+    } else if (ggCurIconEl.style.visibility !== 'hidden') ggCurIconEl.style.visibility = 'hidden';
+  }
+  const nSrc = !gg.won && next ? next.icon || '' : '';
+  if (ggNextIconEl) {
+    if (nSrc) {
+      if (ggNextIconEl.getAttribute('src') !== nSrc) ggNextIconEl.src = nSrc;
+      if (ggNextIconEl.style.visibility) ggNextIconEl.style.visibility = '';
+    } else if (ggNextIconEl.style.visibility !== 'hidden') ggNextIconEl.style.visibility = 'hidden';
+  }
+  if (ggNextNameEl) ggNextNameEl.textContent = gg.won ? 'COMPLETE' : next ? (next.short || next.name) : 'WIN!';
+  if (ggKillsEl) ggKillsEl.textContent = gg.won ? '' : next ? '· 1 KILL' : '· LAST GUN';
+  if (ggBarEl) ggBarEl.style.width = `${Math.round(((gg.idx + (gg.won ? 1 : 0)) / GG_DEFS.length) * 100)}%`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -4914,6 +5091,11 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') { e.preventDefault(); stopUiEdit(); }
     return;
   }
+  if (ggWinOpen) {
+    if (e.code === 'Enter') { e.preventDefault(); gunGameRestart(); }
+    else if (e.code === 'Escape') { e.preventDefault(); gunGameMenu(); }
+    return;
+  }
   if (!started) {
     if (e.code === 'Enter' && !enterBtn.disabled) enterBtn.click();
     return;
@@ -5337,7 +5519,7 @@ enterBtn.addEventListener('click', () => {
   canvas.focus({ preventScroll: true });
   if (mixer) playAction('Idle', { fade: 0.1 });
   if (isZombieMode()) {
-    const modeToast = gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher.';
+    const modeToast = gameMode === 'gungame' ? 'GUN GAME · Every kill gives you the next gun. Clear all 40 guns to win!' : gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher.';
     showToast(modeToast, 6000);
   } else {
     showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
@@ -5372,6 +5554,8 @@ for (const c of modeCards) {
     c.blur();
   });
 }
+ggWinAgainBtn?.addEventListener('click', () => { gunGameRestart(); ggWinAgainBtn.blur(); });
+ggWinMenuBtn?.addEventListener('click', () => { gunGameMenu(); ggWinMenuBtn.blur(); });
 if (btnMap) {
   btnMap.addEventListener('click', (e) => {
     e.preventDefault();
@@ -5708,7 +5892,12 @@ function updateHud(dt, moving, sprinting) {
   }
   if (missionText) {
     let txt;
-    if (isZombieMode()) {
+    if (gameMode === 'gungame') {
+      const nxt = GG_DEFS[gg.idx + 1];
+      txt = gg.won
+        ? `GUN GAME WIN · SCORE ${score} · ${gg.kills} KILL${gg.kills === 1 ? '' : 'S'}`
+        : `GUN GAME · GUN ${gg.idx + 1}/${GG_DEFS.length} · NEXT ${nxt ? nxt.short : 'WIN'} · ${nxt ? '1 KILL' : 'LAST GUN'}`;
+    } else if (isZombieMode()) {
       const alive = enemies.filter((e) => e.zombie && !e.dead).length;
       if (gameMode === 'endless') {
         const tier = Math.max(0, Math.floor(Math.max(0, endlessT) / 45));
@@ -5742,6 +5931,13 @@ function updateHud(dt, moving, sprinting) {
   const a = ammo[weapon.index];
   weaponNameEl.textContent = def.name;
   weaponModeEl.textContent = def.mode;
+  if (weaponIconEl) {
+    const iconSrc = def.icon || '';
+    if (iconSrc) {
+      if (weaponIconEl.getAttribute('src') !== iconSrc) weaponIconEl.src = iconSrc;
+      if (weaponIconEl.style.visibility) weaponIconEl.style.visibility = '';
+    } else if (weaponIconEl.style.visibility !== 'hidden') weaponIconEl.style.visibility = 'hidden';
+  }
   if (def.type === 'knife') {
     ammoMagEl.textContent = '∞';
     ammoReserveEl.textContent = '';
@@ -5774,6 +5970,7 @@ function updateHud(dt, moving, sprinting) {
   for (let i = 0; i < weaponSlotButtons.length; i++) {
     weaponSlotButtons[i].classList.toggle('active', i === weapon.index);
   }
+  updateGunGameHud();
 
   const scoped = view.first && weapon.drawn && !!def.scope && weapon.ads > 0.72 && medkitT <= 0;
   document.body.classList.toggle('scoped', scoped);
@@ -5826,7 +6023,7 @@ function renderFrame(dt) {
 
   elapsed += dt;
 
-  if (settingsOpen || uiEditMode) {
+  if (settingsOpen || uiEditMode || ggWinOpen) {
     // Paused: keep drawing the scene, but do not simulate the fight.
     updateCamera(dt, false);
     updateEffects(dt);
@@ -6216,6 +6413,49 @@ window.__nightfall = {
   addScore(n = 0, label = '') { addScore(n, label); return score; },
   getScore() { return score; },
   resetScore,
+  getGunGameState() {
+    const cur = weapon.def;
+    const nxt = GG_DEFS[gg.idx + 1] || null;
+    return {
+      mode: gameMode, active: gameMode === 'gungame', idx: gg.idx, step: gg.idx + 1, total: GG_DEFS.length, kills: gg.kills, won: gg.won, winOpen: ggWinOpen, score,
+      current: {
+        id: cur.id, name: cur.name, short: cur.short, model: cur.model || null, scope: cur.scope || null, scopeModel: cur.scopeModel || null,
+        gunGameDef: typeof cur.ggIndex === 'number',
+      },
+      next: nxt ? { id: nxt.id, name: nxt.name, short: nxt.short, model: nxt.model, scope: nxt.scope || null } : null,
+      hud: {
+        stripVisible: !!(ggStripEl && !ggStripEl.classList.contains('hidden')),
+        step: ggStepEl ? ggStepEl.textContent : '', cur: ggCurNameEl ? ggCurNameEl.textContent : '', next: ggNextNameEl ? ggNextNameEl.textContent : '',
+        kills: ggKillsEl ? ggKillsEl.textContent : '', curIcon: ggCurIconEl ? ggCurIconEl.getAttribute('src') : '', nextIcon: ggNextIconEl ? ggNextIconEl.getAttribute('src') : '',
+        bar: ggBarEl ? ggBarEl.style.width : '', winVisible: !!(ggWinEl && !ggWinEl.classList.contains('hidden')), winScore: ggWinScoreEl ? ggWinScoreEl.textContent : '',
+      },
+      weaponIndex: weapon.index, weaponId: cur.id, weaponName: cur.name, weaponMode: cur.mode, mag: ammo[weapon.index].mag, reserve: ammo[weapon.index].reserve,
+    };
+  },
+  gunGameJump(i) { if (gameMode === 'gungame') { ggEquip(i); return gg.idx; } return -1; },
+  getModelInfo() {
+    const def = weapon.def;
+    const stats = def.model ? getPackModelStats(def.model) : null;
+    const scopeStats = def.scopeModel ? getPackModelStats(def.scopeModel) : null;
+    const vm = viewModels[weapon.index], tm = thirdModels[weapon.index];
+    const parts = [];
+    if (vm) vm.traverse((o) => { if (o.isMesh) parts.push({ mat: o.userData.matKey || null, modelPart: !!o.userData.modelPart, scopePart: !!o.userData.scopePart, tris: Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) }); });
+    const mz = vm && vm.userData.muzzle ? vm.userData.muzzle.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) : null;
+    let bbox = null;
+    if (vm) {
+      vm.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(vm);
+      bbox = { min: b.min.toArray().map((v) => +v.toFixed(3)), max: b.max.toArray().map((v) => +v.toFixed(3)) };
+    }
+    return {
+      defId: def.id, model: def.model || null, scopeModel: def.scopeModel || null, scope: def.scope || null, scopeName: def.scopeName || null,
+      sightY: def.sightY ?? null, adsPos: def.adsPos, stats, scopeStats, viewParts: parts.length, parts,
+      thirdParts: tm ? tm.children.filter((c) => c.isMesh).length : 0, muzzle: mz, bbox, packFiles: PACK_FILE_NAMES.length,
+      thirdParent: tm && gunHolder && tm.parent === gunHolder ? 'hand' : tm && backHolder && tm.parent === backHolder ? 'back' : 'none',
+    };
+  },
+  getPackModelStats(name) { return getPackModelStats(name); },
+  packFiles: PACK_FILE_NAMES,
   addMedkits,
   playClip(name) { playAction(name, { fade: 0.05 }); return currentClipName; },
   getRigState() {
