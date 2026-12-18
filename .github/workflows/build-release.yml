@@ -37,7 +37,7 @@ jobs:
             public/sw.js public/manifest.webmanifest public/icon.svg \
             public/icons/icon-192.png public/icons/icon-512.png \
             public/icons/icon-maskable-512.png public/icons/apple-touch-icon.png \
-            public/assets/map.glb public/assets/player.glb public/assets/collision.glb \
+            public/assets/map.glb public/assets/collision.glb \
             public/assets/grid.json public/assets/poster.png \
             public/assets/poster_outpost.jpg public/assets/poster_frost.jpg \
             public/assets/poster_harbor.jpg public/assets/poster_neon.jpg \
@@ -51,6 +51,19 @@ jobs:
               [ -n "$f" ] && fetch "public/$f"
             done < site/guns.txt
           fi
+          fetchFrom site/chars.txt site/chars.txt
+          if [ -f site/chars.txt ]; then
+            while IFS= read -r f; do
+              [ -n "$f" ] && fetch "public/$f"
+            done < site/chars.txt
+          fi
+          fetchFrom site/tools_chars.txt site/tools_chars.txt
+          if [ -f site/tools_chars.txt ]; then
+            while IFS= read -r f; do
+              [ -n "$f" ] && fetch "$f"
+            done < site/tools_chars.txt
+          fi
+          git rm -q --ignore-unmatch public/assets/player.glb || true
 
       - name: Commit fetched files
         run: |
