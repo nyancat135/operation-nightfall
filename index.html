@@ -95,6 +95,17 @@
           </div>
           <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
 
+          <div id="modePicker" class="mode-picker" role="group" aria-label="Game mode">
+            <span class="mode-title">GAME MODE</span>
+            <div class="mode-list">
+              <button class="mode-card active" data-mode="classic" type="button"><span class="mode-name">Classic</span><span class="mode-desc">Map default</span></button>
+              <button class="mode-card" data-mode="endless" type="button"><span class="mode-name">Zombie Endless</span><span class="mode-desc">Never ends · gets harder</span></button>
+              <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
+              <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
+            </div>
+            <div id="modeNote" class="mode-note"></div>
+          </div>
+
           <div id="sandboxPanel" class="sandbox-panel hidden" aria-label="Sandbox setup">
             <div class="sb-head">
               <span class="sb-title">SANDBOX SETUP · CHOOSE BEFORE YOU DEPLOY</span>
@@ -227,6 +238,7 @@
 
           <div class="emotes" role="group" aria-label="Emotes" data-ui-el="emotes">
             <button id="btnEmotes" class="emote" title="Choose an emote (B)"><kbd data-bind="emotes">B</kbd><span>Emotes</span></button>
+            <button id="btnMeditate" class="emote" title="Sit and meditate (J)"><kbd data-bind="meditate">J</kbd><span>Meditate</span></button>
           </div>
 
           <div id="weaponPanel" class="panel weapon-panel holstered" data-ui-el="weapon">
@@ -264,7 +276,7 @@
           <div class="emote-card" role="dialog" aria-modal="true" aria-label="Choose an emote">
             <div class="emote-card-head">
               <span class="emote-card-title">CHOOSE AN EMOTE</span>
-              <span class="emote-card-close"><kbd>1</kbd>–<kbd>6</kbd> pick · <kbd data-bind="emotes">B</kbd> close</span>
+              <span class="emote-card-close"><kbd>1</kbd>–<kbd>7</kbd> pick · <kbd data-bind="emotes">B</kbd> close</span>
             </div>
             <div class="emote-grid" role="group" aria-label="Emotes">
               <button class="emote-item" data-emote="Wave" aria-pressed="false"><kbd>1</kbd><span class="emote-label">Wave<small>Quick greeting</small></span></button>
@@ -273,8 +285,9 @@
               <button class="emote-item" data-emote="Look Around" data-loop="1" aria-pressed="false"><kbd>4</kbd><span class="emote-label">Look around<small>Loops until you move</small></span></button>
               <button class="emote-item" data-emote="Cheering" aria-pressed="false"><kbd>5</kbd><span class="emote-label">Cheer<small>Celebrate</small></span></button>
               <button class="emote-item" data-emote="Clapping" aria-pressed="false"><kbd>6</kbd><span class="emote-label">Clap<small>Slow applause</small></span></button>
+              <button class="emote-item" data-emote="Sitting On Ground" data-loop="1" aria-pressed="false"><kbd>7</kbd><span class="emote-label">Meditate<small>Sit and clear your mind</small></span></button>
             </div>
-            <div class="emote-card-foot">Quick keys: <kbd data-bind="emote1">Z</kbd> Wave · <kbd data-bind="emote2">X</kbd> Salute · <kbd data-bind="emote3">C</kbd> Dance · <kbd data-bind="emote4">N</kbd> Cheer</div>
+            <div class="emote-card-foot">Quick keys: <kbd data-bind="emote1">Z</kbd> Wave · <kbd data-bind="emote2">X</kbd> Salute · <kbd data-bind="emote3">C</kbd> Dance · <kbd data-bind="emote4">N</kbd> Cheer · <kbd data-bind="meditate">J</kbd> Meditate</div>
           </div>
         </div>
 

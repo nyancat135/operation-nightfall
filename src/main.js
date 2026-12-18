@@ -70,6 +70,7 @@ const touchFireBtn = $('#touchFire');
 const touchAdsBtn = $('#touchAds');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
+const btnMeditate = $('#btnMeditate');
 const emoteItems = [...document.querySelectorAll('.emote-item')];
 const padChip = $('#padChip');
 const padChipText = $('#padChipText');
@@ -102,6 +103,8 @@ const downOverlay = $('#downOverlay');
 const mapCards = [...document.querySelectorAll('.map-card')];
 const mapPickerEl = $('.map-picker');
 const mapRandomNote = $('#mapRandomNote');
+const modeCards = [...document.querySelectorAll('.mode-card')];
+const modeNote = $('#modeNote');
 const overlayBg = $('.overlay-bg');
 const ledeEl = $('.lede');
 const appEl = $('#app');
@@ -477,6 +480,11 @@ let playerRoot = null;
 let playerModel = null;
 let slungRifle = null;
 let gunHolder = null;
+let backHolder = null;
+let lastThirdInHand = null;
+let thirdOwner = -1;
+let meditating = false;
+let meditationAura = null;
 let mixer = null;
 let currentAction = null;
 let currentClipName = '';
@@ -551,6 +559,7 @@ const weapon = {
   cycle: 0,
   cycleDur: 0,
   shotsFired: 0,
+  holdK: 0,
   get def() { return WEAPON_DEFS[this.index]; },
 };
 
@@ -562,6 +571,7 @@ let adsTouch = false;
 const keys = Object.create(null);
 const touchJoy = { active: false, id: null, ox: 0, oy: 0, nx: 0, ny: 0 };
 const touchLook = { active: false, id: null, x: 0, y: 0 };
+const touchFireAim = { active: false, id: null, x: 0, y: 0 };
 let drag = null;
 
 /* Gamepad (standard mapping: Xbox, DualShock / DualSense, most Bluetooth pads) */
@@ -878,11 +888,12 @@ function setupPlayer(gltf) {
   let handBone = null;
   playerModel.traverse((obj) => {
     if (obj.isBone && /RightHand$/i.test(obj.name)) handBone = obj;
+    // The built-in slung rifle can be a group with several skinned meshes; match any node and hide it all.
+    if (/Soldier_Rifle/i.test(obj.name) && !slungRifle) slungRifle = obj;
     if (obj.isMesh || obj.isSkinnedMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
       obj.frustumCulled = false;
-      if (/Soldier_Rifle/i.test(obj.name)) slungRifle = obj;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
@@ -934,6 +945,19 @@ function setupPlayer(gltf) {
     gunHolder.matrix.copy(local);
     gunHolder.visible = false;
     handBone.add(gunHolder);
+  }
+
+  // Back holder: the drawn gun rests across the back until the operator shoots or aims.
+  if (playerRoot) {
+    backHolder = new THREE.Group();
+    backHolder.matrixAutoUpdate = false;
+    const gz = new THREE.Vector3(0.38, 0.92, 0).normalize();
+    const gy = new THREE.Vector3(0, 0, -1);
+    const gx = new THREE.Vector3().crossVectors(gy, gz).normalize();
+    backHolder.matrix.makeBasis(gx, gy, gz);
+    backHolder.matrix.setPosition(0.17, 1.3, -0.23);
+    backHolder.visible = false;
+    playerRoot.add(backHolder);
   }
 
   contactShadow = makeContactShadow();
@@ -1064,13 +1088,28 @@ function setupWeapons() {
   updateWeaponModels();
 }
 
+function applyThirdGunState(force = false) {
+  const inHand = weapon.holdK > 0.15 || view.first;
+  const showThird = weapon.drawn;
+  if (force || lastThirdInHand !== inHand || thirdOwner !== weapon.index) {
+    lastThirdInHand = inHand;
+    thirdOwner = weapon.index;
+    for (const tm of thirdModels) {
+      if (!tm) continue;
+      if (inHand && gunHolder) { if (tm.parent !== gunHolder) gunHolder.add(tm); }
+      else if (backHolder) { if (tm.parent !== backHolder) backHolder.add(tm); }
+    }
+  }
+  if (gunHolder) gunHolder.visible = inHand && showThird;
+  if (backHolder) backHolder.visible = !inHand && showThird;
+  for (let i = 0; i < thirdModels.length; i++) thirdModels[i].visible = showThird && i === weapon.index;
+}
+
 function updateWeaponModels() {
-  const drawn = weapon.drawn;
-  if (slungRifle) slungRifle.visible = !drawn;
-  if (gunHolder) gunHolder.visible = drawn;
-  for (let i = 0; i < thirdModels.length; i++) thirdModels[i].visible = drawn && i === weapon.index;
-  for (let i = 0; i < viewModels.length; i++) viewModels[i].visible = drawn && i === weapon.index;
-  if (viewRoot) viewRoot.visible = drawn && view.first;
+  if (slungRifle) slungRifle.visible = false;
+  for (let i = 0; i < viewModels.length; i++) viewModels[i].visible = weapon.drawn && i === weapon.index;
+  if (viewRoot) viewRoot.visible = weapon.drawn && view.first;
+  applyThirdGunState(true);
 }
 
 function selectWeapon(i) {
@@ -1487,6 +1526,11 @@ function updateWeapons(dt) {
   if (weapon.ads < 0.002) weapon.ads = 0;
 
   const padFire = pad.active && !!pad.down[7];
+  const fireInputNow = mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire || (pad.active && !!pad.down[6]);
+  const wantHold = weapon.drawn && (view.first || elapsed - weapon.lastShot < 1.6 || weapon.ads > 0.04 || weapon.reloading > 0 || weapon.drawT > 0 || (fireInputNow && !down && !emoteMenuOpen));
+  weapon.holdK = THREE.MathUtils.damp(weapon.holdK, wantHold ? 1 : 0, 9, dt);
+  if (weapon.holdK < 0.002) weapon.holdK = 0;
+  applyThirdGunState();
   const firingNow = !emoteMenuOpen && !portraitBlocked && !down && weapon.drawn && (mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire);
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const sprintingNow = player.grounded && speed > 3.4 && weapon.ads < 0.3 && !firingNow;
@@ -1500,8 +1544,10 @@ function updateWeapons(dt) {
 function updateViewmodel(dt) {
   const def = weapon.def;
   const show = view.first && weapon.drawn;
-  if (viewRoot) viewRoot.visible = show;
-  if (!show) return;
+  // While the sniper scope is up, hide the gun model so the lens view is clean.
+  const scopedView = show && !!def.scope && weapon.ads > 0.72;
+  if (viewRoot) viewRoot.visible = show && !scopedView;
+  if (!show || scopedView) return;
   for (let i = 0; i < viewModels.length; i++) viewModels[i].visible = i === weapon.index;
   const bp = def.viewPos;
   const ap = def.adsPos;
@@ -1842,6 +1888,7 @@ function spawnImpact(point, normal, kind) {
       );
       s.life = s.max;
       s.mesh.material.opacity = 1;
+      s.mesh.material.color.setHex(0xffc46a);
       s.mesh.visible = true;
       s.mesh.lookAt(tmpV1.copy(s.mesh.position).add(s.vel));
     }
@@ -2120,6 +2167,59 @@ function saveSandboxConfig() {
 }
 loadSandboxConfig();
 
+/* ------------------------------------------------------------------ */
+/* Game modes: Classic, Zombie Endless, Zombie Waves, Nightmare        */
+/* ------------------------------------------------------------------ */
+const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true };
+const MODE_KEY = 'nightfall_mode_v1';
+let gameMode = 'classic';
+try {
+  const savedMode = localStorage.getItem(MODE_KEY);
+  if (savedMode && GAME_MODES[savedMode]) gameMode = savedMode;
+} catch (e) { /* ignore */ }
+function saveGameMode() { try { localStorage.setItem(MODE_KEY, gameMode); } catch (e) { /* ignore */ } }
+function isZombieMode() { return gameMode !== 'classic'; }
+let currentMapSpawns = [];
+let zombieSerial = 0;
+let zombieKills = 0;
+let wave = 0, waveTotal = 0, waveSpawned = 0, waveKilled = 0, waveHp = 70, waveDmg = 7, waveSpeed = 1.15, waveMaxAlive = 5;
+let waveBreak = 0, waveSpawnT = 0, waveActive = false;
+let endlessT = 0, endlessNext = 0;
+
+function modeNoteText() {
+  if (gameMode === 'classic') return '';
+  const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
+  let tail;
+  if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
+  else if (gameMode === 'nightmare') tail = 'Every round adds more and stronger zombies. They hit hard, so keep moving and aim for heads.';
+  else tail = 'Each round adds more and slightly stronger zombies. Round 1 is easy, then it builds up.';
+  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Sector 7 has no room for a horde, so zombie modes switch to Sandbox Yard.`;
+}
+function updateModeUi() {
+  for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
+  if (modeNote) modeNote.textContent = modeNoteText();
+  document.body.classList.toggle('mode-zombie', isZombieMode());
+  updateEnterLabel();
+}
+function waveParams(n) {
+  if (gameMode === 'nightmare') {
+    return {
+      count: 4 + Math.ceil(n * 1.1),
+      hp: Math.round(95 * (1 + 0.22 * (n - 1))),
+      dmg: +(11 + 1.3 * (n - 1)).toFixed(1),
+      speed: Math.min(2.35, 1.28 + 0.045 * (n - 1)),
+      maxAlive: Math.min(12, 5 + Math.floor(n / 2)),
+    };
+  }
+  return {
+    count: 3 + n,
+    hp: Math.round(70 * (1 + 0.13 * (n - 1))),
+    dmg: +(7 + 0.7 * (n - 1)).toFixed(1),
+    speed: Math.min(2.1, 1.15 + 0.03 * (n - 1)),
+    maxAlive: Math.min(10, 4 + Math.floor((n + 1) / 2)),
+  };
+}
+
 function isSandboxMap() { return currentMapId === 'sandbox'; }
 function sandboxLoadoutAllowed(i) {
   if (!isSandboxMap()) return true;
@@ -2216,6 +2316,10 @@ function setupSandbox(m) {
   if (!allowed.includes(weapon.index)) selectWeapon(allowed[0]);
   else updateWeaponModels();
   spawnSandboxDummies();
+  if (isZombieMode()) {
+    setupZombieMode();
+    return;
+  }
   if (sandbox.bots > 0) setupEnemies((m.enemySpawns || []).slice(0, sandbox.bots), true);
 }
 
@@ -2245,6 +2349,7 @@ function updateMapUi() {
     if (selectedMapId !== 'compound') overlayBg.classList.add(`map-${selectedMapId}`);
   }
   if (ledeEl) ledeEl.textContent = mapInfo(selectedMapId).lede;
+  updateModeUi();
   if (missionChip) missionChip.dataset.map = currentMapId;
   if (brandSub) brandSub.textContent = `${mapInfo(currentMapId).sub} · HP ${Math.ceil(player.hp)}`;
   if (sandboxPanel) sandboxPanel.classList.toggle('hidden', selectedMapId !== 'sandbox');
@@ -2308,6 +2413,7 @@ function clearMapContent() {
 }
 
 function loadMap(id) {
+  if (isZombieMode() && (!isMapId(id) || id === 'compound')) { id = 'sandbox'; selectedMapId = 'sandbox'; }
   clearMapContent();
   currentMapId = isMapId(id) ? id : 'compound';
   rangeScore = 0;
@@ -2334,16 +2440,21 @@ function loadMap(id) {
       scene.add(pl);
       mapLights.push(pl);
     }
+    currentMapSpawns = m.enemySpawns || [];
     setupGrid(m.grid);
     if (currentMapId === 'sandbox') {
       applyMapAtmosphere(sandboxAtmosphere());
       setupSandbox(m);
     } else {
       applyMapAtmosphere(m);
-      const count = m.enemyCount || 6;
-      let spawns = m.enemySpawns || [];
-      if (settings.randomize) spawns = shuffleSpawns(spawns);
-      if (spawns.length) setupEnemies(spawns.slice(0, count));
+      if (isZombieMode()) {
+        setupZombieMode();
+      } else {
+        const count = m.enemyCount || 6;
+        let spawns = m.enemySpawns || [];
+        if (settings.randomize) spawns = shuffleSpawns(spawns);
+        if (spawns.length) setupEnemies(spawns.slice(0, count));
+      }
     }
   }
   player.maxHp = currentMapId === 'sandbox' ? sandbox.health : 100;
@@ -2557,19 +2668,20 @@ function enemyStep(e, stepX, stepZ, px, pz, minDist = 1.4) {
   return false;
 }
 
-function createEnemy(spawnDef, idx, sandboxMode = false) {
+function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false) {
   const root = new THREE.Group();
   const model = skeletonClone(playerGltfRef.scene);
   const mats = [];
+  const tint = zombieMode ? new THREE.Color(0.48, 0.78, 0.46) : new THREE.Color(0.86, 0.5, 0.44);
   model.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
-      o.castShadow = !isTouch;
+      o.castShadow = !isTouch && !zombieMode;
       o.receiveShadow = true;
       o.frustumCulled = false;
       const list = Array.isArray(o.material) ? o.material : [o.material];
       const cloned = list.map((m) => {
         const c = m.clone();
-        if (c.color) c.color.multiply(new THREE.Color(0.86, 0.5, 0.44));
+        if (c.color) c.color.multiply(tint);
         c.envMapIntensity = 0.8;
         mats.push({ m: c, em: c.emissive ? c.emissive.getHex() : 0, ei: c.emissiveIntensity || 0 });
         return c;
@@ -2585,7 +2697,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false) {
   const diff = SANDBOX_DIFF[sandbox.difficulty] || SANDBOX_DIFF.normal;
   let botBeh = sandbox.behaviour;
   if (botBeh === 'mixed') botBeh = ['patrol', 'hold', 'rush'][Math.floor(Math.random() * 3)];
-  if (hand && gunLocalMatrix) {
+  if (!zombieMode && hand && gunLocalMatrix) {
     const holder = new THREE.Group();
     holder.matrixAutoUpdate = false;
     holder.matrix.copy(gunLocalMatrix);
@@ -2612,7 +2724,9 @@ function createEnemy(spawnDef, idx, sandboxMode = false) {
     strafeDir: Math.random() < 0.5 ? -1 : 1, strafeT: 1 + Math.random() * 2, flash: 0, hitT: 0,
     wp: 0, waitT: Math.random() * 2, current: '', flashT: 0,
     sandbox: !!sandboxMode,
-    beh: sandboxMode ? botBeh : 'patrol',
+    zombie: !!zombieMode, spawnK: 0, deathT: 0, deathFall: 0, deathSink: 0,
+    zDmg: 8, zSpeed: 1.2, zAtk: 0, zWind: 0, zStagger: 0, zSide: 1, zSideT: 0,
+    beh: zombieMode ? 'rush' : sandboxMode ? botBeh : 'patrol',
     accMul: sandboxMode ? diff.acc * botGunTune.acc : 1,
     dmgMul: sandboxMode ? diff.dmg * botGunTune.dmg : 1,
     reactMul: sandboxMode ? diff.react : 1,
@@ -2627,10 +2741,16 @@ function createEnemy(spawnDef, idx, sandboxMode = false) {
     e.hp = diff.hp;
     if (e.beh === 'hold') e.waitT = 9999;
   }
+  if (zombieMode) {
+    e.sight = 60;
+    e.alerted = true;
+    e.waitT = 0;
+  }
   root.position.set(e.x, 0, e.z);
   enemyRoot.add(root);
   playEnemyAction(e, 'Idle', 0.01);
   enemies.push(e);
+  return e;
 }
 
 function setupEnemies(spawns, sandboxMode = false) {
@@ -2640,7 +2760,43 @@ function setupEnemies(spawns, sandboxMode = false) {
   for (let i = 0; i < spawns.length; i++) createEnemy(spawns[i], i, sandboxMode);
 }
 
+function spawnDeathBurst(x, y, z, tint = 0xff8a4a) {
+  for (let i = 0; i < 7; i++) {
+    if (!sparks.length) break;
+    const s = sparks[sparkIdx++ % sparks.length];
+    s.mesh.position.set(x + (Math.random() - 0.5) * 0.3, y + 0.25 + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.3);
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1.2 + Math.random() * 2.0;
+    s.vel.set(Math.cos(a) * sp, 1.3 + Math.random() * 2.2, Math.sin(a) * sp);
+    s.life = s.max;
+    s.mesh.material.opacity = 1;
+    s.mesh.material.color.setHex(tint);
+    s.mesh.visible = true;
+    s.mesh.lookAt(eV1.copy(s.mesh.position).add(s.vel));
+  }
+  for (let i = 0; i < 3; i++) {
+    spawnPuff(eV1.set(x + (Math.random() - 0.5) * 0.5, y + 0.35 + Math.random() * 0.5, z + (Math.random() - 0.5) * 0.5), 0.5 + Math.random() * 0.25, 0.55, 0.4);
+  }
+}
+
+function spawnRespawnFx(x, z, tint = 0x8fe6ff) {
+  for (let i = 0; i < 4; i++) {
+    if (!sparks.length) break;
+    const s = sparks[sparkIdx++ % sparks.length];
+    const a = (i / 4) * Math.PI * 2 + Math.random() * 0.5;
+    s.mesh.position.set(x + Math.cos(a) * 0.42, 0.15 + Math.random() * 0.25, z + Math.sin(a) * 0.42);
+    s.vel.set(Math.cos(a) * 0.6, 1.4 + Math.random() * 1.1, Math.sin(a) * 0.6);
+    s.life = s.max;
+    s.mesh.material.opacity = 1;
+    s.mesh.material.color.setHex(tint);
+    s.mesh.visible = true;
+    s.mesh.lookAt(eV1.copy(s.mesh.position).add(s.vel));
+  }
+  spawnPuff(eV1.set(x, 0.25, z), 0.55, 0.5, 0.32);
+}
+
 function respawnEnemy(e) {
+  if (e.zombie) { e.respawn = 99999; return; }
   e.dead = false;
   e.hp = e.maxHp;
   e.x = e.spawnX;
@@ -2654,11 +2810,17 @@ function respawnEnemy(e) {
   e.flash = 0;
   e.wp = 0;
   e.waitT = e.beh === 'hold' ? 9999 : 1;
-  setEnemyFlash(e, 0);
-  e.root.position.set(e.x, 0, e.z);
-  e.root.rotation.y = 0;
+  e.deathT = 0; e.deathFall = 0; e.deathSink = 0;
+  e.spawnK = 1;
   e.current = '';
-  playEnemyAction(e, 'Idle', 0.01);
+  setEnemyFlash(e, 0);
+  e.root.visible = true;
+  e.root.rotation.set(0, 0, 0);
+  e.root.position.set(e.x, 0, e.z);
+  e.root.scale.setScalar(1);
+  if (e.mixer) e.mixer.stopAllAction();
+  playEnemyAction(e, 'Pick Up', 0.05);
+  spawnRespawnFx(e.x, e.z, 0xffc47a);
 }
 
 function turnToward(a, b, maxStep) {
@@ -2722,20 +2884,215 @@ function applyEnemyHit(e, dmg, isHead, point) {
   if (e.hp <= 0) {
     e.hp = 0;
     e.dead = true;
+    e.deathT = 2.2;
+    e.deathFall = 0;
+    e.deathSink = 0;
     e.bar.group.visible = false;
     e.flashSprite.visible = false;
-    playEnemyAction(e, 'Death', 0.12, true);
+    playEnemyAction(e, 'Death', 0.1, true);
+    // Small death burst: a few sparks, a puff of dust, and a short flash.
+    spawnDeathBurst(e.x, e.y, e.z, e.zombie ? 0xa8e66a : 0xff8a4a);
     const left = enemies.filter((x) => !x.dead).length;
-    if (e.sandbox) {
+    if (e.zombie) {
+      zombieKills += 1;
+      waveKilled += 1;
+      e.respawn = 99999;
+      const tag = isHead ? 'Headshot! Zombie down.' : 'Zombie down.';
+      if (left === 0 || zombieKills % 3 === 0) showToast(`${tag} ${left} left.`, 1200);
+    } else if (e.sandbox) {
       sandboxKills += 1;
-      e.respawn = sandbox.botsRespawn ? 5.0 : 99999;
+      e.respawn = sandbox.botsRespawn ? 10.0 : 99999;
       showToast(isHead ? `Headshot! Bot down. ${left} left.` : `Bot down. ${left} left.`, 1400);
-      if (left === 0) showToast(sandbox.botsRespawn ? 'Range clear! Bots return in 5 seconds.' : 'Range clear! All bots are down.', 2400);
+      if (left === 0) showToast(sandbox.botsRespawn ? 'Range clear! Bots return in 10 seconds.' : 'Range clear! All bots are down.', 2400);
     } else {
-      e.respawn = 16;
+      e.respawn = 10;
       showToast(isHead ? `Headshot! Hostile down. ${left} left.` : `Hostile down. ${left} left.`, 1400);
-      if (left === 0) showToast('Area clear! Hostiles return in 16 seconds.', 2600);
+      if (left === 0) showToast('Area clear! Hostiles return in 10 seconds.', 2600);
     }
+  }
+}
+
+function updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist) {
+  if (e.zStagger > 0) e.zStagger -= dt;
+  const toYaw = Math.atan2(dx, dz);
+  if (e.zWind > 0) {
+    // Melee windup: freeze, then swipe if the player is still close.
+    e.zWind -= dt;
+    e.yaw = turnToward(e.yaw, toYaw, dt * 2.2);
+    if (e.zWind <= 0 && playerAlive && dist < 2.25) {
+      applyPlayerDamage(e.zDmg);
+      e.zAtk = 0.5;
+    }
+    return;
+  }
+  if (e.zAtk > 0) {
+    e.zAtk -= dt;
+    e.yaw = turnToward(e.yaw, toYaw, dt * 4);
+    if (dist > 1.95 && playerAlive) {
+      const sp = e.zSpeed * dt;
+      const side = Math.sin(elapsed * 1.3 + e.id) * 0.35;
+      const sx = dx / Math.max(0.001, dist) + (-dz / Math.max(0.001, dist)) * side;
+      const sz = dz / Math.max(0.001, dist) + (dx / Math.max(0.001, dist)) * side;
+      const sl = Math.hypot(sx, sz) || 1;
+      const moved = enemyStep(e, (sx / sl) * sp, (sz / sl) * sp, px, pz, 1.55);
+      playEnemyAction(e, moved ? 'Walk' : 'Fight Idle', 0.22);
+    } else {
+      playEnemyAction(e, 'Fight Idle', 0.2);
+    }
+    return;
+  }
+  if (!playerAlive) {
+    playEnemyAction(e, 'Idle', 0.25);
+    return;
+  }
+  e.yaw = turnToward(e.yaw, toYaw, dt * 4.2);
+  if (dist <= 1.9) {
+    e.zWind = 0.38;
+    playEnemyAction(e, 'Punch', 0.08, true);
+    return;
+  }
+  const sp = e.zSpeed * dt;
+  let vx = dx / Math.max(0.001, dist), vz = dz / Math.max(0.001, dist);
+  // Slide around obstacles by trying side steps when blocked.
+  e.zSideT -= dt;
+  if (e.zSideT <= 0) { e.zSideT = 0.9 + Math.random() * 0.9; e.zSide = Math.random() < 0.5 ? -1 : 1; }
+  const side = 0.4 * e.zSide;
+  let sx = vx + -vz * side, sz = vz + vx * side;
+  const sl = Math.hypot(sx, sz) || 1;
+  sx = (sx / sl) * sp; sz = (sz / sl) * sp;
+  let moved = e.zStagger <= 0 && enemyStep(e, sx, sz, px, pz, 1.25);
+  if (!moved && e.zStagger <= 0) {
+    e.zSide *= -1;
+    moved = enemyStep(e, (vx + vz * 0.6 * e.zSide) * sp, (vz - vx * 0.6 * e.zSide) * sp, px, pz, 1.25);
+  }
+  playEnemyAction(e, moved ? 'Walk' : 'Fight Idle', 0.25);
+}
+
+function applyZombieStats(e, hp, dmg, speed) {
+  e.zombie = true;
+  e.maxHp = Math.max(1, Math.round(hp));
+  e.hp = e.maxHp;
+  e.zDmg = dmg;
+  e.zSpeed = speed;
+  e.beh = 'rush';
+  e.sight = 60;
+  e.alerted = true;
+  e.sandbox = false;
+}
+
+function pickZombieSpawn(existing) {
+  const list = currentMapSpawns.length ? currentMapSpawns : [{ x: 0, z: 0, patrol: [[0, 0]] }];
+  for (let tries = 0; tries < list.length; tries++) {
+    const s = list[(zombieSerial + tries) % list.length];
+    const farFromPlayer = Math.hypot(s.x - player.pos.x, s.z - player.pos.z) > 6.5;
+    const farFromExisting = existing.every((e) => e.dead || Math.hypot(e.x - s.x, e.z - s.z) > 1.6);
+    if (farFromPlayer && farFromExisting) { zombieSerial += tries + 1; return s; }
+  }
+  zombieSerial += 1;
+  return list[zombieSerial % list.length];
+}
+
+function reviveZombie(e, def, stats) {
+  e.spawnX = def.x; e.spawnZ = def.z; e.x = def.x; e.z = def.z;
+  e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
+  e.dead = false;
+  e.respawn = 0;
+  e.deathT = 0; e.deathFall = 0; e.deathSink = 0;
+  e.hitT = 0; e.flash = 0; e.zAtk = 0.7; e.zWind = 0; e.zStagger = 0; e.zSideT = 0;
+  e.spawnK = 1;
+  e.current = '';
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  e.root.visible = true;
+  e.root.rotation.set(0, 0, 0);
+  e.root.position.set(e.x, 0, e.z);
+  e.root.scale.setScalar(1);
+  if (e.mixer) e.mixer.stopAllAction();
+  setEnemyFlash(e, 0);
+  e.bar.group.visible = false;
+  playEnemyAction(e, 'Pick Up', 0.05);
+  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+}
+
+function spawnZombieAtNext(stats) {
+  const def = pickZombieSpawn(enemies);
+  const dead = enemies.find((e) => e.dead && e.zombie && !e.root.visible) || enemies.find((e) => e.dead && e.zombie);
+  if (dead) { reviveZombie(dead, def, stats); return dead; }
+  zombieSerial += 1;
+  const e = createEnemy(def, 500 + zombieSerial, false, true);
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
+  e.spawnK = 1;
+  e.root.position.set(e.x, -0.9, e.z);
+  e.root.scale.setScalar(0.75);
+  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+  playEnemyAction(e, 'Pick Up', 0.05);
+  return e;
+}
+
+function setupZombieMode() {
+  enemyRoot = new THREE.Group();
+  enemyRoot.name = 'Enemies';
+  scene.add(enemyRoot);
+  enemies.length = 0;
+  zombieKills = 0; zombieSerial = 0;
+  wave = 0; waveTotal = 0; waveSpawned = 0; waveKilled = 0;
+  waveActive = false; waveBreak = 1.2; waveSpawnT = 0;
+  endlessT = -6; endlessNext = 1.0;
+}
+
+function startWave(n) {
+  const p = waveParams(n);
+  wave = n; waveTotal = p.count; waveHp = p.hp; waveDmg = p.dmg; waveSpeed = p.speed; waveMaxAlive = p.maxAlive;
+  waveSpawned = 0; waveKilled = 0; waveSpawnT = 0; waveBreak = 0; waveActive = true;
+  const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
+  showToast(`${tag} ${n} · ${p.count} ZOMBIES INCOMING`, 2400);
+  spawnWaveZombies();
+}
+
+function spawnWaveZombies() {
+  const alive = enemies.filter((e) => e.zombie && !e.dead).length;
+  let canAdd = waveMaxAlive - alive;
+  while (waveSpawned < waveTotal && canAdd > 0) {
+    spawnZombieAtNext({ hp: waveHp, dmg: waveDmg, speed: waveSpeed });
+    waveSpawned += 1;
+    canAdd -= 1;
+  }
+}
+
+function updateGameModes(dt) {
+  if (!started || !isZombieMode()) return;
+  if (gameMode === 'endless') {
+    endlessT += dt;
+    const tier = Math.max(0, Math.floor(endlessT / 45));
+    const cap = Math.min(16, 4 + tier);
+    const alive = enemies.filter((e) => e.zombie && !e.dead).length;
+    endlessNext -= dt;
+    if (alive < cap && endlessNext <= 0) {
+      spawnZombieAtNext({ hp: 70 + tier * 20, dmg: 7 + tier * 1.6, speed: Math.min(2.3, 1.15 + tier * 0.05) });
+      endlessNext = alive < 2 ? 0.8 : 1.7 + Math.random() * 1.1;
+    }
+    return;
+  }
+  if (waveBreak > 0) {
+    waveBreak -= dt;
+    if (waveBreak <= 0) { waveBreak = 0; startWave(wave + 1); }
+    return;
+  }
+  if (!waveActive) return;
+  waveSpawnT -= dt;
+  const alive = enemies.filter((e) => e.zombie && !e.dead).length;
+  if (waveSpawned < waveTotal && alive < waveMaxAlive && waveSpawnT <= 0) {
+    spawnZombieAtNext({ hp: waveHp, dmg: waveDmg, speed: waveSpeed });
+    waveSpawned += 1;
+    waveSpawnT = 0.6;
+  }
+  if (waveKilled >= waveTotal && waveSpawned >= waveTotal) {
+    waveActive = false;
+    const bonus = gameMode === 'nightmare' ? 35 : 25;
+    player.hp = Math.min(player.maxHp, player.hp + bonus);
+    waveBreak = 2.8;
+    const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
+    showToast(`${tag} ${wave} CLEAR! +${bonus} HP · next wave coming up...`, 2800);
   }
 }
 
@@ -2753,14 +3110,58 @@ function updateEnemies(dt) {
       if (e.flashT <= 0) e.flashSprite.visible = false;
     }
     if (e.dead) {
-      e.respawn -= dt;
-      if (e.respawn <= 0) respawnEnemy(e);
+      // Death animation: fall over, then sink and hide. Respawn later plays the rise animation.
+      if (e.deathT > 0) {
+        if (e.mixer) e.mixer.update(dt);
+        e.deathT -= dt;
+        const k = Math.min(1, e.deathFall + dt / 0.5);
+        e.deathFall = k;
+        const ease = 1 - Math.pow(1 - k, 3);
+        e.root.rotation.x = -ease * 1.42;
+        let py = ease * 0.22;
+        if (e.deathT < 0.75) {
+          e.deathSink = Math.min(1, e.deathSink + dt / 0.7);
+          py -= e.deathSink * 1.1;
+          if (e.deathT <= 0 || e.deathSink >= 1) {
+            e.deathT = 0;
+            e.root.visible = false;
+            e.deathSink = 1;
+            py = 0;
+          }
+        }
+        e.root.position.y = py;
+      }
       e.bar.group.visible = false;
+      if (e.respawn > 0 && e.respawn < 9000) {
+        e.respawn -= dt;
+        if (e.respawn <= 0) respawnEnemy(e);
+      }
       continue;
     }
     e.mixer.update(dt);
     const dx = px - e.x, dz = pz - e.z;
     const dist = Math.hypot(dx, dz);
+    if (e.spawnK > 0) {
+      // Respawn animation: rise from the ground and grow back to full size.
+      e.spawnK = Math.max(0, e.spawnK - dt / 0.7);
+      const k = 1 - e.spawnK;
+      e.root.position.set(e.x, -0.9 * (1 - k), e.z);
+      e.root.rotation.set(0, e.yaw, 0);
+      e.root.scale.setScalar(0.75 + 0.25 * k);
+      e.bar.group.visible = false;
+      if (e.spawnK <= 0) {
+        e.root.position.y = 0;
+        e.root.scale.setScalar(1);
+        playEnemyAction(e, 'Idle', 0.15);
+      }
+      continue;
+    }
+    if (e.zombie) {
+      updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist);
+      e.root.position.set(e.x, 0, e.z);
+      e.root.rotation.set(0, e.yaw, 0);
+      continue;
+    }
     e.bar.group.position.set(e.x, e.y + 2.06, e.z);
     e.bar.group.quaternion.copy(camera.quaternion);
     e.bar.group.visible = dist < 34 && (e.hp < e.maxHp || e.alerted || dist < 18);
@@ -3054,6 +3455,11 @@ function lockLandscape() {
 function updateEnterLabel() {
   if (!assetsReady) return;
   const name = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name;
+  if (isZombieMode()) {
+    const tag = gameMode === 'nightmare' ? 'Start Nightmare on' : gameMode === 'endless' ? 'Start Zombie Endless on' : 'Start Zombie Waves on';
+    enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `${tag} ${name}`);
+    return;
+  }
   enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `Enter ${name}`);
 }
 
@@ -3220,6 +3626,11 @@ function triggerEmote(name, loop = false) {
   } else {
     emote = { name, loop: !!loop };
   }
+  if (!emote || emote.name !== 'Sitting On Ground') stopMeditation();
+  else {
+    meditating = true;
+    document.body.classList.add('meditating');
+  }
   updateEmoteButtons();
 }
 
@@ -3230,6 +3641,65 @@ function updateEmoteButtons() {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   if (btnEmotes) btnEmotes.classList.toggle('active', !!emote || emoteMenuOpen);
+  if (btnMeditate) btnMeditate.classList.toggle('active', meditating || (!!emote && emote.name === 'Sitting On Ground'));
+}
+
+function ensureMeditationAura() {
+  if (meditationAura) return meditationAura;
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.022, 6, 28),
+    new THREE.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  const inner = new THREE.Mesh(
+    new THREE.TorusGeometry(0.4, 0.014, 6, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffd699, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  );
+  inner.rotation.x = -Math.PI / 2;
+  ring.add(inner);
+  ring.visible = false;
+  scene.add(ring);
+  meditationAura = ring;
+  return ring;
+}
+function stopMeditation() {
+  meditating = false;
+  document.body.classList.remove('meditating');
+  if (btnMeditate) btnMeditate.classList.remove('active');
+  if (meditationAura) meditationAura.visible = false;
+}
+function triggerMeditation() {
+  if (!started || !player.grounded || player.downT > 0) return;
+  if (emote && emote.name === 'Sitting On Ground') {
+    emote = null;
+    stopMeditation();
+    updateEmoteButtons();
+    showToast('Stood up.', 1200);
+    return;
+  }
+  triggerEmote('Sitting On Ground', true);
+  if (emote && emote.name === 'Sitting On Ground') {
+    meditating = true;
+    document.body.classList.add('meditating');
+    updateEmoteButtons();
+    showToast('Meditating... press J or move to stand up.', 2400);
+  }
+}
+function updateMeditation(dt) {
+  if (meditating && (!emote || emote.name !== 'Sitting On Ground')) {
+    stopMeditation();
+    return;
+  }
+  if (btnMeditate) btnMeditate.classList.toggle('active', meditating || (!!emote && emote.name === 'Sitting On Ground'));
+  if (!meditating) return;
+  const aura = ensureMeditationAura();
+  aura.visible = true;
+  aura.position.set(player.pos.x, player.pos.y + 0.06, player.pos.z);
+  aura.rotation.y = elapsed * 0.4;
+  aura.scale.setScalar(1 + Math.sin(elapsed * 2.2) * 0.06);
+  aura.children[0].rotation.z = elapsed * 0.9;
+  // Slow breathing heals a little while sitting still.
+  if (player.hp > 0 && player.hp < player.maxHp) player.hp = Math.min(player.maxHp, player.hp + 10 * dt);
 }
 
 /* Emote chooser (B): works with keyboard, mouse, touch and controller. */
@@ -3302,7 +3772,9 @@ function updateAnimation(dt, moving, sprinting) {
     return;
   }
   if (!moving) {
-    playAction('Idle', { fade: 0.22 });
+    // Third person: raise the hands into a ready pose while the gun is held.
+    if (!view.first && weapon.drawn && weapon.holdK > 0.55) playAction('Fight Idle', { fade: 0.18 });
+    else playAction('Idle', { fade: 0.22 });
   } else if (sprinting) {
     playAction('Run', { fade: 0.16, timeScale: 1.0 });
   } else {
@@ -3328,6 +3800,7 @@ const KEY_ACTIONS = [
   { id: 'nextWeapon', label: 'Next weapon', key: 'KeyE' },
   { id: 'prevWeapon', label: 'Previous weapon', key: 'KeyQ' },
   { id: 'emotes', label: 'Emote menu', key: 'KeyB' },
+  { id: 'meditate', label: 'Meditate', key: 'KeyJ' },
   { id: 'maps', label: 'Map menu', key: 'KeyP' },
   { id: 'respawn', label: 'Respawn', key: 'KeyT' },
   { id: 'hud', label: 'Show / hide HUD', key: 'KeyH' },
@@ -3806,6 +4279,9 @@ function releaseTouchControls() {
     touchFire = false;
     touchFireBtn.classList.remove('active');
   }
+  touchFireAim.active = false;
+  touchFireAim.id = null;
+  touchFireBtn.classList.remove('aiming');
   if (adsTouch) {
     adsTouch = false;
     touchAdsBtn.classList.remove('active');
@@ -3890,6 +4366,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === b.jump) queueJump();
   if (e.code === b.respawn) resetPlayer();
+  if (e.code === b.meditate) triggerMeditation();
   if (e.code === b.hud) hud.classList.toggle('hidden');
   if (e.code === b.mute) {
     const m = toggleMute();
@@ -3951,7 +4428,12 @@ document.addEventListener('pointerlockchange', () => {
 
 function applyLook(dx, dy, sens = 1) {
   if (settings.invertY) dy = -dy;
-  const adsSens = weapon.ads > 0.5 ? 0.6 : 1;
+  let adsSens = 1;
+  if (weapon.ads > 0.5) {
+    if (view.first && weapon.def.scope) adsSens = Math.max(0.24, camera.fov / Math.max(1, settings.fov)) * 0.9;
+    else if (view.first) adsSens = 0.72;
+    else adsSens = 0.62;
+  }
   const s = sens * adsSens;
   cam.yaw -= dx * 0.0025 * s;
   if (view.first) {
@@ -4038,6 +4520,14 @@ window.addEventListener('pointermove', (e) => {
       touchLook.y = e.clientY;
       applyLook(dx, dy, settings.touchSens);
     }
+    // FIRE drag-aim: slide the thumb while holding FIRE to turn the aim and the gun.
+    if (touchFireAim.active && e.pointerId === touchFireAim.id) {
+      const dx = e.clientX - touchFireAim.x;
+      const dy = e.clientY - touchFireAim.y;
+      touchFireAim.x = e.clientX;
+      touchFireAim.y = e.clientY;
+      applyLook(dx, dy, settings.touchSens * 1.15);
+    }
     return;
   }
   if (drag && e.pointerId === drag.id) {
@@ -4062,6 +4552,12 @@ function endPointer(e) {
     if (touchLook.active && e.pointerId === touchLook.id) {
       touchLook.active = false;
       touchLook.id = null;
+    }
+    if (touchFireAim.active && e.pointerId === touchFireAim.id) {
+      touchFireAim.active = false;
+      touchFireAim.id = null;
+      touchFire = false;
+      touchFireBtn.classList.remove('active', 'aiming');
     }
     return;
   }
@@ -4103,6 +4599,12 @@ if (btnEmotes) {
     btnEmotes.blur();
   });
 }
+if (btnMeditate) {
+  btnMeditate.addEventListener('click', () => {
+    triggerMeditation();
+    btnMeditate.blur();
+  });
+}
 if (emoteMenuEl) {
   emoteMenuEl.addEventListener('pointerdown', (e) => {
     if (e.target === emoteMenuEl) closeEmoteMenu();
@@ -4139,31 +4641,46 @@ if (isTouch) {
     sprintTouch = !sprintTouch;
     touchSprint.classList.toggle('active', sprintTouch);
   });
-  touchFireBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    touchFire = true;
-    touchFireBtn.classList.add('active');
-    if (!weapon.drawn) toggleHolster();
-  });
-  const endFire = (e) => {
-    e.preventDefault();
-    touchFire = false;
-    touchFireBtn.classList.remove('active');
-  };
-  touchFireBtn.addEventListener('pointerup', endFire);
-  touchFireBtn.addEventListener('pointercancel', endFire);
-  touchFireBtn.addEventListener('pointerleave', endFire);
-  touchAdsBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    adsTouch = !adsTouch;
-    touchAdsBtn.classList.toggle('active', adsTouch);
-  });
 }
+
+// FIRE / ADS buttons use pointer events, so drag-aim also works on touch laptops and test browsers.
+touchFireBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  touchFire = true;
+  touchFireBtn.classList.add('active');
+  touchFireAim.active = true;
+  touchFireAim.id = e.pointerId;
+  touchFireAim.x = e.clientX;
+  touchFireAim.y = e.clientY;
+  touchFireBtn.classList.add('aiming');
+  try { touchFireBtn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  if (!weapon.drawn) toggleHolster();
+});
+const endFire = (e) => {
+  e.preventDefault();
+  touchFire = false;
+  touchFireBtn.classList.remove('active', 'aiming');
+  if (touchFireAim.id === e.pointerId || e.type === 'pointercancel') {
+    touchFireAim.active = false;
+    touchFireAim.id = null;
+  }
+};
+touchFireBtn.addEventListener('pointerup', endFire);
+touchFireBtn.addEventListener('pointercancel', endFire);
+touchAdsBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  adsTouch = !adsTouch;
+  touchAdsBtn.classList.toggle('active', adsTouch);
+});
 
 enterBtn.addEventListener('click', () => {
   if (!assetsReady || started) return;
+  if (isZombieMode() && selectedMapId === 'compound') {
+    selectedMapId = 'sandbox';
+    loadMap('sandbox');
+  }
   if (settings.randomize) {
-    const pool = MAP_IDS.filter((m) => m !== currentMapId);
+    const pool = MAP_IDS.filter((m) => m !== currentMapId && (!isZombieMode() || m !== 'compound'));
     const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
     selectedMapId = pick;
     if (pick !== currentMapId) loadMap(pick);
@@ -4186,7 +4703,12 @@ enterBtn.addEventListener('click', () => {
   requestLock();
   canvas.focus({ preventScroll: true });
   if (mixer) playAction('Idle', { fade: 0.1 });
-  showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
+  if (isZombieMode()) {
+    const modeToast = gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher.';
+    showToast(modeToast, 6000);
+  } else {
+    showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
+  }
   window.__nightfall.started = true;
 });
 
@@ -4197,9 +4719,24 @@ for (const c of mapCards) {
       saveSettings();
       applySettings();
     }
+    if (isZombieMode() && c.dataset.map === 'compound') {
+      showToast('Sector 7 has no room for a horde. Zombie modes use Sandbox Yard.', 2400);
+      return;
+    }
     selectedMapId = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
     if (selectedMapId !== currentMapId) loadMap(selectedMapId);
     updateMapUi();
+  });
+}
+for (const c of modeCards) {
+  c.addEventListener('click', () => {
+    if (!GAME_MODES[c.dataset.mode]) return;
+    gameMode = c.dataset.mode;
+    saveGameMode();
+    if (isZombieMode() && selectedMapId === 'compound') selectedMapId = 'sandbox';
+    if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+    updateMapUi();
+    c.blur();
   });
 }
 if (btnMap) {
@@ -4411,11 +4948,14 @@ function updateCamera(dt, sprinting) {
     const targetFov = weapon.drawn && weapon.def.type === 'gun' ? THREE.MathUtils.lerp(base, weapon.def.adsFov, ads) : base;
     cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 10, dt);
   } else {
-    const shoulder = weapon.drawn && !emoteMenuOpen ? 0.42 : 0;
-    const dist = weapon.drawn ? THREE.MathUtils.lerp(cam.dist, Math.min(cam.dist, 2.6), ads) : cam.dist;
+    const useGun = weapon.drawn && weapon.def.type === 'gun';
+    const shoulder = weapon.drawn && !emoteMenuOpen ? 0.42 + ads * 0.16 : 0;
+    // Aiming zooms the third-person camera in toward the held gun.
+    const adsDist = weapon.def.id === 'sniper' ? 1.5 : 2.0;
+    const dist = weapon.drawn ? THREE.MathUtils.lerp(cam.dist, Math.min(cam.dist, adsDist), ads) : cam.dist;
     const rx = Math.cos(cam.yaw);
     const rz = -Math.sin(cam.yaw);
-    desiredTarget.set(player.pos.x + rx * shoulder, player.pos.y + 1.42, player.pos.z + rz * shoulder);
+    desiredTarget.set(player.pos.x + rx * shoulder + Math.sin(cam.yaw) * ads * 0.22, player.pos.y + 1.42 - ads * 0.04, player.pos.z + rz * shoulder + Math.cos(cam.yaw) * ads * 0.22);
     cam.target.lerp(desiredTarget, 1 - Math.exp(-11 * dt));
     const cp = Math.cos(cam.pitch);
     const sp = Math.sin(cam.pitch);
@@ -4441,8 +4981,9 @@ function updateCamera(dt, sprinting) {
     if (camera.position.y < minY) camera.position.y = minY;
     camera.lookAt(cam.target);
     const base = 58 + (settings.fov - 60) + (sprinting ? 6 : 0);
-    const targetFov = weapon.drawn && weapon.def.type === 'gun' ? THREE.MathUtils.lerp(base, 46, ads) : base;
-    cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 6, dt);
+    const adsFov = Math.max(30, (weapon.def.adsFov || 46) + 4);
+    const targetFov = useGun ? THREE.MathUtils.lerp(base, adsFov, ads) : base;
+    cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 8, dt);
   }
   if (view.shake > 0.001) {
     const s = view.shake;
@@ -4512,7 +5053,16 @@ function updateHud(dt, moving, sprinting) {
   }
   if (missionText) {
     let txt;
-    if (currentMapId === 'sandbox') {
+    if (isZombieMode()) {
+      const alive = enemies.filter((e) => e.zombie && !e.dead).length;
+      if (gameMode === 'endless') {
+        const tier = Math.max(0, Math.floor(Math.max(0, endlessT) / 45));
+        txt = `ENDLESS · KILLS ${zombieKills} · LEVEL ${tier + 1} · ALIVE ${alive}`;
+      } else {
+        const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
+        txt = !waveActive && wave > 0 ? `${tag} ${wave} CLEAR · NEXT IN ${Math.max(0, waveBreak).toFixed(1)}s` : `${tag} ${Math.max(1, wave)} · ALIVE ${alive} · LEFT ${Math.max(0, waveTotal - waveKilled)}`;
+      }
+    } else if (currentMapId === 'sandbox') {
       const alive = enemies.filter((e) => !e.dead).length;
       const dAll = targets.filter((t) => t.dummy);
       const dUp = dAll.filter((t) => !t.down).length;
@@ -4693,9 +5243,11 @@ function renderFrame(dt) {
   updateCamera(dt, sprinting);
   camera.updateMatrixWorld(true);
   if (playerRoot) playerRoot.updateMatrixWorld(true);
+  updateGameModes(dt);
   updateEnemies(dt);
   updateWeapons(dt);
   updateEffects(dt);
+  updateMeditation(dt);
   updateDust(dt);
   updateSun();
   skyMesh.position.copy(camera.position);
@@ -4909,6 +5461,60 @@ window.__nightfall = {
   },
   setPlayerHp(n) {
     player.hp = THREE.MathUtils.clamp(n, 0, player.maxHp);
+  },
+  setMode(m) {
+    if (!GAME_MODES[m]) return false;
+    gameMode = m;
+    saveGameMode();
+    let target = currentMapId;
+    if (isZombieMode() && target === 'compound') target = 'sandbox';
+    selectedMapId = target;
+    loadMap(target);
+    updateMapUi();
+    return true;
+  },
+  getMode() { return gameMode; },
+  getModeState() {
+    return {
+      mode: gameMode, zombie: isZombieMode(), map: currentMapId,
+      wave, waveActive, waveBreak: +waveBreak.toFixed(2), waveTotal, waveSpawned, waveKilled,
+      waveHp, waveDmg, waveSpeed, waveMaxAlive,
+      nextWave: isZombieMode() && gameMode !== 'endless' ? waveParams(waveActive ? wave : wave + 1) : null,
+      endlessT: +endlessT.toFixed(1), endlessCap: Math.min(16, 4 + Math.max(0, Math.floor(endlessT / 45))), kills: zombieKills,
+      zombies: enemies.filter((e) => e.zombie).map((e) => ({ hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead, x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible, dmg: e.zDmg, speed: +e.zSpeed.toFixed(2) })),
+      bots: enemies.filter((e) => !e.zombie).map((e) => ({ hp: Math.round(e.hp), dead: e.dead, respawn: +e.respawn.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), tiltX: +e.root.rotation.x.toFixed(2), y: +e.root.position.y.toFixed(2), visible: e.root.visible })),
+    };
+  },
+  damageEnemy(i, dmg = 999, head = false) {
+    const e = enemies[i];
+    if (!e) return false;
+    applyEnemyHit(e, dmg, head, null);
+    return true;
+  },
+  getThirdGunState() {
+    const tm = thirdModels[weapon.index];
+    const inHand = weapon.holdK > 0.15 || view.first;
+    return {
+      firstPerson: view.first, drawn: weapon.drawn, holdK: +weapon.holdK.toFixed(2), inHand,
+      parent: tm && gunHolder && tm.parent === gunHolder ? 'hand' : tm && backHolder && tm.parent === backHolder ? 'back' : 'none',
+      gunHolderVisible: !!(gunHolder && gunHolder.visible), backVisible: !!(backHolder && backHolder.visible),
+      slungVisible: !!(slungRifle && slungRifle.visible), slungFound: !!slungRifle,
+      ads: +weapon.ads.toFixed(2), fov: +camera.fov.toFixed(1), camDist: +camera.position.distanceTo(cam.target).toFixed(2),
+      scoped: document.body.classList.contains('scoped'), viewRootVisible: !!(viewRoot && viewRoot.visible),
+    };
+  },
+  getMeditationState() {
+    return {
+      meditating, emote: emote ? emote.name : null, loop: !!(emote && emote.loop), clip: currentClipName,
+      auraVisible: !!(meditationAura && meditationAura.visible), bodyClass: document.body.classList.contains('meditating'),
+      hp: Math.round(player.hp),
+    };
+  },
+  getTouchAimState() {
+    return {
+      active: touchFireAim.active, id: touchFireAim.id, x: +touchFireAim.x.toFixed(1), y: +touchFireAim.y.toFixed(1),
+      touchFire, yaw: +player.yaw.toFixed(3), fpPitch: +view.fpPitch.toFixed(3), ads: +weapon.ads.toFixed(2), aimingClass: touchFireBtn.classList.contains('aiming'),
+    };
   },
 };
 

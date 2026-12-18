@@ -92,6 +92,8 @@ function mats() {
     glove: std(0x1c1e22, 0.05, 0.86),
     glovePad: std(0x2c3038, 0.1, 0.7),
     sleeve: std(0x4c5238, 0.05, 0.88),
+    rubber: std(0x1e2126, 0.04, 0.94),
+    tritium: std(0x9ff2c4, 0.0, 0.3, { emissive: 0x3dff9c, emissiveIntensity: 1.3 }),
     reticle: new THREE.MeshBasicMaterial({ color: 0xff3a2a, toneMapped: false }),
   };
   return MATS;
@@ -166,6 +168,17 @@ function buildM4(g, M) {
   const m4Slide = new THREE.Group();
   addBox(m4Slide, M.steel, 0.008, 0.022, 0.07, 0.03, 0.07, 0.02);
   g.add(m4Slide);
+  // extra detail: side rail panels, rubber foregrip rings, stock holes, sling swivel, tritium front dot, mag base pad
+  addBox(g, M.darkSteel, 0.006, 0.034, 0.22, 0.031, 0.04, -0.32);
+  addBox(g, M.darkSteel, 0.006, 0.034, 0.22, -0.031, 0.04, -0.32);
+  for (let i = 0; i < 3; i++) addCyl(g, M.rubber, 0.019, 0.012, 0, -0.02, -0.285 - i * 0.026, Math.PI / 2, 0, 0, 12);
+  for (let i = 0; i < 3; i++) addBox(g, M.rubber, 0.036, 0.022, 0.004, 0, 0.045 + (i - 1) * 0.024, 0.335);
+  const m4Sling = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0035, 6, 12), M.steel);
+  m4Sling.position.set(0.028, -0.02, 0.16);
+  g.add(m4Sling);
+  addCyl(g, M.tritium, 0.0035, 0.012, 0, 0.15, -0.527, Math.PI / 2, 0, 0, 8);
+  addBox(g, M.black, 0.036, 0.014, 0.07, 0, -0.212, -0.082, 0.34);
+  addBox(g, M.steel, 0.02, 0.008, 0.032, 0, 0.058, 0.18);
   g.userData.parts = { slide: m4Slide };
   return [0, 0.045, -0.80];
 }
@@ -199,6 +212,14 @@ function buildAK(g, M) {
   const akSlide = new THREE.Group();
   addBox(akSlide, M.steel, 0.008, 0.02, 0.06, 0.028, 0.065, 0.0);
   g.add(akSlide);
+  // extra detail: sight leaf notches, side rail plate, tritium front dot, gas block, butt plate ribs, bayonet lug
+  for (let i = 0; i < 4; i++) addBox(g, M.steel, 0.018, 0.006, 0.008, 0, 0.112, -0.50 + i * 0.03);
+  addBox(g, M.gunmetal, 0.006, 0.034, 0.11, 0.026, 0.05, 0.02);
+  addCyl(g, M.tritium, 0.0035, 0.012, 0, 0.158, -0.641, Math.PI / 2, 0, 0, 8);
+  addBox(g, M.gunmetal, 0.03, 0.036, 0.04, 0, 0.082, -0.50);
+  for (let i = 0; i < 3; i++) addBox(g, M.rubber, 0.034, 0.016, 0.004, 0, -0.02 + (i - 1) * 0.028, 0.432, -0.12);
+  addBox(g, M.steel, 0.012, 0.02, 0.03, 0, 0.022, -0.69);
+  addCyl(g, M.steel, 0.004, 0.03, 0.026, 0.03, 0.08, 0, 0, Math.PI / 2, 8);
   g.userData.parts = { slide: akSlide };
   return [0, 0.045, -0.76];
 }
@@ -228,6 +249,16 @@ function buildMP5(g, M) {
   const mp5Slide = new THREE.Group();
   addCyl(mp5Slide, M.steel, 0.009, 0.05, 0.04, 0.085, -0.16, 0, 0, Math.PI / 2);
   g.add(mp5Slide);
+  // extra detail: handguard fins, front sling ring, magwell flare, selector switch, trigger, rubber butt pad
+  for (let i = 0; i < 3; i++) addBox(g, M.black, 0.066, 0.012, 0.018, 0, 0.005, -0.19 - i * 0.045);
+  const mp5Ring = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0035, 6, 12), M.steel);
+  mp5Ring.position.set(0, 0.105, -0.415);
+  g.add(mp5Ring);
+  addBox(g, M.gunmetal, 0.05, 0.018, 0.03, 0, -0.01, -0.072);
+  addCyl(g, M.steel, 0.007, 0.024, 0.028, 0.02, 0.07, 0, 0, Math.PI / 2, 8);
+  addBox(g, M.steel, 0.008, 0.014, 0.03, 0, -0.036, 0.045, 0.25);
+  addBox(g, M.rubber, 0.036, 0.084, 0.01, 0, 0.015, 0.401);
+  addBox(g, M.black, 0.02, 0.02, 0.03, 0, 0.108, -0.11);
   g.userData.parts = { slide: mp5Slide };
   return [0, 0.04, -0.56];
 }
@@ -257,6 +288,19 @@ function buildSPAS(g, M) {
   addCyl(pump, M.gunmetal, 0.008, 0.22, 0.03, 0.02, -0.32, Math.PI / 2, 0, 0);
   addCyl(pump, M.gunmetal, 0.008, 0.22, -0.03, 0.02, -0.32, Math.PI / 2, 0, 0);
   g.add(pump);
+  // extra detail: side shell saddle with four spare shells, ribbed top, sling loop, rubber butt pad, bead sight
+  addBox(g, M.rubber, 0.012, 0.06, 0.17, -0.036, 0.03, 0.03);
+  for (let i = 0; i < 4; i++) {
+    addCyl(g, M.brass, 0.012, 0.05, -0.045, 0.03, -0.03 + i * 0.04, 0, 0, 0, 10);
+    addCyl(g, M.redLens, 0.012, 0.014, -0.045, 0.012, -0.03 + i * 0.04, 0, 0, 0, 10);
+  }
+  for (let i = 0; i < 5; i++) addBox(g, M.gunmetal, 0.012, 0.008, 0.022, 0, 0.1, -0.6 + i * 0.06);
+  const spasRing = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0035, 6, 12), M.steel);
+  spasRing.position.set(0, -0.005, -0.2);
+  g.add(spasRing);
+  addBox(g, M.rubber, 0.038, 0.11, 0.012, 0, 0.018, 0.404);
+  addCyl(g, M.tritium, 0.004, 0.012, 0, 0.133, -0.722, Math.PI / 2, 0, 0, 8);
+  addCyl(g, M.steel, 0.008, 0.03, 0, 0.055, 0.29, 0, 0, Math.PI / 2, 8);
   g.userData.parts = { pump };
   return [0, 0.055, -0.76];
 }
@@ -301,6 +345,17 @@ function buildSniper(g, M) {
   knob.position.set(0.09, 0.045, 0.09);
   bolt.add(knob);
   g.add(bolt);
+  // extra detail: sunshade tube, parallax knob, scope ring bands, fluted barrel rings, bipod feet, rubber butt pad
+  addCyl(g, M.black, 0.043, 0.07, 0, 0.155, -0.315, Math.PI / 2, 0, 0, 20);
+  addCyl(g, M.lens, 0.037, 0.004, 0, 0.155, -0.348, Math.PI / 2, 0, 0, 20);
+  addCyl(g, M.black, 0.02, 0.035, -0.045, 0.175, 0.12, 0, 0, -Math.PI / 2, 12);
+  addCyl(g, M.darkSteel, 0.033, 0.018, 0, 0.155, -0.085, Math.PI / 2, 0, 0, 16);
+  addCyl(g, M.darkSteel, 0.033, 0.018, 0, 0.155, 0.02, Math.PI / 2, 0, 0, 16);
+  for (let i = 0; i < 4; i++) addCyl(g, M.darkSteel, 0.0145, 0.02, 0, 0.045, -0.34 - i * 0.1, Math.PI / 2, 0, 0, 10);
+  addBox(g, M.rubber, 0.022, 0.014, 0.04, 0.03, -0.062, -0.665);
+  addBox(g, M.rubber, 0.022, 0.014, 0.04, -0.03, -0.062, -0.665);
+  addBox(g, M.rubber, 0.052, 0.108, 0.012, 0, -0.012, 0.492);
+  addBox(g, M.steel, 0.01, 0.018, 0.03, 0, 0.03, 0.42);
   g.userData.parts = { bolt };
   return [0, 0.045, -0.93];
 }
@@ -319,6 +374,13 @@ function buildKnife(g, M) {
   addCyl(g, M.grip, 0.017, 0.13, 0, 0, 0.035, Math.PI / 2, 0, 0, 14);
   for (let i = 0; i < 3; i++) addCyl(g, M.black, 0.0185, 0.008, 0, 0, 0.0 + i * 0.035, Math.PI / 2, 0, 0, 14);
   addCyl(g, M.steel, 0.019, 0.022, 0, 0, 0.11, Math.PI / 2, 0, 0, 14);
+  // extra detail: spine serrations, fuller groove, lanyard hole, crossguard pins
+  for (let i = 0; i < 4; i++) addBox(g, M.darkSteel, 0.009, 0.01, 0.018, 0, 0.034, -0.09 - i * 0.032);
+  addBox(g, M.darkSteel, 0.0025, 0.006, 0.14, 0.0045, 0.014, -0.16);
+  const lanyard = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0028, 6, 12), M.darkSteel);
+  lanyard.position.set(0, 0, 0.132);
+  g.add(lanyard);
+  addCyl(g, M.steel, 0.003, 0.036, 0, 0.0, -0.052, 0, 0, Math.PI / 2, 8);
   return [0, 0, -0.34];
 }
 
@@ -340,6 +402,13 @@ function buildKarambit(g, M) {
   ring.position.set(0, 0, 0.128);
   g.add(ring);
   addBox(g, M.darkSteel, 0.026, 0.016, 0.02, 0, 0.0, -0.022);
+  // extra detail: pivot screw, blade fuller, finger guard lip
+  addCyl(g, M.steel, 0.006, 0.03, 0, 0.0, -0.022, 0, 0, Math.PI / 2, 10);
+  const fuller = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.0028, 5, 16, Math.PI * 0.65), M.darkSteel);
+  fuller.rotation.y = Math.PI / 2;
+  fuller.position.set(0, 0.05, -0.06);
+  g.add(fuller);
+  addBox(g, M.darkSteel, 0.022, 0.014, 0.024, 0, 0.02, 0.006, 0.35);
   return [0, 0.08, -0.15];
 }
 
