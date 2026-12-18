@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 /* the same shape as the Dune Outpost (group, collision, grid, lights). */
 /* ------------------------------------------------------------------ */
 
-export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins'];
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox'];
 
 const CELL = 0.25;
 const X0 = -28;
@@ -1321,6 +1321,215 @@ function buildRuins() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Map 7: Sandbox Yard — training range, arena, parkour and CQB shacks */
+/* ------------------------------------------------------------------ */
+function buildSandbox() {
+  const k = makeKit({
+    concrete: new THREE.MeshStandardMaterial({ color: 0x9aa1a8, roughness: 0.92 }),
+    concreteLt: new THREE.MeshStandardMaterial({ color: 0xc2c7cc, roughness: 0.9 }),
+    asphalt: new THREE.MeshStandardMaterial({ color: 0x3b4047, roughness: 0.88 }),
+    paint: new THREE.MeshStandardMaterial({ color: 0xe9e5d8, roughness: 0.8 }),
+    paintY: new THREE.MeshStandardMaterial({ color: 0xe0b23c, roughness: 0.8 }),
+    paintR: new THREE.MeshStandardMaterial({ color: 0xc24a3a, roughness: 0.8 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0xb6bcc3, roughness: 0.9 }),
+    wallDark: new THREE.MeshStandardMaterial({ color: 0x5c646d, roughness: 0.86 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x8a94a0, roughness: 0.4, metalness: 0.75 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x2c333d, roughness: 0.45, metalness: 0.8 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x9a6b3c, roughness: 0.86 }),
+    woodDark: new THREE.MeshStandardMaterial({ color: 0x4e3420, roughness: 0.88 }),
+    crate: new THREE.MeshStandardMaterial({ color: 0x5d6e3c, roughness: 0.85 }),
+    crateDark: new THREE.MeshStandardMaterial({ color: 0x3a4626, roughness: 0.88 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xb8402f, roughness: 0.55, metalness: 0.25 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x3562a8, roughness: 0.5, metalness: 0.35 }),
+    yellow: new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.6 }),
+    roof: new THREE.MeshStandardMaterial({ color: 0x474e57, roughness: 0.8, metalness: 0.2 }),
+    tire: new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: 0.92 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0x2a3442, roughness: 0.25, metalness: 0.2, emissive: 0xffc47a, emissiveIntensity: 1.5 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff0d0, roughness: 0.4, emissive: 0xffe2b0, emissiveIntensity: 2.8 }),
+    neonCyan: new THREE.MeshStandardMaterial({ color: 0x7fe6ff, roughness: 0.5, emissive: 0x52d6ff, emissiveIntensity: 2.2 }),
+    neonPink: new THREE.MeshStandardMaterial({ color: 0xff8fc0, roughness: 0.5, emissive: 0xff5a9e, emissiveIntensity: 2.2 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x8f9db0, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x5f6c7e, roughness: 1.0 }),
+  });
+  const { box, cyl, plane, solid, addSign, crate, barrel, barrier, tireStack, lampPost } = k;
+
+  // Ground and yard slab.
+  plane('concrete', 0, 0, 0, 64, 64);
+  plane('asphalt', 0, 0.012, -1, 46, 44);
+
+  // Perimeter walls with pillars and a top trim.
+  solid('wall', 0, -26.2, 53, 0.8, 3.2);
+  solid('wall', 0, 26.2, 53, 0.8, 3.2);
+  solid('wall', -26.2, 0, 0.8, 53, 3.2);
+  solid('wall', 26.2, 0, 0.8, 53, 3.2);
+  box('wallDark', 0, 0.35, -25.78, 52.4, 0.7, 0.06);
+  box('wallDark', 0, 0.35, 25.78, 52.4, 0.7, 0.06);
+  box('wallDark', -25.78, 0.35, 0, 0.06, 0.7, 52.4);
+  box('wallDark', 25.78, 0.35, 0, 0.06, 0.7, 52.4);
+  for (let i = -24; i <= 24; i += 8) {
+    for (const [x, z] of [[i, -25.8], [i, 25.8]]) {
+      if (Math.abs(i) < 1) continue;
+      box('wallDark', x, 1.7, z, 0.7, 3.4, 0.5);
+      box('yellow', x, 3.12, z, 0.72, 0.14, 0.52);
+    }
+    for (const [x, z] of [[-25.8, i], [25.8, i]]) {
+      if (Math.abs(i) < 1) continue;
+      box('wallDark', x, 1.7, z, 0.5, 3.4, 0.7);
+      box('yellow', x, 3.12, z, 0.52, 0.14, 0.72);
+    }
+  }
+
+  // ---- North half: 4-lane shooting range (x -12..12, z -8.6..-24) ----
+  for (const x of [-6, 0, 6]) {
+    solid('wallDark', x, -16.3, 0.34, 15.2, 1.05);
+    box('paintY', x, 1.08, -16.3, 0.38, 0.06, 15.2);
+  }
+  solid('wallDark', 0, -24.4, 25, 0.5, 3.4);
+  box('paintR', 0, 2.2, -24.12, 25, 0.16, 0.06);
+  box('paintY', 0, 0.3, -24.12, 25, 0.22, 0.06);
+  // Distance lines across the range lanes.
+  for (const z of [-11.5, -15.5, -19.5]) {
+    for (const x of [-9, -3, 3, 9]) box('paint', x, 0.03, z, 5.2, 0.02, 0.12);
+  }
+  // Shooting counters with ammo crates.
+  for (const x of [-9, -3, 3, 9]) {
+    solid('wood', x, -5.3, 3.0, 0.7, 1.02);
+    box('woodDark', x, 1.05, -5.3, 3.1, 0.07, 0.82);
+    box('metalDark', x - 0.9, 1.16, -5.3, 0.42, 0.22, 0.3);
+    box('yellow', x - 0.9, 1.28, -5.3, 0.3, 0.03, 0.2);
+  }
+  // Range floodlight rigs over the lanes.
+  for (const x of [-9, 9]) {
+    cyl('metalDark', x, 3.0, -24.0, 0.1, 6.0, 8);
+    box('metalDark', x, 6.0, -23.4, 0.1, 0.1, 1.3);
+    box('lamp', x, 5.9, -22.75, 0.7, 0.16, 0.36);
+    box('metalDark', x, 6.08, -22.75, 0.84, 0.06, 0.5);
+    k.lights.push({ x, y: 5.6, z: -22.4, color: 0xfff0d8, intensity: 20, distance: 26 });
+  }
+
+  // ---- Centre arena: raised pad + scattered cover (z -4..12) ----
+  solid('wallDark', 0, 4, 4.6, 4.6, 0.5);
+  box('paintY', 0, 0.52, 4, 4.2, 0.03, 0.16);
+  box('paintY', 0, 0.52, 4, 0.16, 0.03, 3.4);
+  box('neonCyan', 0, 0.52, 1.72, 4.6, 0.07, 0.08);
+  box('neonCyan', 0, 0.52, 6.28, 4.6, 0.07, 0.08);
+  solid('wallDark', 0, 7.1, 2.4, 1.1, 0.25);
+  crate('crate', 'crateDark', -7.4, 8.6, 1.1, 0, 0.2);
+  crate('crate', 'crateDark', -6.1, 9.0, 0.9, 0, -0.3);
+  crate('crate', 'crateDark', 7.6, 8.2, 1.0, 0, 0.1);
+  crate('crate', 'woodDark', 8.9, 8.5, 0.85, 0, -0.2);
+  crate('crate', 'crateDark', -8.2, 2.8, 1.05, 0, 0.35);
+  crate('crate', 'crateDark', 8.0, 1.2, 1.05, 0, -0.25);
+  crate('crate', 'woodDark', 9.2, 0.9, 0.8, 0, 0.4);
+  barrier('red', 'paint', -3.8, 10.4, 0.3);
+  barrier('red', 'paint', 4.2, -0.6, -0.25);
+  barrier('blue', 'paint', 11.8, 3.2, 1.2);
+  barrel('red', 'metalDark', 3.6, 10.6);
+  barrel('blue', 'metalDark', 4.24, 10.3);
+  barrel('yellow', 'metalDark', -2.2, -2.6);
+  barrel('red', 'metalDark', 12.6, -1.4);
+  tireStack(-12.4, 2.6);
+  tireStack(12.6, 11.2);
+  // Arena floodlight masts.
+  lampPost(-14.6, -3.6, 'lamp', true, { color: 0xfff0d8, intensity: 16, distance: 22 });
+  lampPost(14.6, -3.6, 'lamp', true, { color: 0xfff0d8, intensity: 16, distance: 22 });
+
+  // Spawn pad behind the arena.
+  plane('paintY', 0, 0.03, 20.6, 6.4, 0.14);
+  plane('paintY', 0, 0.03, 23.4, 6.4, 0.14);
+  plane('paintY', -3.2, 0.03, 22, 0.14, 2.8);
+  plane('paintY', 3.2, 0.03, 22, 0.14, 2.8);
+  addSign('DEPLOY', 0, 0.032, 22, 2.6, 0.65, 0, { w: 512, h: 128, bg: '#20242a', fg: '#ffd27a', border: '#ffb257' }).rotation.x = -Math.PI / 2;
+
+  // ---- East side: parkour gym (x 15..24, z 5..19) ----
+  solid('wallDark', 17.6, 16.4, 3.0, 2.6, 0.45);
+  box('neonCyan', 17.6, 0.48, 15.08, 3.0, 0.06, 0.08);
+  solid('wall', 20.4, 15.0, 2.6, 2.4, 0.9);
+  box('neonCyan', 20.4, 0.93, 13.78, 2.6, 0.06, 0.08);
+  solid('wallDark', 18.8, 11.8, 2.4, 2.4, 1.35);
+  box('neonPink', 18.8, 1.38, 10.58, 2.4, 0.06, 0.08);
+  solid('roof', 16.2, 12.6, 2.2, 2.2, 0.9);
+  solid('wall', 22.0, 9.2, 2.2, 2.7, 0.45);
+  box('neonPink', 22.0, 0.48, 7.83, 2.2, 0.06, 0.08);
+  lampPost(22.8, 18.6, 'lamp', true, { color: 0xfff0d8, intensity: 13, distance: 18 });
+
+  // ---- West side: CQB shacks (x -23..-15, z 5..19) ----
+  // Shack A.
+  solid('wood', -20, 6.6, 4.2, 0.3, 2.3);
+  solid('wood', -21.25, 11.5, 1.5, 0.3, 2.3);
+  solid('wood', -18.85, 11.5, 1.9, 0.3, 2.3);
+  solid('woodDark', -22, 9.05, 0.3, 5.2, 2.3);
+  solid('woodDark', -18, 7.45, 0.3, 1.6, 2.3);
+  solid('woodDark', -18, 10.5, 0.3, 1.7, 2.3);
+  box('roof', -20, 2.36, 9.05, 4.6, 0.14, 5.6);
+  box('neonCyan', -20, 2.26, 6.42, 3.2, 0.07, 0.06);
+  crate('crate', 'crateDark', -21.1, 8.2, 0.85);
+  // Shack B.
+  solid('woodDark', -20.2, 12.6, 4.0, 0.3, 2.3);
+  solid('woodDark', -20.2, 17.4, 4.0, 0.3, 2.3);
+  solid('wood', -22.2, 15, 0.3, 4.7, 2.3);
+  solid('wood', -18.2, 13.6, 0.3, 1.7, 2.3);
+  solid('wood', -18.2, 16.3, 0.3, 1.7, 2.3);
+  box('roof', -20.2, 2.36, 15, 4.4, 0.14, 5.0);
+  box('neonPink', -20.2, 2.26, 17.56, 3.0, 0.07, 0.06);
+  barrel('red', 'metalDark', -21.2, 16.4);
+  lampPost(-14.6, 18.6, 'lamp', true, { color: 0xfff0d8, intensity: 13, distance: 18 });
+
+  // ---- Signs ----
+  addSign('SANDBOX', 0, 4.5, -25.05, 10.5, 1.7, 0, { w: 1024, h: 160, bg: '#14171d', fg: '#ffe6bf', border: '#ffb257', font: '900 104px Inter, Arial, sans-serif' });
+  addSign('RANGE', -9, 2.75, -24.1, 3.0, 0.6, 0, { w: 512, h: 128, bg: '#20242a', fg: '#ffd27a', border: '#ffb257' });
+  addSign('PARKOUR', 25.65, 2.5, 12, 4.2, 0.8, -Math.PI / 2, { w: 512, h: 128, bg: '#20242a', fg: '#7fe6ff', border: '#52d6ff' });
+  addSign('CQB', -25.65, 2.5, 11, 2.6, 0.7, Math.PI / 2, { w: 512, h: 128, bg: '#20242a', fg: '#ff9fc8', border: '#ff5a9e' });
+  box('glass', 25.79, 2.0, 19, 0.06, 1.0, 5.0);
+  box('glass', -25.79, 2.0, 21, 0.06, 1.0, 4.0);
+  box('glass', 0, 2.9, 25.79, 8.0, 0.9, 0.06);
+
+  // ---- Skyline silhouettes outside the walls ----
+  box('skyDark', -40, 5, -44, 16, 10, 12, 0, true);
+  box('skyDark', -18, 4, -48, 14, 8, 10, 0, true);
+  box('sky', 10, 6.5, -46, 18, 13, 12, 0, true);
+  box('skyDark', 38, 5.5, -44, 16, 11, 12, 0, true);
+  box('skyDark', 44, 5, 4, 14, 10, 22, 0, true);
+  box('sky', -46, 5.5, 6, 16, 11, 20, 0, true);
+  box('skyDark', -42, 4.2, 42, 20, 8.4, 12, 0, true);
+  box('skyDark', 14, 4, 46, 26, 8, 12, 0, true);
+  box('lamp', -40, 10.3, -37.9, 3.6, 0.4, 0.1, 0, true);
+  box('lamp', 10, 13.2, -39.9, 4.2, 0.4, 0.1, 0, true);
+
+  const enemySpawns = [
+    { x: -14, z: 2, patrol: [[-14, 2], [-12, -2], [-16, -1]] },
+    { x: -8, z: 0.6, patrol: [[-8, 0.6], [-5, 2.2], [-9.6, 3.4]] },
+    { x: 8, z: 0.2, patrol: [[8, 0.2], [5.6, 3.2], [10, 4.6]] },
+    { x: 14, z: 1.6, patrol: [[14, 1.6], [12.2, -2.2], [15.6, 5.2]] },
+    { x: -12.6, z: 13.8, patrol: [[-12.6, 13.8], [-15.4, 14.2], [-13.4, 17.4]] },
+    { x: -9, z: 18.2, patrol: [[-9, 18.2], [-5.4, 19.6], [-11, 21.4]] },
+    { x: 9, z: 18.4, patrol: [[9, 18.4], [5.4, 20.2], [11.6, 19.6]] },
+    { x: 13.2, z: 7.4, patrol: [[13.2, 7.4], [14.6, 10.6], [13.8, 4.2]] },
+    { x: 0, z: 13.4, patrol: [[0, 13.4], [2.6, 15.6], [-2.6, 15.8]] },
+    { x: -4.6, z: 4.8, patrol: [[-4.6, 4.8], [-3.2, 6.8], [-5.4, 7.2]] },
+    { x: 4.8, z: 4.4, patrol: [[4.8, 4.4], [3.2, 6.6], [5.2, 7.2]] },
+    { x: 20.2, z: 20.8, patrol: [[20.2, 20.8], [17.4, 21.6], [22.4, 19.2]] },
+    { x: -20.4, z: 21.2, patrol: [[-20.4, 21.2], [-17.4, 20.2], [-22.4, 19.4]] },
+    { x: 10.4, z: -3.4, patrol: [[10.4, -3.4], [13.4, -4.4], [8.2, -2.6]] },
+    { x: -10.6, z: -3.4, patrol: [[-10.6, -3.4], [-13.6, -4.4], [-8.2, -2.6]] },
+    { x: 0, z: -2.8, patrol: [[0, -2.8], [2.2, -2.2], [-2.2, -2.2]] },
+    { x: 15.6, z: 21.6, patrol: [[15.6, 21.6], [12.6, 22.4], [18.4, 22.4]] },
+    { x: -13.4, z: 9.6, patrol: [[-13.4, 9.6], [-11.6, 11.4], [-14.6, 11.2]] },
+    { x: 14.4, z: 15.6, patrol: [[14.4, 15.6], [13.4, 18.4], [15.2, 13.6]] },
+    { x: 0, z: 24.2, patrol: [[0, 24.2], [-4.4, 24.4], [4.4, 24.4]] },
+  ];
+
+  return k.finish({
+    id: 'sandbox', name: 'Sandbox Yard', spawn: { x: 0, z: 20.6 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0xbccbd9, density: 0.0036 },
+    sunIntensity: 3.35, sunColor: 0xfff2dc, skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.02,
+    hemi: { sky: 0xbfd4ff, ground: 0x6a5a48, intensity: 0.86 },
+    fill: { color: 0x9fb8ff, intensity: 0.5 },
+  });
+}
+
 const extraCache = new Map();
 
 export function buildExtraMap(id) {
@@ -1330,6 +1539,7 @@ export function buildExtraMap(id) {
   else if (id === 'harbor') m = buildHarbor();
   else if (id === 'neon') m = buildNeon();
   else if (id === 'ruins') m = buildRuins();
+  else if (id === 'sandbox') m = buildSandbox();
   if (m) extraCache.set(id, m);
   return m;
 }

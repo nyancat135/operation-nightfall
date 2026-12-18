@@ -7,10 +7,11 @@ A low-poly third-person shooter demo for the browser. It runs on desktop, phone 
 
 ## What is in the game
 
-- 6 maps: Sector 7 (compound and shooting range), Dune Outpost, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins.
-- 5 guns (M4A1 Carbine, AK, shotgun, SMG, pistol) and 2 knives.
+- 7 maps: Sector 7 (compound and shooting range), Dune Outpost, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, and the Sandbox Yard.
+- Sandbox Yard: a custom training and fun map. Pick 0–20 bots, bot difficulty (easy, normal, hard), bot behaviour (patrol, hold, rush, mixed, passive), bot weapons, your loadout, move speed, health, respawn, time of day, weather, training dummies, low gravity and infinite ammo in the setup panel before you deploy. The setup is saved in your browser.
+- 5 guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives.
 - First-person and third-person view.
-- 6 hostile enemies per map (the compound is a training range with targets).
+- 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react.
 - Gamepad, keyboard/mouse and touch controls.
 - 36 emote animations.
 - "Randomized deploy" option: picks a random map and shuffles enemy positions.
@@ -82,7 +83,7 @@ Source layout:
 
 - `index.html` — page shell and start menu.
 - `src/main.js` — game loop, player, camera, HUD, settings, sky, effects.
-- `src/maps.js` — four procedural maps (Frost Ridge, Harbor Docks, Neon District, Jungle Ruins).
+- `src/maps.js` — five procedural maps (Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, Sandbox Yard).
 - `src/map2.js` — Dune Outpost map.
 - `src/weapons.js` — guns and knives.
 - `src/audio.js` — sound effects.

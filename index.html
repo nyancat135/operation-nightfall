@@ -84,8 +84,42 @@
                 <span class="map-tag">HOSTILES · 6 ENEMIES</span>
               </span>
             </button>
+            <button class="map-card map-card-sandbox" data-map="sandbox" type="button">
+              <span class="map-art sandbox" aria-hidden="true"></span>
+              <span class="map-info">
+                <span class="map-name">Sandbox Yard</span>
+                <span class="map-desc">Build your own match: bots, dummies, weapons, speed, weather and more.</span>
+                <span class="map-tag">CUSTOM · 0–20 BOTS · TRAINING RANGE · SANDBOX</span>
+              </span>
+            </button>
           </div>
           <div id="mapRandomNote" class="map-random-note hidden">RANDOM DEPLOY ON · a random map is picked when you enter · click a map to turn it off</div>
+
+          <div id="sandboxPanel" class="sandbox-panel hidden" aria-label="Sandbox setup">
+            <div class="sb-head">
+              <span class="sb-title">SANDBOX SETUP · CHOOSE BEFORE YOU DEPLOY</span>
+              <button id="sbReset" class="sb-reset" type="button">RESET DEFAULTS</button>
+            </div>
+            <div class="sb-grid">
+              <label class="sb-field"><span class="sb-label">Bots <output id="sbBotsVal">6</output></span><input id="sbBots" type="range" min="0" max="20" step="1" value="6" /></label>
+              <label class="sb-field"><span class="sb-label">Bot difficulty</span><select id="sbDifficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
+              <label class="sb-field"><span class="sb-label">Bot behaviour</span><select id="sbBehaviour"><option value="patrol">Patrol</option><option value="hold">Hold position</option><option value="rush">Rush</option><option value="mixed">Mixed</option><option value="passive">Passive (no shooting)</option></select></label>
+              <label class="sb-field"><span class="sb-label">Bot weapons</span><select id="sbBotWeapon"><option value="mixed">Mixed</option><option value="rifle">Rifles (M4 / AK)</option><option value="smg">SMG (MP5)</option><option value="shotgun">Shotgun (SPAS)</option><option value="sniper">Sniper</option></select></label>
+              <label class="sb-field"><span class="sb-label">Your loadout</span><select id="sbLoadout"><option value="all">All guns and knives</option><option value="rifle">M4A1 + knife</option><option value="smg">MP5 + karambit</option><option value="shotgun">SPAS + knife</option><option value="sniper">Sniper + karambit</option><option value="knives">Knives only</option></select></label>
+              <label class="sb-field"><span class="sb-label">Time of day</span><select id="sbTime"><option value="dawn">Dawn</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
+              <label class="sb-field"><span class="sb-label">Move speed <output id="sbSpeedVal">100%</output></span><input id="sbSpeed" type="range" min="50" max="200" step="5" value="100" /></label>
+              <label class="sb-field"><span class="sb-label">Player health <output id="sbHealthVal">100</output></span><input id="sbHealth" type="range" min="25" max="300" step="25" value="100" /></label>
+              <label class="sb-field"><span class="sb-label">Training dummies <output id="sbDummiesVal">4</output></span><input id="sbDummies" type="range" min="0" max="12" step="1" value="4" /></label>
+              <label class="sb-field"><span class="sb-label">Weather</span><select id="sbWeather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option><option value="fog">Fog</option></select></label>
+              <div class="sb-field sb-checks">
+                <label class="sb-check"><input id="sbRespawn" type="checkbox" checked /> Player auto-respawn</label>
+                <label class="sb-check"><input id="sbBotsRespawn" type="checkbox" checked /> Bots respawn</label>
+                <label class="sb-check"><input id="sbLowGrav" type="checkbox" /> Low gravity</label>
+                <label class="sb-check"><input id="sbInfAmmo" type="checkbox" /> Infinite ammo</label>
+              </div>
+            </div>
+            <div id="sbSummary" class="sb-summary"></div>
+          </div>
 
           <div class="control-grid" aria-label="Controls">
             <div class="ctrl"><div class="keys"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd></div><span>Move</span></div>

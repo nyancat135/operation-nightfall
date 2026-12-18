@@ -349,6 +349,21 @@ const SKY_PRESETS = {
     below: [0.08, 0.12, 0.08], haze: [0.2, 0.26, 0.12], cloud: [0.9, 0.92, 0.78],
     glowA: [0.4, 0.38, 0.24], glowB: [0.72, 0.69, 0.45], glowC: [2.1, 1.85, 1.3], stars: 0.0,
   },
+  dawn: {
+    horizon: [1.0, 0.62, 0.42], amber: [0.72, 0.42, 0.42], rose: [0.46, 0.34, 0.5], zenith: [0.08, 0.12, 0.3],
+    below: [0.14, 0.1, 0.1], haze: [0.28, 0.16, 0.1], cloud: [0.98, 0.66, 0.52],
+    glowA: [0.5, 0.3, 0.15], glowB: [0.95, 0.68, 0.45], glowC: [3.2, 2.6, 2.0], stars: 0.25,
+  },
+  day: {
+    horizon: [0.62, 0.74, 0.9], amber: [0.4, 0.56, 0.82], rose: [0.3, 0.44, 0.7], zenith: [0.08, 0.2, 0.46],
+    below: [0.22, 0.28, 0.34], haze: [0.16, 0.22, 0.3], cloud: [0.98, 0.99, 1.0],
+    glowA: [0.3, 0.34, 0.4], glowB: [0.55, 0.6, 0.68], glowC: [1.4, 1.35, 1.25], stars: 0.0,
+  },
+  night: {
+    horizon: [0.07, 0.1, 0.18], amber: [0.03, 0.05, 0.11], rose: [0.02, 0.03, 0.08], zenith: [0.005, 0.008, 0.028],
+    below: [0.008, 0.01, 0.018], haze: [0.03, 0.04, 0.07], cloud: [0.1, 0.12, 0.2],
+    glowA: [0.04, 0.05, 0.09], glowB: [0.1, 0.13, 0.22], glowC: [0.55, 0.65, 0.95], stars: 1.0,
+  },
 };
 const skyUniforms = {
   uSunDir: { value: sunDir.clone() },
@@ -1060,6 +1075,7 @@ function updateWeaponModels() {
 
 function selectWeapon(i) {
   if (i < 0 || i >= WEAPON_DEFS.length) return;
+  if (!sandboxLoadoutAllowed(i)) return;
   if (weapon.index === i && weapon.drawn) return;
   weapon.index = i;
   weapon.reloading = 0;
@@ -1182,6 +1198,7 @@ function tryFire() {
     return;
   }
   a.mag -= 1;
+  if (isSandboxMap() && sandbox.infiniteAmmo) { a.mag = def.magSize; a.reserve = def.reserve; }
   weapon.shotsFired += 1;
   if (currentMapId === 'compound' && Math.hypot(player.pos.x - rangeBooth.x, player.pos.z - rangeBooth.z) < 24) {
     rangeShots += 1;
@@ -1212,6 +1229,7 @@ function tryFire() {
   view.shake = Math.min(1, view.shake + (def.shake || 0.2));
   triggerMuzzleFlash(def);
   playShot(def.sound);
+  alertBotsByGunshot();
   spawnShell(def);
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const spreadDeg = (weapon.ads > 0.5 ? def.adsSpread : def.spread) + (speed / SPRINT_SPEED) * 0.7 + (player.grounded ? 0 : 1.2);
@@ -1421,8 +1439,9 @@ function applyTargetHit(t, damage) {
   playHit();
   if (t.hp <= 0) {
     t.down = true;
-    t.respawn = 4.0;
-    showToast('Target down!', 1200);
+    t.respawn = t.respawnTime || 4.0;
+    if (t.dummy) sandboxDummyKills += 1;
+    showToast(t.dummy ? 'Dummy down!' : 'Target down!', 1200);
   }
 }
 
@@ -2005,6 +2024,11 @@ const MAP_INFO = {
     lede: 'Push into the Jungle Ruins. Hostiles guard the stepped temple, the old pillars and the overgrown shrines.',
     toast: 'Hostiles guard the ruins. Fight past the pillars and press P for the map menu.',
   },
+  sandbox: {
+    name: 'Sandbox Yard', sub: 'SANDBOX YARD', hostile: true,
+    lede: 'Build your own match in the Sandbox Yard. Choose bots, difficulty, behaviour, weapons, speed, health, respawn, time of day, weather and training dummies right here, then deploy.',
+    toast: 'Sandbox active. Press P for the map menu to change the setup.',
+  },
 };
 const COMPOUND_ATMOSPHERE = {
   fog: { color: 0xd27c48, density: 0.0058 },
@@ -2012,6 +2036,188 @@ const COMPOUND_ATMOSPHERE = {
   hemi: { sky: 0x9fb7ff, ground: 0x5a3d2a, intensity: 0.58 },
   fill: { color: 0x7f9cff, intensity: 0.55 },
 };
+
+/* ------------------------------------------------------------------ */
+/* Sandbox Yard options                                                */
+/* ------------------------------------------------------------------ */
+const SANDBOX_DEFAULTS = {
+  bots: 6, difficulty: 'normal', behaviour: 'patrol', botWeapon: 'mixed',
+  loadout: 'all', speed: 100, health: 100, respawn: true, botsRespawn: true,
+  timeOfDay: 'day', weather: 'clear', dummies: 4, lowGravity: false, infiniteAmmo: false,
+};
+const SANDBOX_DIFF = {
+  easy: { acc: 0.55, dmg: 0.55, react: 1.55, fire: 1.45, speed: 0.82, hp: 70, sight: 21 },
+  normal: { acc: 1.0, dmg: 1.0, react: 1.0, fire: 1.0, speed: 1.0, hp: 100, sight: 28 },
+  hard: { acc: 1.42, dmg: 1.45, react: 0.62, fire: 0.7, speed: 1.2, hp: 150, sight: 36 },
+};
+const SANDBOX_BOT_GUNS = { rifle: 0, smg: 2, shotgun: 3, sniper: 4 };
+const SANDBOX_GUN_TUNE = {
+  m4: { acc: 1.0, dmg: 1.0, burst: [2, 3], gap: 1.0, sound: 'm4' },
+  ak: { acc: 0.92, dmg: 1.15, burst: [2, 3], gap: 1.05, sound: 'ak' },
+  mp5: { acc: 0.85, dmg: 0.72, burst: [3, 4], gap: 0.82, sound: 'mp5' },
+  spas: { acc: 0.7, dmg: 1.9, burst: [1, 1], gap: 1.55, sound: 'spas' },
+  sniper: { acc: 1.3, dmg: 2.4, burst: [1, 1], gap: 2.0, sound: 'sniper' },
+};
+const SANDBOX_LOADOUTS = {
+  all: [0, 1, 2, 3, 4, 5, 6],
+  rifle: [0, 5], smg: [2, 6], shotgun: [3, 5], sniper: [4, 6], knives: [5, 6],
+};
+const SANDBOX_DUMMY_SPOTS = [
+  [-9, -12], [-3, -12], [3, -12], [9, -12],
+  [-9, -17], [-3, -17], [3, -17], [9, -17],
+  [-9, -22], [-3, -22], [3, -22], [9, -22],
+];
+const SANDBOX_TIMES = {
+  dawn: {
+    sky: 'dawn', sunDir: [-0.62, 0.28, 0.5], sunIntensity: 2.5, sunColor: 0xffc098, skyExposure: 1.0, exposure: 1.08,
+    fog: { color: 0xc9957c, density: 0.0052 }, hemi: { sky: 0xb2b8e2, ground: 0x5c4438, intensity: 0.62 }, fill: { color: 0x8a9cff, intensity: 0.42 },
+  },
+  day: {
+    sky: 'day', sunDir: [-0.42, 0.72, 0.42], sunIntensity: 3.35, sunColor: 0xfff2dc, skyExposure: 1.0, exposure: 1.02,
+    fog: { color: 0xbccbd9, density: 0.0036 }, hemi: { sky: 0xbfd4ff, ground: 0x6a5a48, intensity: 0.86 }, fill: { color: 0x9fb8ff, intensity: 0.5 },
+  },
+  sunset: {
+    sky: 'sunset', sunDir: [-42, 36, 34], sunIntensity: 3.45, sunColor: 0xffb066, skyExposure: 1.0, exposure: 1.06,
+    fog: { color: 0xd27c48, density: 0.005 }, hemi: { sky: 0x9fb7ff, ground: 0x5a3d2a, intensity: 0.6 }, fill: { color: 0x7f9cff, intensity: 0.55 },
+  },
+  night: {
+    sky: 'night', sunDir: [-0.38, 0.6, 0.5], sunIntensity: 1.15, sunColor: 0xa8bcff, skyExposure: 1.0, exposure: 1.16,
+    fog: { color: 0x0d1422, density: 0.0064 }, hemi: { sky: 0x3e5388, ground: 0x1a1e26, intensity: 0.6 }, fill: { color: 0x5f78c0, intensity: 0.38 },
+  },
+};
+let sandbox = { ...SANDBOX_DEFAULTS };
+let sandboxKills = 0;
+let sandboxDeaths = 0;
+let sandboxTotal = 0;
+let sandboxDummyKills = 0;
+
+function normalizeSandbox(raw) {
+  const s = { ...SANDBOX_DEFAULTS, ...(raw || {}) };
+  s.bots = THREE.MathUtils.clamp(Math.round(Number(s.bots) || 0), 0, 20);
+  s.difficulty = SANDBOX_DIFF[s.difficulty] ? s.difficulty : 'normal';
+  s.behaviour = ['patrol', 'hold', 'rush', 'mixed', 'passive'].includes(s.behaviour) ? s.behaviour : 'patrol';
+  s.botWeapon = ['mixed', 'rifle', 'smg', 'shotgun', 'sniper'].includes(s.botWeapon) ? s.botWeapon : 'mixed';
+  s.loadout = SANDBOX_LOADOUTS[s.loadout] ? s.loadout : 'all';
+  s.speed = THREE.MathUtils.clamp(Math.round(Number(s.speed) || 100), 50, 200);
+  s.health = THREE.MathUtils.clamp(Math.round(Number(s.health) || 100), 25, 300);
+  s.respawn = s.respawn !== false;
+  s.botsRespawn = s.botsRespawn !== false;
+  s.timeOfDay = SANDBOX_TIMES[s.timeOfDay] ? s.timeOfDay : 'day';
+  s.weather = ['clear', 'rain', 'snow', 'fog'].includes(s.weather) ? s.weather : 'clear';
+  s.dummies = THREE.MathUtils.clamp(Math.round(Number(s.dummies) || 0), 0, 12);
+  s.lowGravity = !!s.lowGravity;
+  s.infiniteAmmo = !!s.infiniteAmmo;
+  return s;
+}
+function loadSandboxConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('nightfall_sandbox_v1') || 'null');
+    if (raw && typeof raw === 'object') sandbox = normalizeSandbox(raw);
+  } catch (e) { /* keep defaults */ }
+}
+function saveSandboxConfig() {
+  try { localStorage.setItem('nightfall_sandbox_v1', JSON.stringify(sandbox)); } catch (e) { /* ignore */ }
+}
+loadSandboxConfig();
+
+function isSandboxMap() { return currentMapId === 'sandbox'; }
+function sandboxLoadoutAllowed(i) {
+  if (!isSandboxMap()) return true;
+  return (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all).includes(i);
+}
+function pickBotGunIndex() {
+  if (sandbox.botWeapon === 'mixed') {
+    const pool = [0, 1, 2, 3, 4];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  return SANDBOX_BOT_GUNS[sandbox.botWeapon] ?? 1;
+}
+function sandboxSummaryText() {
+  const parts = [];
+  if (sandbox.bots === 0) parts.push('NO BOTS');
+  else parts.push(`${sandbox.bots} ${sandbox.difficulty.toUpperCase()} BOT${sandbox.bots > 1 ? 'S' : ''} (${sandbox.behaviour.toUpperCase()})`);
+  if (sandbox.dummies > 0) parts.push(`${sandbox.dummies} DUMMIES`);
+  parts.push(sandbox.timeOfDay.toUpperCase(), sandbox.weather.toUpperCase());
+  if (sandbox.lowGravity) parts.push('LOW GRAVITY');
+  if (sandbox.infiniteAmmo) parts.push('INFINITE AMMO');
+  return parts.join(' · ');
+}
+function sandboxAtmosphere() {
+  const t = SANDBOX_TIMES[sandbox.timeOfDay] || SANDBOX_TIMES.day;
+  const w = sandbox.weather;
+  const atm = { ...t, fog: { ...t.fog }, hemi: { ...t.hemi }, fill: { ...t.fill } };
+  if (w === 'rain') {
+    atm.fog.density = t.fog.density * 1.5;
+    atm.fog.color = 0x3c4858;
+    atm.sunIntensity = t.sunIntensity * 0.6;
+    atm.hemi.intensity = t.hemi.intensity * 0.85;
+    atm.exposure = t.exposure + 0.05;
+  } else if (w === 'snow') {
+    atm.fog.density = t.fog.density * 1.35;
+    atm.fog.color = 0xc8d2de;
+    atm.sunIntensity = t.sunIntensity * 0.72;
+    atm.hemi.intensity = Math.max(0.7, t.hemi.intensity);
+  } else if (w === 'fog') {
+    atm.fog.density = t.fog.density * 3.0;
+    atm.fog.color = 0x9aa6b4;
+    atm.sunIntensity = t.sunIntensity * 0.6;
+  }
+  atm.ambient = w === 'rain' ? 'rain' : w === 'snow' ? 'snow' : (w === 'fog' ? 'dust' : (sandbox.timeOfDay === 'night' ? 'fireflies' : 'dust'));
+  return atm;
+}
+function updateWeaponLockUi() {
+  const allowed = isSandboxMap() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all) : null;
+  for (const b of document.querySelectorAll('#weaponSlots .wslot')) {
+    const i = Number(b.dataset.slot);
+    b.classList.toggle('locked', !!allowed && !allowed.includes(i));
+  }
+}
+function spawnSandboxDummies() {
+  const spots = SANDBOX_DUMMY_SPOTS.slice(0, sandbox.dummies);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.7 });
+  const basePostGeo = new THREE.CylinderGeometry(0.36, 0.42, 0.1, 12);
+  const postGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8);
+  const chestGeo = new THREE.BoxGeometry(0.56, 0.72, 0.26);
+  const stripeGeo = new THREE.BoxGeometry(0.58, 0.12, 0.28);
+  const headGeo = new THREE.SphereGeometry(0.19, 12, 10);
+  const chestMat = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.8 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xff8a3a, roughness: 0.6, emissive: 0xff6a20, emissiveIntensity: 0.35 });
+  for (const [x, z] of spots) {
+    const gy = groundHeight(x, z);
+    const group = new THREE.Group();
+    group.position.set(x, gy, z);
+    const pivot = new THREE.Group();
+    group.add(pivot);
+    const base = new THREE.Mesh(basePostGeo, postMat); base.position.y = 0.05; pivot.add(base);
+    const post = new THREE.Mesh(postGeo, postMat); post.position.y = 0.5; pivot.add(post);
+    const chest = new THREE.Mesh(chestGeo, chestMat); chest.position.y = 1.08; pivot.add(chest);
+    const stripe = new THREE.Mesh(stripeGeo, headMat); stripe.position.y = 1.2; pivot.add(stripe);
+    const head = new THREE.Mesh(headGeo, headMat); head.position.y = 1.62; pivot.add(head);
+    for (const mesh of [base, post, chest, stripe, head]) { mesh.castShadow = true; mesh.receiveShadow = true; }
+    scene.add(group);
+    targets.push({
+      group, pivot, plate: head, faceMat: headMat.clone(), x, z,
+      pos: new THREE.Vector3(x, gy + 1.15, z), radius: 0.42, hp: 70, maxHp: 70,
+      down: false, respawn: 0, flash: 0, fall: 0, yaw: 0, range: false, dummy: true, respawnTime: 4.0,
+    });
+  }
+}
+function setupSandbox(m) {
+  sandboxKills = 0;
+  sandboxDeaths = 0;
+  sandboxDummyKills = 0;
+  sandboxTotal = sandbox.bots;
+  for (let i = 0; i < ammo.length; i++) {
+    const d = WEAPON_DEFS[i];
+    ammo[i].mag = d.magSize || 0;
+    ammo[i].reserve = d.reserve || 0;
+  }
+  const allowed = SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all;
+  if (!allowed.includes(weapon.index)) selectWeapon(allowed[0]);
+  else updateWeaponModels();
+  spawnSandboxDummies();
+  if (sandbox.bots > 0) setupEnemies((m.enemySpawns || []).slice(0, sandbox.bots), true);
+}
 
 function isMapId(id) {
   return MAP_IDS.includes(id);
@@ -2041,7 +2247,10 @@ function updateMapUi() {
   if (ledeEl) ledeEl.textContent = mapInfo(selectedMapId).lede;
   if (missionChip) missionChip.dataset.map = currentMapId;
   if (brandSub) brandSub.textContent = `${mapInfo(currentMapId).sub} · HP ${Math.ceil(player.hp)}`;
+  if (sandboxPanel) sandboxPanel.classList.toggle('hidden', selectedMapId !== 'sandbox');
+  if (selectedMapId === 'sandbox') updateSandboxPanel();
   applyMapRandomUi();
+  updateWeaponLockUi();
   updateEnterLabel();
 }
 function applyMapAtmosphere(m) {
@@ -2049,6 +2258,9 @@ function applyMapAtmosphere(m) {
   scene.fog.density = m.fog.density;
   sun.intensity = m.sunIntensity;
   sun.color.setHex(m.sunColor || 0xffb066);
+  if (m.sunDir) sunDir.fromArray(m.sunDir).normalize();
+  else sunDir.set(-42, 36, 34).normalize();
+  skyUniforms.uSunDir.value.copy(sunDir);
   const h = m.hemi || COMPOUND_ATMOSPHERE.hemi;
   hemi.color.setHex(h.sky);
   hemi.groundColor.setHex(h.ground);
@@ -2122,13 +2334,19 @@ function loadMap(id) {
       scene.add(pl);
       mapLights.push(pl);
     }
-    applyMapAtmosphere(m);
     setupGrid(m.grid);
-    const count = m.enemyCount || 6;
-    let spawns = m.enemySpawns || [];
-    if (settings.randomize) spawns = shuffleSpawns(spawns);
-    if (spawns.length) setupEnemies(spawns.slice(0, count));
+    if (currentMapId === 'sandbox') {
+      applyMapAtmosphere(sandboxAtmosphere());
+      setupSandbox(m);
+    } else {
+      applyMapAtmosphere(m);
+      const count = m.enemyCount || 6;
+      let spawns = m.enemySpawns || [];
+      if (settings.randomize) spawns = shuffleSpawns(spawns);
+      if (spawns.length) setupEnemies(spawns.slice(0, count));
+    }
   }
+  player.maxHp = currentMapId === 'sandbox' ? sandbox.health : 100;
   player.hp = player.maxHp;
   player.lastDamage = -10;
   player.downT = 0;
@@ -2315,7 +2533,31 @@ function setEnemyFlash(e, k) {
   }
 }
 
-function createEnemy(spawnDef, idx) {
+function alertBotsByGunshot() {
+  if (!enemies.length) return;
+  const radius = 24;
+  for (const e of enemies) {
+    if (e.dead || e.alerted || e.beh === 'passive') continue;
+    const d = Math.hypot(e.x - player.pos.x, e.z - player.pos.z);
+    if (d > radius) continue;
+    e.alerted = true;
+    e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
+    e.reactT = 0.45 + Math.random() * 0.4;
+    e.fireTimer = e.reactT;
+    e.burstLeft = 0;
+  }
+}
+
+function enemyStep(e, stepX, stepZ, px, pz, minDist = 1.4) {
+  const ok = (x, z) => isFreeAt(x, z, 0.3, 0) && (minDist <= 0 || Math.hypot(x - px, z - pz) > minDist);
+  const nx = e.x + stepX, nz = e.z + stepZ;
+  if (ok(nx, nz)) { e.x = nx; e.z = nz; return true; }
+  if (Math.abs(stepX) > 0.0001 && ok(e.x + stepX, e.z)) { e.x += stepX; return true; }
+  if (Math.abs(stepZ) > 0.0001 && ok(e.x, e.z + stepZ)) { e.z += stepZ; return true; }
+  return false;
+}
+
+function createEnemy(spawnDef, idx, sandboxMode = false) {
   const root = new THREE.Group();
   const model = skeletonClone(playerGltfRef.scene);
   const mats = [];
@@ -2338,11 +2580,16 @@ function createEnemy(spawnDef, idx) {
   root.add(model);
   let hand = null;
   model.traverse((o) => { if (o.isBone && /RightHand$/i.test(o.name)) hand = o; });
+  const botGunIdx = sandboxMode ? pickBotGunIndex() : 1;
+  const botGunTune = SANDBOX_GUN_TUNE[WEAPON_DEFS[botGunIdx].id] || SANDBOX_GUN_TUNE.m4;
+  const diff = SANDBOX_DIFF[sandbox.difficulty] || SANDBOX_DIFF.normal;
+  let botBeh = sandbox.behaviour;
+  if (botBeh === 'mixed') botBeh = ['patrol', 'hold', 'rush'][Math.floor(Math.random() * 3)];
   if (hand && gunLocalMatrix) {
     const holder = new THREE.Group();
     holder.matrixAutoUpdate = false;
     holder.matrix.copy(gunLocalMatrix);
-    const gun = buildWeaponModel(WEAPON_DEFS[1]);
+    const gun = buildWeaponModel(WEAPON_DEFS[botGunIdx]);
     gun.traverse((o) => { if (o.isMesh) { o.castShadow = !isTouch; o.receiveShadow = true; o.frustumCulled = false; } });
     holder.add(gun);
     hand.add(holder);
@@ -2364,18 +2611,33 @@ function createEnemy(spawnDef, idx) {
     alerted: false, reactT: 0, fireTimer: 1.5 + Math.random() * 1.5, burstLeft: 0,
     strafeDir: Math.random() < 0.5 ? -1 : 1, strafeT: 1 + Math.random() * 2, flash: 0, hitT: 0,
     wp: 0, waitT: Math.random() * 2, current: '', flashT: 0,
+    sandbox: !!sandboxMode,
+    beh: sandboxMode ? botBeh : 'patrol',
+    accMul: sandboxMode ? diff.acc * botGunTune.acc : 1,
+    dmgMul: sandboxMode ? diff.dmg * botGunTune.dmg : 1,
+    reactMul: sandboxMode ? diff.react : 1,
+    fireMul: sandboxMode ? diff.fire * botGunTune.gap : 1,
+    spdMul: sandboxMode ? diff.speed : 1,
+    sight: sandboxMode ? diff.sight : 28,
+    burstRange: botGunTune.burst,
+    botSound: sandboxMode ? botGunTune.sound : 'ak',
   };
+  if (sandboxMode) {
+    e.maxHp = diff.hp;
+    e.hp = diff.hp;
+    if (e.beh === 'hold') e.waitT = 9999;
+  }
   root.position.set(e.x, 0, e.z);
   enemyRoot.add(root);
   playEnemyAction(e, 'Idle', 0.01);
   enemies.push(e);
 }
 
-function setupEnemies(spawns) {
+function setupEnemies(spawns, sandboxMode = false) {
   enemyRoot = new THREE.Group();
   enemyRoot.name = 'Enemies';
   scene.add(enemyRoot);
-  for (let i = 0; i < spawns.length; i++) createEnemy(spawns[i], i);
+  for (let i = 0; i < spawns.length; i++) createEnemy(spawns[i], i, sandboxMode);
 }
 
 function respawnEnemy(e) {
@@ -2391,7 +2653,7 @@ function respawnEnemy(e) {
   e.hitT = 0;
   e.flash = 0;
   e.wp = 0;
-  e.waitT = 1;
+  e.waitT = e.beh === 'hold' ? 9999 : 1;
   setEnemyFlash(e, 0);
   e.root.position.set(e.x, 0, e.z);
   e.root.rotation.y = 0;
@@ -2415,7 +2677,7 @@ function enemyShoot(e, dist) {
   const target = new THREE.Vector3(player.pos.x, player.pos.y + 1.15, player.pos.z);
   const dir = target.clone().sub(eye).normalize();
   const muzzle = eye.clone().addScaledVector(dir, 0.55);
-  let acc = dist < 10 ? 0.34 : dist < 18 ? 0.24 : 0.15;
+  let acc = (dist < 10 ? 0.34 : dist < 18 ? 0.24 : 0.15) * (e.accMul || 1);
   const pspeed = Math.hypot(player.vel.x, player.vel.z);
   if (pspeed > 4) acc *= 0.72;
   const hit = Math.random() < acc;
@@ -2434,7 +2696,7 @@ function enemyShoot(e, dist) {
   const end = wh.hit ? new THREE.Vector3(wh.x, wh.y, wh.z) : muzzle.clone().addScaledVector(shotDir, 60);
   const blocked = wh.hit && wh.dist < dist - 0.5;
   if (hit && !blocked) {
-    applyPlayerDamage(7 + Math.random() * 4);
+    applyPlayerDamage((7 + Math.random() * 4) * (e.dmgMul || 1));
     end.copy(aim);
   }
   spawnTracer(muzzle, end);
@@ -2443,7 +2705,7 @@ function enemyShoot(e, dist) {
   e.flashSprite.material.rotation = Math.random() * 6.28;
   e.flashSprite.visible = true;
   e.flashT = 0.05;
-  playShot('ak', 0.32);
+  playShot(e.botSound || 'ak', 0.32);
 }
 
 function applyEnemyHit(e, dmg, isHead, point) {
@@ -2460,13 +2722,20 @@ function applyEnemyHit(e, dmg, isHead, point) {
   if (e.hp <= 0) {
     e.hp = 0;
     e.dead = true;
-    e.respawn = 16;
     e.bar.group.visible = false;
     e.flashSprite.visible = false;
     playEnemyAction(e, 'Death', 0.12, true);
     const left = enemies.filter((x) => !x.dead).length;
-    showToast(isHead ? `Headshot! Hostile down. ${left} left.` : `Hostile down. ${left} left.`, 1400);
-    if (left === 0) showToast('Area clear! Hostiles return in 16 seconds.', 2600);
+    if (e.sandbox) {
+      sandboxKills += 1;
+      e.respawn = sandbox.botsRespawn ? 5.0 : 99999;
+      showToast(isHead ? `Headshot! Bot down. ${left} left.` : `Bot down. ${left} left.`, 1400);
+      if (left === 0) showToast(sandbox.botsRespawn ? 'Range clear! Bots return in 5 seconds.' : 'Range clear! All bots are down.', 2400);
+    } else {
+      e.respawn = 16;
+      showToast(isHead ? `Headshot! Hostile down. ${left} left.` : `Hostile down. ${left} left.`, 1400);
+      if (left === 0) showToast('Area clear! Hostiles return in 16 seconds.', 2600);
+    }
   }
 }
 
@@ -2504,13 +2773,15 @@ function updateEnemies(dt) {
     const fwdX = Math.sin(e.yaw), fwdZ = Math.cos(e.yaw);
     const toX = dx / Math.max(0.001, dist), toZ = dz / Math.max(0.001, dist);
     const inFov = fwdX * toX + fwdZ * toZ > 0.35 || dist < 6;
-    const canSee = playerAlive && dP < 28 && inFov && hasLOS(eV1, eV2, dP);
+    const passive = e.beh === 'passive';
+    const canSee = !passive && playerAlive && dP < (e.sight || 28) && inFov && hasLOS(eV1, eV2, dP);
+    const reactMul = e.reactMul || 1;
     if (canSee && !e.alerted) {
       e.alerted = true;
-      e.reactT = 0.65 + Math.random() * 0.45;
+      e.reactT = (0.65 + Math.random() * 0.45) * reactMul;
       e.fireTimer = e.reactT;
       e.burstLeft = 0;
-    } else if (!canSee && e.alerted && dP > 36) {
+    } else if (!canSee && e.alerted && (passive || dP > 36)) {
       e.alerted = false;
     }
     if (e.hitT > 0) e.hitT -= dt;
@@ -2521,16 +2792,24 @@ function updateEnemies(dt) {
       let mvx = 0, mvz = 0;
       const fwdX = Math.sin(e.yaw), fwdZ = Math.cos(e.yaw);
       const rightX = Math.cos(e.yaw), rightZ = -Math.sin(e.yaw);
-      if (dP > 20) { mvx += fwdX; mvz += fwdZ; }
-      else if (dP < 6) { mvx -= fwdX; mvz -= fwdZ; }
-      mvx += rightX * e.strafeDir * 0.7;
-      mvz += rightZ * e.strafeDir * 0.7;
+      if (e.beh === 'rush') {
+        if (dP > 2.6) { mvx += fwdX; mvz += fwdZ; }
+        mvx += rightX * e.strafeDir * 0.3;
+        mvz += rightZ * e.strafeDir * 0.3;
+      } else if (e.beh === 'hold') {
+        mvx += rightX * e.strafeDir * 0.65;
+        mvz += rightZ * e.strafeDir * 0.65;
+      } else {
+        if (dP > 20) { mvx += fwdX; mvz += fwdZ; }
+        else if (dP < 6) { mvx -= fwdX; mvz -= fwdZ; }
+        mvx += rightX * e.strafeDir * 0.7;
+        mvz += rightZ * e.strafeDir * 0.7;
+      }
       const ml = Math.hypot(mvx, mvz);
       if (ml > 0.01 && e.hitT <= 0) {
-        const sp = 1.35 * dt;
-        const nx = e.x + (mvx / ml) * sp, nz = e.z + (mvz / ml) * sp;
-        if (isFreeAt(nx, nz, 0.3, 0) && Math.hypot(nx - px, nz - pz) > 1.4) { e.x = nx; e.z = nz; }
-        else { e.strafeDir *= -1; e.strafeT = 0.8; }
+        const sp = 1.35 * (e.spdMul || 1) * dt;
+        const moved = enemyStep(e, (mvx / ml) * sp, (mvz / ml) * sp, px, pz, e.beh === 'rush' ? 1.3 : 1.4);
+        if (!moved) { e.strafeDir *= -1; e.strafeT = 0.8; }
         playEnemyAction(e, 'Walk', 0.2);
       } else {
         playEnemyAction(e, 'Fight Idle', 0.25);
@@ -2539,24 +2818,31 @@ function updateEnemies(dt) {
       else {
         e.fireTimer -= dt;
         if (e.fireTimer <= 0) {
-          if (e.burstLeft <= 0) e.burstLeft = 2 + Math.floor(Math.random() * 2);
+          if (e.burstLeft <= 0) {
+            const br = e.burstRange || [2, 3];
+            e.burstLeft = br[0] + Math.floor(Math.random() * (br[1] - br[0] + 1));
+          }
           enemyShoot(e, dP);
           e.burstLeft -= 1;
-          e.fireTimer = e.burstLeft > 0 ? 0.15 : 1.5 + Math.random() * 1.3;
+          e.fireTimer = (e.burstLeft > 0 ? 0.15 : 1.5 + Math.random() * 1.3) * (e.fireMul || 1);
         }
       }
-    } else if (e.alerted && playerAlive && dist < 24) {
-      // Lost sight: turn toward the player and close in.
+    } else if (e.alerted && !passive && playerAlive && dist < 24) {
+      // Lost sight: turn toward the player and close in. Hold bots keep their ground.
       e.yaw = turnToward(e.yaw, Math.atan2(dx, dz), dt * 4.0);
-      const nx = e.x + toX * 1.45 * dt, nz = e.z + toZ * 1.45 * dt;
-      if (isFreeAt(nx, nz, 0.3, 0) && dist > 2.0) {
-        e.x = nx; e.z = nz;
-        playEnemyAction(e, 'Walk', 0.25);
-      } else {
+      if (e.beh === 'hold') {
         playEnemyAction(e, 'Fight Idle', 0.25);
+      } else {
+        const sp = 1.45 * (e.spdMul || 1) * dt;
+        const moved = dist > 2.0 && enemyStep(e, toX * sp, toZ * sp, px, pz, 2.0);
+        if (moved) playEnemyAction(e, 'Walk', 0.25);
+        else playEnemyAction(e, 'Fight Idle', 0.25);
       }
     } else {
-      if (e.waitT > 0) {
+      if (e.beh === 'hold') {
+        e.yaw += Math.sin(elapsed * 0.4 + e.id * 1.7) * dt * 0.7;
+        playEnemyAction(e, 'Idle', 0.25);
+      } else if (e.waitT > 0) {
         e.waitT -= dt;
         playEnemyAction(e, 'Idle', 0.25);
       } else {
@@ -2567,9 +2853,8 @@ function updateEnemies(dt) {
           e.wp = (e.wp + 1) % e.patrol.length;
           e.waitT = 1.0 + Math.random() * 2.2;
         } else {
-          const nx = e.x + (wx / wd) * 1.45 * dt, nz = e.z + (wz / wd) * 1.45 * dt;
-          if (isFreeAt(nx, nz, 0.3, 0)) {
-            e.x = nx; e.z = nz;
+          const sp = 1.45 * (e.spdMul || 1) * dt;
+          if (enemyStep(e, (wx / wd) * sp, (wz / wd) * sp, px, pz, 0)) {
             e.yaw = turnToward(e.yaw, Math.atan2(wx, wz), dt * 3.5);
             playEnemyAction(e, 'Walk', 0.25);
           } else {
@@ -2593,11 +2878,16 @@ function applyPlayerDamage(dmg) {
   playHurt();
   if (player.hp <= 0) {
     player.downT = 2.4;
+    if (currentMapId === 'sandbox') {
+      sandboxDeaths += 1;
+      if (!sandbox.respawn) player.downT = 99999;
+    }
     document.body.classList.add('down');
     releaseTouchControls();
     mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false;
     for (const k of Object.keys(keys)) keys[k] = false;
     if (emoteMenuOpen) closeEmoteMenu(false);
+    if (currentMapId === 'sandbox' && !sandbox.respawn) showToast('You are down. Press T to respawn.', 4000);
   }
 }
 
@@ -3548,7 +3838,18 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' && !enterBtn.disabled) enterBtn.click();
     return;
   }
-  if (isPortraitPhone() || player.downT > 0) return;
+  if (isPortraitPhone()) return;
+  if (player.downT > 0) {
+    if (currentMapId === 'sandbox' && !sandbox.respawn && e.code === b.respawn && !e.repeat) {
+      e.preventDefault();
+      player.downT = 0;
+      player.hp = player.maxHp;
+      document.body.classList.remove('down');
+      resetPlayer();
+      showToast('Back in the fight.', 1800);
+    }
+    return;
+  }
   if (isMoveKey(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === b.maps) { openMapMenu(); return; }
@@ -3885,7 +4186,7 @@ enterBtn.addEventListener('click', () => {
   requestLock();
   canvas.focus({ preventScroll: true });
   if (mixer) playAction('Idle', { fade: 0.1 });
-  showToast(mapInfo(currentMapId).toast, 9000);
+  showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
   window.__nightfall.started = true;
 });
 
@@ -3910,6 +4211,71 @@ if (btnMap) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Sandbox setup panel                                                 */
+/* ------------------------------------------------------------------ */
+const sandboxPanel = document.getElementById('sandboxPanel');
+const sbEls = {
+  bots: document.getElementById('sbBots'), botsVal: document.getElementById('sbBotsVal'),
+  difficulty: document.getElementById('sbDifficulty'), behaviour: document.getElementById('sbBehaviour'),
+  botWeapon: document.getElementById('sbBotWeapon'), loadout: document.getElementById('sbLoadout'),
+  speed: document.getElementById('sbSpeed'), speedVal: document.getElementById('sbSpeedVal'),
+  health: document.getElementById('sbHealth'), healthVal: document.getElementById('sbHealthVal'),
+  dummies: document.getElementById('sbDummies'), dummiesVal: document.getElementById('sbDummiesVal'),
+  timeOfDay: document.getElementById('sbTime'), weather: document.getElementById('sbWeather'),
+  respawn: document.getElementById('sbRespawn'), botsRespawn: document.getElementById('sbBotsRespawn'),
+  lowGravity: document.getElementById('sbLowGrav'), infiniteAmmo: document.getElementById('sbInfAmmo'),
+  reset: document.getElementById('sbReset'), summary: document.getElementById('sbSummary'),
+};
+function updateSandboxPanel() {
+  if (!sbEls.bots) return;
+  sbEls.bots.value = sandbox.bots; sbEls.botsVal.textContent = sandbox.bots;
+  sbEls.difficulty.value = sandbox.difficulty;
+  sbEls.behaviour.value = sandbox.behaviour;
+  sbEls.botWeapon.value = sandbox.botWeapon;
+  sbEls.loadout.value = sandbox.loadout;
+  sbEls.speed.value = sandbox.speed; sbEls.speedVal.textContent = `${sandbox.speed}%`;
+  sbEls.health.value = sandbox.health; sbEls.healthVal.textContent = sandbox.health;
+  sbEls.dummies.value = sandbox.dummies; sbEls.dummiesVal.textContent = sandbox.dummies;
+  sbEls.timeOfDay.value = sandbox.timeOfDay;
+  sbEls.weather.value = sandbox.weather;
+  sbEls.respawn.checked = sandbox.respawn;
+  sbEls.botsRespawn.checked = sandbox.botsRespawn;
+  sbEls.lowGravity.checked = sandbox.lowGravity;
+  sbEls.infiniteAmmo.checked = sandbox.infiniteAmmo;
+  if (sbEls.summary) sbEls.summary.textContent = sandboxSummaryText();
+}
+function applySandboxPanel(reload) {
+  if (!sbEls.bots) return;
+  sandbox = normalizeSandbox({
+    bots: sbEls.bots.value, difficulty: sbEls.difficulty.value, behaviour: sbEls.behaviour.value,
+    botWeapon: sbEls.botWeapon.value, loadout: sbEls.loadout.value, speed: sbEls.speed.value,
+    health: sbEls.health.value, dummies: sbEls.dummies.value, timeOfDay: sbEls.timeOfDay.value,
+    weather: sbEls.weather.value, respawn: sbEls.respawn.checked, botsRespawn: sbEls.botsRespawn.checked,
+    lowGravity: sbEls.lowGravity.checked, infiniteAmmo: sbEls.infiniteAmmo.checked,
+  });
+  saveSandboxConfig();
+  updateSandboxPanel();
+  if (reload && currentMapId === 'sandbox') loadMap('sandbox');
+  updateEnterLabel();
+}
+if (sbEls.bots) {
+  for (const key of ['bots', 'speed', 'health', 'dummies']) {
+    sbEls[key].addEventListener('input', () => applySandboxPanel(false));
+    sbEls[key].addEventListener('change', () => applySandboxPanel(true));
+  }
+  for (const key of ['difficulty', 'behaviour', 'botWeapon', 'loadout', 'timeOfDay', 'weather', 'respawn', 'botsRespawn', 'lowGravity', 'infiniteAmmo']) {
+    sbEls[key].addEventListener('change', () => applySandboxPanel(true));
+  }
+  sbEls.reset.addEventListener('click', () => {
+    sandbox = { ...SANDBOX_DEFAULTS };
+    saveSandboxConfig();
+    updateSandboxPanel();
+    if (currentMapId === 'sandbox') loadMap('sandbox');
+  });
+  updateSandboxPanel();
+}
+
+/* ------------------------------------------------------------------ */
 /* Update loop                                                         */
 /* ------------------------------------------------------------------ */
 const tmpF = new THREE.Vector3();
@@ -3920,9 +4286,11 @@ const desiredTarget = new THREE.Vector3();
 const camDir = new THREE.Vector3();
 let fpsAcc = 0;
 let fpsFrames = 0;
+let stepDustT = 0;
 
 function updatePlayer(dt, moving, sprinting, firingHeld) {
-  const speedTarget = sprinting ? SPRINT_SPEED : WALK_SPEED;
+  const lowG = isSandboxMap() && sandbox.lowGravity;
+  const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (isSandboxMap() ? sandbox.speed / 100 : 1);
   const accel = player.grounded ? 13 : 4.5;
   player.vel.x = THREE.MathUtils.damp(player.vel.x, tmpWish.x * speedTarget, accel, dt);
   player.vel.z = THREE.MathUtils.damp(player.vel.z, tmpWish.z * speedTarget, accel, dt);
@@ -3952,7 +4320,7 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
   if (jumpBuffer > 0 && coyoteT > 0) {
     jumpBuffer = 0;
     coyoteT = 0;
-    player.vy = JUMP_VELOCITY;
+    player.vy = JUMP_VELOCITY * (lowG ? 1.22 : 1);
     player.grounded = false;
   }
 
@@ -4002,13 +4370,15 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
       player.pos.y = THREE.MathUtils.damp(player.pos.y, gh, 22, dt);
     }
   } else {
-    player.vy -= GRAVITY * dt;
+    player.vy -= GRAVITY * (lowG ? 0.42 : 1) * dt;
     player.pos.y += player.vy * dt;
     if (player.pos.y <= gh && player.vy <= 0) {
+      const landV = -player.vy;
       player.pos.y = gh;
       player.vy = 0;
       player.grounded = true;
       coyoteT = COYOTE_TIME;
+      if (landV > 4.0) spawnPuff(tmpV1.set(player.pos.x, gh + 0.12, player.pos.z), 0.5, 0.45, 0.3);
     }
   }
 
@@ -4142,7 +4512,12 @@ function updateHud(dt, moving, sprinting) {
   }
   if (missionText) {
     let txt;
-    if (mapInfo(currentMapId).hostile) {
+    if (currentMapId === 'sandbox') {
+      const alive = enemies.filter((e) => !e.dead).length;
+      const dAll = targets.filter((t) => t.dummy);
+      const dUp = dAll.filter((t) => !t.down).length;
+      txt = `KILLS ${sandboxKills} · BOTS ${alive}/${sandboxTotal}${dAll.length ? ` · DUMMIES ${dUp}/${dAll.length}` : ''}`;
+    } else if (mapInfo(currentMapId).hostile) {
       const alive = enemies.filter((e) => !e.dead).length;
       txt = `HOSTILES ${alive}/${enemies.length || 6}`;
     } else {
@@ -4304,6 +4679,15 @@ function renderFrame(dt) {
   }
 
   updatePlayer(dt, moving, sprinting, firingHeld);
+  if (moving && sprinting && player.grounded) {
+    stepDustT -= dt;
+    if (stepDustT <= 0) {
+      stepDustT = 0.24;
+      spawnPuff(tmpV1.set(player.pos.x, player.pos.y + 0.1, player.pos.z), 0.34, 0.4, 0.2);
+    }
+  } else {
+    stepDustT = 0.06;
+  }
   updateAnimation(dt, moving, sprinting);
   if (mixer) mixer.update(dt);
   updateCamera(dt, sprinting);
@@ -4501,6 +4885,31 @@ window.__nightfall = {
   resetLayout,
   resetKeybinds,
   getSettings() { return JSON.parse(JSON.stringify(settings)); },
+  getSandbox() { return { ...sandbox }; },
+  setSandbox(patch) {
+    sandbox = normalizeSandbox({ ...sandbox, ...(patch || {}) });
+    saveSandboxConfig();
+    updateSandboxPanel();
+    if (currentMapId === 'sandbox') loadMap('sandbox');
+    updateMapUi();
+  },
+  getSandboxState() {
+    return {
+      map: currentMapId, config: { ...sandbox }, total: sandboxTotal, kills: sandboxKills, deaths: sandboxDeaths,
+      dummies: targets.filter((t) => t.dummy).length, dummiesDown: targets.filter((t) => t.dummy && t.down).length,
+      playerHp: player.hp, playerMaxHp: player.maxHp, downT: player.downT, down: document.body.classList.contains('down'),
+      ambient: ambientMode, fogDensity: scene.fog ? scene.fog.density : 0, sky: currentSkyPreset,
+      weaponIndex: weapon.index, weaponCount: WEAPON_DEFS.length, ammoMag: ammo[weapon.index] ? ammo[weapon.index].mag : 0,
+      enemies: enemies.map((e) => ({
+        hp: Math.round(e.hp), maxHp: e.maxHp, beh: e.beh, gun: e.botSound, acc: +((e.accMul || 1).toFixed(2)), dmg: +((e.dmgMul || 1).toFixed(2)),
+        speed: e.spdMul || 1, sight: e.sight || 28, dead: e.dead, alerted: e.alerted, respawn: e.dead ? Math.round(e.respawn) : 0,
+        x: +e.x.toFixed(2), z: +e.z.toFixed(2),
+      })),
+    };
+  },
+  setPlayerHp(n) {
+    player.hp = THREE.MathUtils.clamp(n, 0, player.maxHp);
+  },
 };
 
 /* ------------------------------------------------------------------ */
