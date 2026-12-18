@@ -44,6 +44,7 @@ jobs:
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "Add game source and assets [skip ci]"
+            git pull --rebase origin main
             git push
           fi
 
