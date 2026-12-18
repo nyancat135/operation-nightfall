@@ -48,7 +48,7 @@ jobs:
           fetchFrom site/guns.txt site/guns.txt
           if [ -f site/guns.txt ]; then
             while IFS= read -r f; do
-              [ -n "$f" ] && fetch "$f"
+              [ -n "$f" ] && fetch "public/$f"
             done < site/guns.txt
           fi
 
