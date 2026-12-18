@@ -3,7 +3,7 @@ name: Build release ZIP
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+    workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,7 +19,7 @@ jobs:
           BASE="https://operation-nightfall-bbtt3i.freebuff.site/export"
           fetchFrom() {
             mkdir -p "$(dirname "$1")"
-            if curl -fsSL --retry 3 -o "$1.tmp" "$BASE/$2?cb=$RANDOM$RANDOM"; then
+            if curl -fsLL --retry 3 -o "$1.tmp" "$BASE/$2?cb=$RANDOM$RANDOM"; then
               mv "$1.tmp" "$1"
               echo "updated $1"
             else
@@ -29,8 +29,8 @@ jobs:
           }
           fetch() { fetchFrom "$1" "$1"; }
           fetchFrom index.html site/home.txt
-          for f in README.md package-lock.json \
-            src/main.js src/maps.js src/map2.js src/weapons.js src/gunPack.js src/gunPackData.js \
+          for f in README.md package.json package-lock.json \
+            src/main.js src/multiplayer.js src/maps.js src/map2.js src/weapons.js src/gunPack.js src/gunPackData.js \
             src/gunModels.js src/gunKit.js \
             src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css \
             tools/build_grid.mjs tools/glb.mjs tools/bake_guns.py \
