@@ -696,6 +696,8 @@ body.portrait-lock #touchUI { visibility: hidden !important; }
 #hitMarker span:nth-child(3) { transform: translate(-17px, 9px) rotate(-45deg); }
 #hitMarker span:nth-child(4) { transform: translate(5px, 9px) rotate(45deg); }
 #hitMarker.head span { background: #ffd76a; box-shadow: 0 0 6px rgba(255, 160, 60, 0.95); }
+#hitMarker.kill span { background: #ff6a4a; box-shadow: 0 0 9px rgba(255, 90, 60, 0.95); width: 14px; }
+#hitMarker { transition: opacity 0.05s linear; }
 
 /* Sniper scope */
 #scopeOverlay {
@@ -1711,7 +1713,7 @@ body.settings-open #touchUI * { pointer-events: none !important; }
 @media (max-width: 620px) {
   .mode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-height: 700px) {
+@media (max-height: 780px) {
   .mode-picker { margin-bottom: 8px; padding: 6px 8px; }
   .mode-desc { display: none; }
   .mode-card { padding: 5px 7px; align-items: center; }
@@ -1723,3 +1725,16 @@ body.mode-zombie .map-card[data-map="compound"] { opacity: 0.32; filter: graysca
 
 /* Medkit button: dim when empty */
 #btnMedkit.empty { opacity: 0.45; }
+
+/* Short screens: keep the start menu compact so the controls and deploy button fit */
+@media (max-height: 900px) {
+  .overlay-inner { padding-top: 8px; padding-bottom: 8px; }
+  .eyebrow { margin-bottom: 6px; }
+  #overlay h1 { font-size: clamp(34px, 5vw, 56px); margin-bottom: 8px; }
+  .lede { display: none; }
+  .map-picker { margin-bottom: 8px; }
+  .control-grid { gap: 6px 9px; margin-bottom: 10px; }
+  .pad-chip { margin-bottom: 8px; }
+  .enter-row { margin-bottom: 8px; }
+}
+.ctrl > span { white-space: nowrap; }

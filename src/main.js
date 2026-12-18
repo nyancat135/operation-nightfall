@@ -543,6 +543,7 @@ const cam = {
 };
 
 const view = { first: false, fpPitch: 0, bob: 0, shake: 0 };
+let dbgWallK = 1;
 const lookDelta = { x: 0, y: 0 };
 
 const ammo = WEAPON_DEFS.map((d) => ({ mag: d.magSize || 0, reserve: d.reserve || 0 }));
@@ -581,6 +582,7 @@ const touchJoy = { active: false, id: null, ox: 0, oy: 0, nx: 0, ny: 0 };
 const touchLook = { active: false, id: null, x: 0, y: 0 };
 const touchFireAim = { active: false, id: null, x: 0, y: 0 };
 let drag = null;
+let dragRight = null;
 
 /* Gamepad (standard mapping: Xbox, DualShock / DualSense, most Bluetooth pads) */
 const PAD_DEADZONE = 0.18;
@@ -1104,7 +1106,8 @@ function setupWeapons() {
 }
 
 function applyThirdGunState(force = false) {
-  const inHand = weapon.holdK > 0.15 || view.first;
+  // Switch at the halfway point of the raised-arm transition so the change is less abrupt.
+  const inHand = weapon.holdK > 0.5 || view.first;
   const showThird = weapon.drawn;
   if (force || lastThirdInHand !== inHand || thirdOwner !== weapon.index) {
     lastThirdInHand = inHand;
@@ -1134,13 +1137,9 @@ function selectWeapon(i) {
   weapon.index = i;
   weapon.reloading = 0;
   weapon.cooldown = Math.max(weapon.cooldown, 0.12);
-  weapon.kick = 0;
-  weapon.swing = 0;
-  weapon.bloom = 0;
   weapon.autoReloadAt = 0;
   weapon.drawn = true;
   weapon.drawT = DRAW_TIME;
-  weapon.ads = 0;
   if (emote) {
     emote = null;
     updateEmoteButtons();
@@ -1161,7 +1160,6 @@ function toggleHolster() {
   if (weapon.drawn) {
     weapon.drawn = false;
     weapon.reloading = 0;
-    weapon.ads = 0;
     weapon.drawT = 0;
     weapon.autoReloadAt = 0;
     playHolster();
@@ -1210,7 +1208,6 @@ function startReload() {
   if (!weapon.drawn || def.type !== 'gun' || weapon.reloading > 0 || weapon.drawT > 0) return;
   if (a.mag >= def.magSize || a.reserve <= 0) return;
   weapon.reloading = def.reloadTime;
-  weapon.ads = 0;
   weapon.autoReloadAt = 0;
   playReload(def.reloadTime);
 }
@@ -1286,7 +1283,7 @@ function tryFire() {
   alertBotsByGunshot();
   spawnShell(def);
   const speed = Math.hypot(player.vel.x, player.vel.z);
-  const spreadDeg = (weapon.ads > 0.5 ? def.adsSpread : def.spread) + (speed / SPRINT_SPEED) * 0.7 + (player.grounded ? 0 : 1.2);
+  const spreadDeg = (weapon.ads > 0.5 ? def.adsSpread : def.spread) + (speed / SPRINT_SPEED) * (weapon.ads > 0.5 ? 0.32 : 0.7) + (player.grounded ? 0 : (weapon.ads > 0.5 ? 0.6 : 1.2));
   const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
   const pellets = def.pellets || 1;
   for (let p = 0; p < pellets; p++) fireBullet(def, spreadRad);
@@ -1490,6 +1487,7 @@ function applyTargetHit(t, damage) {
   hits += 1;
   hitMarkerT = 0.22;
   hitMarkerEl.classList.remove('head');
+  hitMarkerEl.classList.remove('kill');
   playHit();
   if (t.hp <= 0) {
     t.down = true;
@@ -1509,7 +1507,10 @@ function updateWeapons(dt) {
   if (weapon.swing > 0) weapon.swing = Math.max(0, weapon.swing - dt);
   if (weapon.cycle > 0) weapon.cycle = Math.max(0, weapon.cycle - dt);
   if (weapon.recoilBackP !== 0) {
-    const step = Math.sign(weapon.recoilBackP) * Math.min(Math.abs(weapon.recoilBackP), dt * 0.55);
+    // Ease the recoil back toward the target: aiming down sights settles a little faster.
+    const settle = weapon.ads > 0.5 ? 9 : 6;
+    const step = weapon.recoilBackP * (1 - Math.exp(-settle * dt));
+    if (Math.abs(weapon.recoilBackP) < 0.00002) weapon.recoilBackP = 0;
     weapon.recoilBackP -= step;
     if (view.first) view.fpPitch = THREE.MathUtils.clamp(view.fpPitch - step, FP_MIN_PITCH, FP_MAX_PITCH);
     else cam.pitch = THREE.MathUtils.clamp(cam.pitch - step, CAM_MIN_PITCH, CAM_MAX_PITCH);
@@ -1537,13 +1538,13 @@ function updateWeapons(dt) {
   const down = player.downT > 0;
   const padAds = pad.active && !!pad.down[6];
   const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds);
-  weapon.ads = THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 14, dt);
+  weapon.ads = THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 12, dt);
   if (weapon.ads < 0.002) weapon.ads = 0;
 
   const padFire = pad.active && !!pad.down[7];
   const fireInputNow = mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire || (pad.active && !!pad.down[6]);
   const wantHold = weapon.drawn && (view.first || elapsed - weapon.lastShot < 1.6 || weapon.ads > 0.04 || weapon.reloading > 0 || weapon.drawT > 0 || (fireInputNow && !down && !emoteMenuOpen));
-  weapon.holdK = THREE.MathUtils.damp(weapon.holdK, wantHold ? 1 : 0, 9, dt);
+  weapon.holdK = THREE.MathUtils.damp(weapon.holdK, wantHold ? 1 : 0, 6.5, dt);
   if (weapon.holdK < 0.002) weapon.holdK = 0;
   applyThirdGunState();
   const firingNow = !emoteMenuOpen && !portraitBlocked && !down && weapon.drawn && (mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire);
@@ -1561,8 +1562,26 @@ function updateViewmodel(dt) {
   const show = view.first && weapon.drawn;
   // While the sniper scope is up, hide the gun model so the lens view is clean.
   const scopedView = show && !!def.scope && weapon.ads > 0.72;
-  if (viewRoot) viewRoot.visible = show && !scopedView;
-  if (!show || scopedView) return;
+  if (!show || scopedView) {
+    if (viewRoot) viewRoot.visible = false;
+    return;
+  }
+  // Keep the first-person gun from poking through walls: pull it back and tip it down when close.
+  let wallK = 1;
+  if (collisionMeshes.length) {
+    camera.getWorldDirection(tmpV1);
+    raycaster.set(camera.position, tmpV1);
+    raycaster.near = 0;
+    raycaster.far = 1.15;
+    const fr = raycaster.intersectObjects(collisionMeshes, false);
+    if (fr.length) wallK = THREE.MathUtils.clamp((fr[0].distance - 0.28) / 0.87, 0, 1);
+  }
+  dbgWallK = wallK;
+  if (wallK <= 0.22) {
+    if (viewRoot) viewRoot.visible = false;
+    return;
+  }
+  if (viewRoot) viewRoot.visible = true;
   for (let i = 0; i < viewModels.length; i++) viewModels[i].visible = i === weapon.index;
   const bp = def.viewPos;
   const ap = def.adsPos;
@@ -1630,6 +1649,14 @@ function updateViewmodel(dt) {
     pz -= s * 0.14;
   }
 
+  if (wallK < 1) {
+    const wk = (1 - wallK) / 0.78;
+    pz += wk * 0.16;
+    py -= wk * 0.22;
+    px += wk * 0.04;
+    rx -= wk * 0.62;
+    rz += wk * 0.24;
+  }
   viewRoot.position.set(px, py, pz);
   viewRoot.rotation.set(rx, ry, rz);
   viewRoot.scale.setScalar(def.viewScale || 1);
@@ -2895,10 +2922,14 @@ function applyEnemyHit(e, dmg, isHead, point) {
   hits += 1;
   hitMarkerT = 0.22;
   hitMarkerEl.classList.toggle('head', !!isHead);
+  hitMarkerEl.classList.remove('kill');
   playHit();
   if (e.hp <= 0) {
     e.hp = 0;
     e.dead = true;
+    hitMarkerT = 0.3;
+    hitMarkerEl.classList.add('kill');
+    view.shake = Math.min(1, view.shake + 0.12);
     e.deathT = 2.2;
     e.deathFall = 0;
     e.deathSink = 0;
@@ -3632,7 +3663,6 @@ function triggerEmote(name, loop = false) {
   if (weapon.drawn) {
     weapon.drawn = false;
     weapon.reloading = 0;
-    weapon.ads = 0;
     weapon.drawT = 0;
     updateWeaponModels();
   }
@@ -3699,7 +3729,6 @@ function useMedkit() {
   if (weapon.drawn) {
     weapon.drawn = false;
     weapon.reloading = 0;
-    weapon.ads = 0;
     weapon.drawT = 0;
     updateWeaponModels();
   }
@@ -3817,7 +3846,7 @@ function updateAnimation(dt, moving, sprinting) {
   }
   if (!moving) {
     // Third person: raise the hands into a ready pose while the gun is held.
-    if (!view.first && weapon.drawn && weapon.holdK > 0.55) playAction('Fight Idle', { fade: 0.18 });
+    if (!view.first && weapon.drawn && weapon.holdK > 0.5) playAction('Fight Idle', { fade: 0.2 });
     else playAction('Idle', { fade: 0.22 });
   } else if (sprinting) {
     playAction('Run', { fade: 0.16, timeScale: 1.0 });
@@ -4445,6 +4474,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   for (const k of Object.keys(keys)) keys[k] = false;
   drag = null;
+  dragRight = null;
   mouseFire = false;
   mouseAds = false;
   touchFire = false;
@@ -4467,6 +4497,7 @@ document.addEventListener('pointerlockchange', () => {
   if (!locked) {
     mouseFire = false;
     mouseAds = false;
+    dragRight = null;
   }
 });
 
@@ -4609,6 +4640,7 @@ function endPointer(e) {
     mouseFire = false;
     mouseAds = false;
     drag = null;
+    dragRight = null;
     return;
   }
   if (e.button === 0) mouseFire = false;
@@ -4633,6 +4665,32 @@ canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Mouse buttons use per-button mouse events: pointer events only fire pointerdown for the
+// first button, so holding right mouse (aim) used to block the left mouse (fire) button.
+window.addEventListener('mousedown', (e) => {
+  if (!started || isPortraitPhone() || player.downT > 0 || emoteMenuOpen || settingsOpen || uiEditMode) return;
+  if (e.target !== canvas) return;
+  canvas.focus({ preventScroll: true });
+  if (e.button === 0) mouseFire = true;
+  if (e.button === 2) mouseAds = true;
+  if (e.button === 2 && document.pointerLockElement !== canvas) {
+    dragRight = { x: e.clientX, y: e.clientY };
+  }
+});
+window.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === canvas) return;
+  if (!dragRight || drag) return;
+  const dx = e.clientX - dragRight.x;
+  const dy = e.clientY - dragRight.y;
+  dragRight.x = e.clientX;
+  dragRight.y = e.clientY;
+  if (e.buttons & 2) applyLook(dx, dy, 1.7 * settings.mouseSens);
+});
+window.addEventListener('mouseup', (e) => {
+  if (e.button === 0) mouseFire = false;
+  if (e.button === 2) { mouseAds = false; dragRight = null; }
+});
 
 for (const btn of emoteItems) {
   btn.addEventListener('click', () => chooseEmote(btn));
@@ -5170,8 +5228,10 @@ function updateHud(dt, moving, sprinting) {
   if (hitMarkerT > 0) {
     hitMarkerT -= dt;
     hitMarkerEl.classList.add('on');
-    hitMarkerEl.style.opacity = Math.max(0, hitMarkerT / 0.22).toFixed(2);
-    if (hitMarkerT <= 0) { hitMarkerEl.classList.remove('on'); hitMarkerEl.classList.remove('head'); }
+    const hmK = Math.min(1, hitMarkerT / 0.22);
+    hitMarkerEl.style.opacity = Math.max(0, hmK).toFixed(2);
+    hitMarkerEl.style.transform = `scale(${(1.45 - hmK * 0.45 + (hitMarkerEl.classList.contains('kill') ? 0.22 : 0)).toFixed(2)})`;
+    if (hitMarkerT <= 0) { hitMarkerEl.classList.remove('on'); hitMarkerEl.classList.remove('head'); hitMarkerEl.classList.remove('kill'); }
   }
 }
 
@@ -5543,7 +5603,7 @@ window.__nightfall = {
     const tm = thirdModels[weapon.index];
     const inHand = weapon.holdK > 0.15 || view.first;
     return {
-      firstPerson: view.first, drawn: weapon.drawn, holdK: +weapon.holdK.toFixed(2), inHand,
+      firstPerson: view.first, drawn: weapon.drawn, holdK: +weapon.holdK.toFixed(2), inHand: weapon.holdK > 0.5 || view.first,
       parent: tm && gunHolder && tm.parent === gunHolder ? 'hand' : tm && backHolder && tm.parent === backHolder ? 'back' : 'none',
       gunHolderVisible: !!(gunHolder && gunHolder.visible), backVisible: !!(backHolder && backHolder.visible),
       slungVisible: !!(slungRifle && slungRifle.visible), slungFound: !!slungRifle,
@@ -5560,6 +5620,17 @@ window.__nightfall = {
     };
   },
   useMedkit,
+  getInputState() {
+    return {
+      mouseFire, mouseAds, touchFire, adsTouch, started, paused: settingsOpen || uiEditMode,
+      drawn: weapon.drawn, index: weapon.index, weapon: weapon.def.id, ads: +weapon.ads.toFixed(2),
+      cooldown: +weapon.cooldown.toFixed(3), reloading: +weapon.reloading.toFixed(2), drawT: +weapon.drawT.toFixed(2),
+      mag: ammo[weapon.index].mag, reserve: ammo[weapon.index].reserve, shotsFired: weapon.shotsFired,
+      fov: +camera.fov.toFixed(1), scoped: document.body.classList.contains('scoped'), viewRootVisible: !!(viewRoot && viewRoot.visible),
+      fpPitch: +view.fpPitch.toFixed(3), yaw: +cam.yaw.toFixed(3), holdK: +weapon.holdK.toFixed(2), kick: +weapon.kick.toFixed(2), wallK: +dbgWallK.toFixed(2),
+      dragRight: !!dragRight, locked: document.pointerLockElement === canvas,
+    };
+  },
   getTouchAimState() {
     return {
       active: touchFireAim.active, id: touchFireAim.id, x: +touchFireAim.x.toFixed(1), y: +touchFireAim.y.toFixed(1),

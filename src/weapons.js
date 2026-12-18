@@ -163,7 +163,7 @@ function buildM4(g, M) {
   m4Dot.position.set(0, 0.15, -0.085);
   g.add(m4Dot);
   const m4RearDot = new THREE.Mesh(new THREE.CircleGeometry(0.0032, 10), M.reticle);
-  m4RearDot.position.set(0, 0.15, 0.0245);
+  m4RearDot.position.set(0, 0.15, 0.0265);
   g.add(m4RearDot);
   const m4Slide = new THREE.Group();
   addBox(m4Slide, M.steel, 0.008, 0.022, 0.07, 0.03, 0.07, 0.02);
@@ -172,7 +172,7 @@ function buildM4(g, M) {
   addBox(g, M.darkSteel, 0.006, 0.034, 0.22, 0.031, 0.04, -0.32);
   addBox(g, M.darkSteel, 0.006, 0.034, 0.22, -0.031, 0.04, -0.32);
   for (let i = 0; i < 3; i++) addCyl(g, M.rubber, 0.019, 0.012, 0, -0.02, -0.285 - i * 0.026, Math.PI / 2, 0, 0, 12);
-  for (let i = 0; i < 3; i++) addBox(g, M.rubber, 0.036, 0.022, 0.004, 0, 0.045 + (i - 1) * 0.024, 0.335);
+  for (let i = 0; i < 3; i++) addBox(g, M.rubber, 0.0465, 0.018, 0.014, 0, 0.05, 0.285 + i * 0.048);
   const m4Sling = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0035, 6, 12), M.steel);
   m4Sling.position.set(0.028, -0.02, 0.16);
   g.add(m4Sling);
