@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyNamedPbr } from './textures.js';
+
+function worldUV(geo, scale = 0.42) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+  if (!pos || !nor || !uv) return;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    if (ay >= ax && ay >= az) uv.setXY(i, pos.getX(i) * scale, pos.getZ(i) * scale);
+    else if (ax >= az) uv.setXY(i, pos.getZ(i) * scale, pos.getY(i) * scale);
+    else uv.setXY(i, pos.getX(i) * scale, pos.getY(i) * scale);
+  }
+  uv.needsUpdate = true;
+}
 
 /* ------------------------------------------------------------------ */
 /* Map 2: Dune Outpost                                                 */
@@ -76,6 +89,7 @@ export function buildOutpost() {
       new THREE.Vector3(1, 1, 1)
     );
     geo.applyMatrix4(m);
+    worldUV(geo, 0.42);
     const map = sky ? skyBuckets : buckets;
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(geo);
@@ -463,6 +477,7 @@ export function buildOutpost() {
   }
 
   /* ---------------- Build merged meshes ---------------- */
+  for (const key of Object.keys(mats)) applyNamedPbr(mats[key], key, { normalScale: 0.85 });
   for (const [key, list] of buckets) {
     const merged = mergeGeometries(list, false);
     if (!merged) continue;

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Operation Nightfall</title>
-    <meta name="description" content="Operation Nightfall is a low-poly third-person shooter demo. Play six maps, five guns and two knives in first or third person." />
+    <meta name="description" content="Operation Nightfall is a modern first- and third-person shooter demo. Play six maps, five guns with scopes and two knives, plus zombie waves and supply drops." />
     <meta name="application-name" content="Operation Nightfall" />
     <meta name="apple-mobile-web-app-title" content="Operation Nightfall" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -179,6 +179,8 @@
           </div>
           <div class="top-right" data-ui-el="topRight">
             <div class="status">
+              <span id="scoreChip" class="score-chip">SCORE <b id="scoreVal">0</b></span>
+              <span class="sep"></span>
               <span id="stance" class="stance">STANDING</span>
               <span class="sep"></span>
               <span id="speed" class="speed">0.0 m/s</span>
@@ -210,13 +212,61 @@
         <div id="hitMarker" aria-hidden="true">
           <span></span><span></span><span></span><span></span>
         </div>
+        <div id="scorePop" class="score-pop" aria-hidden="true"></div>
 
-        <!-- Sniper scope overlay -->
+        <!-- Scope overlay (sniper, prism and PSO scopes) -->
         <div id="scopeOverlay" aria-hidden="true">
+          <div class="scope-mask"></div>
           <div class="scope-lens"></div>
-          <div class="scope-h"></div>
-          <div class="scope-v"></div>
+          <svg class="scope-reticle" viewBox="-100 -100 200 200" aria-hidden="true">
+            <g class="ret ret-sniper">
+              <line x1="-100" y1="0" x2="-5" y2="0" />
+              <line x1="5" y1="0" x2="100" y2="0" />
+              <line x1="0" y1="-100" x2="0" y2="-5" />
+              <line x1="0" y1="5" x2="0" y2="100" />
+              <line class="thick" x1="-5" y1="0" x2="5" y2="0" />
+              <line class="thick" x1="0" y1="-5" x2="0" y2="5" />
+              <line class="thick" x1="-34" y1="-34" x2="-22" y2="-22" />
+              <line class="thick" x1="34" y1="-34" x2="22" y2="-22" />
+              <line class="thick" x1="-34" y1="34" x2="-22" y2="22" />
+              <line class="thick" x1="34" y1="34" x2="22" y2="22" />
+              <g class="dots">
+                <circle cx="0" cy="12" r="1.1" /><circle cx="0" cy="24" r="1.1" /><circle cx="0" cy="36" r="1.1" /><circle cx="0" cy="48" r="1.05" /><circle cx="0" cy="60" r="1" />
+                <circle cx="-12" cy="0" r="1.1" /><circle cx="-24" cy="0" r="1.1" /><circle cx="-36" cy="0" r="1.1" /><circle cx="-48" cy="0" r="1.05" />
+                <circle cx="12" cy="0" r="1.1" /><circle cx="24" cy="0" r="1.1" /><circle cx="36" cy="0" r="1.1" /><circle cx="48" cy="0" r="1.05" />
+              </g>
+            </g>
+            <g class="ret ret-prism">
+              <line x1="-100" y1="0" x2="-38" y2="0" />
+              <line x1="38" y1="0" x2="100" y2="0" />
+              <line x1="0" y1="42" x2="0" y2="100" />
+              <path class="chev" d="M -10 6 L 0 -5 L 10 6" />
+              <line x1="-4" y1="3" x2="4" y2="3" />
+              <g class="dots">
+                <circle cx="0" cy="20" r="1.2" /><circle cx="0" cy="40" r="1.2" /><circle cx="0" cy="58" r="1.1" />
+                <circle cx="-14" cy="0" r="1.2" /><circle cx="14" cy="0" r="1.2" />
+              </g>
+            </g>
+            <g class="ret ret-pso">
+              <line x1="-100" y1="0" x2="-8" y2="0" />
+              <line x1="8" y1="0" x2="100" y2="0" />
+              <line x1="0" y1="-100" x2="0" y2="-8" />
+              <line x1="0" y1="8" x2="0" y2="100" />
+              <path class="chev" d="M -9 4 L 0 -6 L 9 4" />
+              <g class="dots">
+                <circle cx="0" cy="14" r="1.1" /><circle cx="0" cy="28" r="1.1" /><circle cx="0" cy="42" r="1.1" /><circle cx="0" cy="56" r="1" />
+              </g>
+              <g class="ladder">
+                <line x1="-54" y1="-44" x2="-34" y2="-44" /><line x1="-54" y1="-24" x2="-30" y2="-24" /><line x1="-54" y1="-4" x2="-26" y2="-4" />
+                <line x1="-54" y1="16" x2="-30" y2="16" /><line x1="-54" y1="36" x2="-36" y2="36" /><line x1="-54" y1="56" x2="-42" y2="56" />
+                <line x1="-54" y1="-52" x2="-54" y2="64" />
+              </g>
+            </g>
+            <circle class="ret-dot" cx="0" cy="0" r="1.6" />
+          </svg>
           <div class="scope-ring"></div>
+          <div class="scope-glare"></div>
+          <div class="scope-tag" id="scopeTag">8× SCOPE</div>
         </div>
 
         <footer class="hud-bottom">

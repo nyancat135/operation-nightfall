@@ -604,6 +604,13 @@ body.portrait-lock #touchUI { visibility: hidden !important; }
   background: var(--amber);
   box-shadow: 0 0 8px rgba(255, 150, 70, 0.8);
 }
+/* Keep the mission chip below the top bar when the status pill is wide. */
+@media (max-width: 1400px) {
+  .mission-chip { top: 64px; }
+}
+@media (max-width: 1400px) and (max-height: 560px) {
+  .mission-chip { top: 54px; }
+}
 .mission-chip[data-map="outpost"] { border-color: rgba(255, 110, 80, 0.45); color: #ffd9cf; }
 .mission-chip[data-map="outpost"] .mc-dot { background: #ff5a3a; box-shadow: 0 0 8px rgba(255, 80, 50, 0.9); }
 .mission-chip[data-map="frost"] { border-color: rgba(150, 200, 255, 0.5); color: #e3f3ff; }
@@ -615,6 +622,26 @@ body.portrait-lock #touchUI { visibility: hidden !important; }
 .mission-chip[data-map="ruins"] { border-color: rgba(160, 220, 130, 0.45); color: #e2f7d6; }
 .mission-chip[data-map="ruins"] .mc-dot { background: #8fe06a; box-shadow: 0 0 8px rgba(130, 220, 100, 0.9); }
 .status .sep { width: 1px; height: 12px; background: rgba(255, 220, 180, 0.22); }
+.score-chip { color: #ffd9a6; font-weight: 700; letter-spacing: 0.1em; white-space: nowrap; }
+.score-chip b { display: inline-block; color: #fff3df; font-size: 12.5px; margin-left: 4px; transition: transform 0.12s ease, color 0.12s ease; }
+.score-chip.pop b { transform: scale(1.35); color: #ffcf6a; }
+.score-pop {
+  position: absolute;
+  left: 50%; top: calc(50% - 64px);
+  transform: translate(-50%, 0);
+  z-index: 9;
+  pointer-events: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ffe1a8;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 18px rgba(255, 150, 60, 0.45);
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  white-space: nowrap;
+}
+.score-pop.show { opacity: 1; transform: translate(-50%, -14px); }
 .stance { color: var(--amber); font-weight: 700; }
 .stance.sprint { color: #ffd76a; }
 .stance.air { color: #9fd0ff; }
@@ -699,49 +726,83 @@ body.portrait-lock #touchUI { visibility: hidden !important; }
 #hitMarker.kill span { background: #ff6a4a; box-shadow: 0 0 9px rgba(255, 90, 60, 0.95); width: 14px; }
 #hitMarker { transition: opacity 0.05s linear; }
 
-/* Sniper scope */
+/* Scope view: clean lens with etched reticles for each scope type */
 #scopeOverlay {
+  --scope-size: 64vh;
   position: absolute;
   inset: 0;
   z-index: 8;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.1s ease;
-  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 30vh, rgba(0, 0, 0, 0.55) 32.5vh, #000 37vh);
+  transition: opacity 0.08s ease;
+  overflow: hidden;
 }
 body.scoped #scopeOverlay { opacity: 1; }
 body.scoped #crosshair { opacity: 0 !important; }
+body.scope-acog #scopeOverlay { --scope-size: 76vh; }
+body.scope-pso #scopeOverlay { --scope-size: 70vh; }
+body.scope-sniper #scopeOverlay { --scope-size: 64vh; }
+.scope-mask {
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) calc(var(--scope-size) * 0.47), rgba(0, 0, 0, 0.72) calc(var(--scope-size) * 0.5), #040404 calc(var(--scope-size) * 0.532));
+}
 .scope-lens {
   position: absolute;
   left: 50%; top: 50%;
-  width: 60vh; height: 60vh;
+  width: var(--scope-size); height: var(--scope-size);
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  box-shadow: inset 0 0 70px rgba(0, 0, 0, 0.8), inset 0 0 0 2px rgba(0, 0, 0, 0.9);
-  background: radial-gradient(circle at 50% 50%, rgba(255, 220, 170, 0.04), rgba(0, 0, 0, 0.14));
+  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.75), inset 0 0 24px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(0, 0, 0, 0.95);
+  background: radial-gradient(circle at 50% 46%, rgba(190, 230, 255, 0.045), rgba(20, 34, 48, 0.1) 60%, rgba(0, 0, 0, 0.32) 100%);
 }
-.scope-h {
+.scope-reticle {
   position: absolute;
   left: 50%; top: 50%;
-  width: 60vh; height: 1.5px;
+  width: var(--scope-size); height: var(--scope-size);
   transform: translate(-50%, -50%);
-  background: rgba(8, 8, 8, 0.9);
+  overflow: visible;
 }
-.scope-v {
-  position: absolute;
-  left: 50%; top: 50%;
-  width: 1.5px; height: 60vh;
-  transform: translate(-50%, -50%);
-  background: rgba(8, 8, 8, 0.9);
-}
+.scope-reticle .ret { display: none; }
+body.scope-sniper .ret-sniper, body.scope-acog .ret-prism, body.scope-pso .ret-pso { display: inline; }
+.scope-reticle line, .scope-reticle path { stroke: rgba(6, 7, 8, 0.94); stroke-width: 1.15; fill: none; vector-effect: non-scaling-stroke; }
+.scope-reticle line.thick { stroke-width: 2.6; }
+.scope-reticle .chev { stroke-width: 2.2; }
+.scope-reticle .dots circle, .scope-reticle .ret-dot { fill: rgba(6, 7, 8, 0.94); stroke: none; }
+body.scope-sniper .ret-dot { fill: #ff3a2a; }
+body.scope-acog .ret-dot, body.scope-pso .ret-dot { fill: #ff4a36; }
+.scope-reticle .ladder line { stroke-width: 1.1; }
 .scope-ring {
   position: absolute;
   left: 50%; top: 50%;
-  width: 60vh; height: 60vh;
+  width: calc(var(--scope-size) + 14px); height: calc(var(--scope-size) + 14px);
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 6px solid rgba(0, 0, 0, 0.88);
-  box-shadow: 0 0 0 2px rgba(255, 180, 100, 0.18);
+  border: 5px solid rgba(0, 0, 0, 0.96);
+  box-shadow: 0 0 0 2px rgba(255, 176, 96, 0.16), 0 0 42px rgba(0, 0, 0, 0.65);
+}
+.scope-glare {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: var(--scope-size); height: var(--scope-size);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: linear-gradient(128deg, rgba(190, 226, 255, 0.07) 0%, rgba(190, 226, 255, 0) 26%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.2) 100%);
+  mix-blend-mode: screen;
+}
+.scope-tag {
+  position: absolute;
+  left: 50%; top: calc(50% + var(--scope-size) * 0.335);
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(6, 7, 8, 0.72);
+  border: 1px solid rgba(255, 176, 96, 0.35);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #ffcf96;
+  white-space: nowrap;
 }
 
 .hud-bottom {

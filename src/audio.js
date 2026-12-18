@@ -178,3 +178,46 @@ export function playDraw() {
 export function playHolster() {
   noise({ dur: 0.12, freq: 1800, q: 1.2, gain: 0.14, type: 'bandpass', sweepTo: 600, attack: 0.03 });
 }
+
+export function playMedkitOpen() {
+  noise({ dur: 0.06, freq: 1900, q: 3, gain: 0.22, type: 'bandpass' });
+  noise({ dur: 0.09, freq: 900, q: 1.5, gain: 0.16, type: 'bandpass', when: 0.09 });
+  tone({ f0: 520, f1: 760, dur: 0.09, gain: 0.1, type: 'triangle', when: 0.1 });
+}
+
+export function playPillRattle() {
+  noise({ dur: 0.05, freq: 3600, q: 4, gain: 0.15, type: 'bandpass' });
+  noise({ dur: 0.04, freq: 4200, q: 4, gain: 0.11, type: 'bandpass', when: 0.07 });
+}
+
+export function playGulp() {
+  tone({ f0: 210, f1: 90, dur: 0.11, gain: 0.2, type: 'sine', when: 0 });
+  tone({ f0: 190, f1: 85, dur: 0.11, gain: 0.17, type: 'sine', when: 0.2 });
+  tone({ f0: 180, f1: 80, dur: 0.12, gain: 0.15, type: 'sine', when: 0.4 });
+}
+
+export function playMedkitClose() {
+  noise({ dur: 0.05, freq: 1500, q: 3, gain: 0.18, type: 'bandpass' });
+  noise({ dur: 0.04, freq: 2300, q: 3, gain: 0.14, type: 'bandpass', when: 0.07 });
+}
+
+export function playDropFall() {
+  noise({ dur: 0.9, freq: 420, q: 0.8, gain: 0.11, type: 'lowpass', attack: 0.25, sweepTo: 160 });
+}
+
+export function playDropLand() {
+  tone({ f0: 95, f1: 38, dur: 0.32, gain: 0.5, type: 'sine' });
+  noise({ dur: 0.3, freq: 600, q: 0.7, gain: 0.34, type: 'lowpass', sweepTo: 180 });
+  noise({ dur: 0.08, freq: 2600, q: 1.2, gain: 0.18, type: 'bandpass', when: 0.05 });
+}
+
+export function playSupplyOpen() {
+  noise({ dur: 0.05, freq: 1700, q: 3, gain: 0.24, type: 'bandpass' });
+  tone({ f0: 440, f1: 660, dur: 0.12, gain: 0.13, type: 'triangle', when: 0.14 });
+  tone({ f0: 660, f1: 990, dur: 0.16, gain: 0.13, type: 'triangle', when: 0.26 });
+}
+
+export function playPickup() {
+  tone({ f0: 700, f1: 1050, dur: 0.1, gain: 0.1, type: 'triangle' });
+  tone({ f0: 1050, f1: 1400, dur: 0.12, gain: 0.09, type: 'triangle', when: 0.09 });
+}

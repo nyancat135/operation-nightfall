@@ -12,8 +12,12 @@ import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { WEAPON_DEFS, buildWeaponModel, buildHands } from './weapons.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
+import { applyNamedPbr } from './textures.js';
+import { buildMedkitModel } from './medkit.js';
+import { buildSupplyCrate } from './supply.js';
 import {
   initAudio, toggleMute, setMuted, setVolume, playShot, playKnife, playHit, playEmpty, playReload, playDraw, playHolster, playHurt,
+  playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup,
 } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -91,6 +95,10 @@ const btnReload = $('#btnReload');
 const crosshairEl = $('#crosshair');
 const hitMarkerEl = $('#hitMarker');
 const scopeOverlay = $('#scopeOverlay');
+const scopeTag = $('#scopeTag');
+const scoreValEl = $('#scoreVal');
+const scoreChip = $('#scoreChip');
+const scorePopEl = $('#scorePop');
 const rotateGate = $('#rotateGate');
 const btnMap = $('#btnMap');
 const missionChip = $('#missionChip');
@@ -199,10 +207,12 @@ const GradeShader = {
         texture2D(tDiffuse, uv + vec2(0.0, uTexel.y)).rgb +
         texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb
       ) * 0.25;
-      col += (col - nb) * (uSharp + 0.12);
-      col = (col - 0.5) * 1.11 + 0.5;
+      col += (col - nb) * (uSharp + 0.14);
+      col = (col - 0.5) * 1.14 + 0.5;
+      col = clamp(col, 0.0, 1.0);
+      col = col * col * (3.0 - 2.0 * col) * 0.2 + col * 0.8;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(l), col, 1.17);
+      col = mix(vec3(l), col, 1.2);
       col += vec3(-0.016, 0.006, 0.028) * (1.0 - smoothstep(0.0, 0.42, l));
       col += vec3(0.030, 0.013, -0.018) * smoothstep(0.50, 1.0, l);
       float vig = smoothstep(0.86, 0.24, length(d) * 1.12);
@@ -227,18 +237,18 @@ function setupPost() {
     if (!isTouch) {
       try {
         gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
-        gtaoPass.updateGtaoMaterial({ radius: 0.62, distanceExponent: 1.2, thickness: 1.1, scale: 1.08, samples: 16, screenSpaceRadius: false });
+        gtaoPass.updateGtaoMaterial({ radius: 0.58, distanceExponent: 1.25, thickness: 1.15, scale: 1.1, samples: 16, screenSpaceRadius: false });
         gtaoPass.pdRings = 2;
         gtaoPass.pdSamples = 12;
         gtaoPass.output = GTAOPass.OUTPUT.Default;
-        gtaoPass.blendIntensity = 0.92;
+        gtaoPass.blendIntensity = 1.0;
         composer.addPass(gtaoPass);
       } catch (err) {
         console.warn('[Nightfall] ambient occlusion unavailable', err);
         gtaoPass = null;
       }
     }
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.36, 0.62, 0.82);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.68, 0.8);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     gradePass = new ShaderPass(GradeShader);
@@ -414,7 +424,7 @@ function rebuildEnvironment() {
   if (envRT) envRT.dispose();
   envRT = rt;
   scene.environment = rt.texture;
-  scene.environmentIntensity = 0.86;
+  scene.environmentIntensity = 1.0;
 }
 function applySkyPreset(name) {
   const key = SKY_PRESETS[name] ? name : 'sunset';
@@ -426,24 +436,24 @@ function applySkyPreset(name) {
   rebuildEnvironment();
 }
 
-const hemi = new THREE.HemisphereLight(0x9fb7ff, 0x5a3d2a, 0.58);
+const hemi = new THREE.HemisphereLight(0x9fb7ff, 0x5a3d2a, 0.62);
 scene.add(hemi);
 
-const fill = new THREE.DirectionalLight(0x7f9cff, 0.55);
+const fill = new THREE.DirectionalLight(0x7f9cff, 0.6);
 fill.position.set(30, 22, -24);
 scene.add(fill);
 
 const sun = new THREE.DirectionalLight(0xffb066, 3.45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(isTouch ? 2048 : 4096, isTouch ? 2048 : 4096);
 sun.shadow.camera.left = -20;
 sun.shadow.camera.right = 20;
 sun.shadow.camera.top = 20;
 sun.shadow.camera.bottom = -20;
 sun.shadow.camera.near = 1;
 sun.shadow.camera.far = 140;
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.04;
+sun.shadow.bias = -0.00035;
+sun.shadow.normalBias = 0.03;
 scene.add(sun);
 scene.add(sun.target);
 
@@ -485,14 +495,26 @@ let lastThirdInHand = null;
 let thirdOwner = -1;
 const MEDKIT_MAX = 2;
 const MEDKIT_HEAL = 55;
-const MEDKIT_TIME = 1.1;
-const MEDKIT_COOLDOWN = 1.5;
+const MEDKIT_TIME = 2.8;
+const MEDKIT_COOLDOWN = 1.2;
 let medkitUses = MEDKIT_MAX;
+let medkitUsed = 0; // medkits used since the last respawn (supply drop rule)
 let medkitT = 0;
 let medkitCd = 0;
 let medkitHealLeft = 0;
 let medkitHealed = 0;
 let medkitFx = null;
+let medkitPhase = '';
+let medkitFpRoot = null;
+let medkitTpRoot = null;
+let medkitSfx = { open: false, pill: false, gulp: false, gulp2: false, close: false };
+
+/* Score, supply drops and the third-person arm IK rig */
+let score = 0;
+let scorePopT = 0;
+let scoreShown = -1;
+const supply = { model: null, root: null, active: false, phase: 'idle', x: 0, z: 0, groundY: 0, y: 0, t: 0, landT: 0, openT: 0, removeT: 0, landed: false, opened: false };
+const rig = { ready: false, bones: {}, errorR: 0, errorL: 0, targetR: new THREE.Vector3(), targetL: new THREE.Vector3(), activeR: false, activeL: false };
 let mixer = null;
 let currentAction = null;
 let currentClipName = '';
@@ -751,11 +773,14 @@ function resetPlayer() {
   document.body.classList.remove('down');
   emote = null;
   medkitUses = MEDKIT_MAX;
+  medkitUsed = 0;
   medkitT = 0;
   medkitCd = 0;
   medkitHealLeft = 0;
   medkitHealed = 0;
+  medkitPhase = '';
   if (medkitFx) medkitFx.visible = false;
+  hideMedkitModels();
   updateMedkitButton();
   jumpBuffer = 0;
   coyoteT = 0;
@@ -878,7 +903,8 @@ function setupMap(gltf) {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of mats) {
       if (!m) continue;
-      m.envMapIntensity = 0.78;
+      m.envMapIntensity = 0.95;
+      applyNamedPbr(m, m.name, { normalScale: 0.8 });
       if (m.vertexColors) m.needsUpdate = true;
     }
   });
@@ -914,12 +940,27 @@ function setupPlayer(gltf) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
-        m.envMapIntensity = 0.85;
+        m.envMapIntensity = 1.0;
+        applyNamedPbr(m, m.name, { normalScale: 0.7 });
       }
     }
   });
   playerRoot.add(playerModel);
   scene.add(playerRoot);
+
+  // Rig bones used for third-person gun hold and medkit use.
+  const findBone = (re) => {
+    let found = null;
+    playerModel.traverse((o) => { if (o.isBone && !found && re.test(o.name)) found = o; });
+    return found;
+  };
+  rig.bones = {
+    hips: findBone(/Hips$/), spine: findBone(/Spine$/), spine1: findBone(/Spine1$/), spine2: findBone(/Spine2$/),
+    neck: findBone(/Neck$/), head: findBone(/Head$/),
+    rArm: findBone(/RightArm$/), rFore: findBone(/RightForeArm$/), rHand: findBone(/RightHand$/),
+    lArm: findBone(/LeftArm$/), lFore: findBone(/LeftForeArm$/), lHand: findBone(/LeftHand$/),
+  };
+  rig.ready = !!(rig.bones.rArm && rig.bones.rFore && rig.bones.rHand && rig.bones.lArm && rig.bones.lFore && rig.bones.lHand);
 
   mixer = new THREE.AnimationMixer(playerModel);
   actions = {};
@@ -957,12 +998,13 @@ function setupPlayer(gltf) {
     );
     const local = handLocal.clone().invert().multiply(desired);
     gunLocalMatrix = local.clone();
-    gunHolder = new THREE.Group();
-    gunHolder.matrixAutoUpdate = false;
-    gunHolder.matrix.copy(local);
-    gunHolder.visible = false;
-    handBone.add(gunHolder);
   }
+  // Player's third-person gun holder. It is driven every frame in playerRoot space
+  // so the gun aims where the camera looks; the arms reach it with IK.
+  gunHolder = new THREE.Group();
+  gunHolder.name = 'PlayerGunHolder';
+  gunHolder.visible = false;
+  playerRoot.add(gunHolder);
 
   // Back holder: the drawn gun rests across the back until the operator shoots or aims.
   if (playerRoot) {
@@ -1102,13 +1144,20 @@ function setupWeapons() {
     if (gunHolder) gunHolder.add(tm);
     thirdModels.push(tm);
   }
+  // Medkit item models: first person (with gloved hands) and third person.
+  medkitFpRoot = buildMedkitModel({ hands: true });
+  medkitFpRoot.visible = false;
+  camera.add(medkitFpRoot);
+  medkitTpRoot = buildMedkitModel({ hands: false });
+  medkitTpRoot.visible = false;
+  if (playerRoot) playerRoot.add(medkitTpRoot);
   updateWeaponModels();
 }
 
 function applyThirdGunState(force = false) {
   // Switch at the halfway point of the raised-arm transition so the change is less abrupt.
   const inHand = weapon.holdK > 0.5 || view.first;
-  const showThird = weapon.drawn;
+  const showThird = weapon.drawn && medkitT <= 0;
   if (force || lastThirdInHand !== inHand || thirdOwner !== weapon.index) {
     lastThirdInHand = inHand;
     thirdOwner = weapon.index;
@@ -1237,6 +1286,7 @@ function triggerMuzzleFlash(def) {
 function tryFire() {
   const def = weapon.def;
   const a = ammo[weapon.index];
+  if (medkitT > 0) return;
   if (!weapon.drawn || weapon.reloading > 0 || weapon.drawT > 0 || weapon.cooldown > 0) return;
   if (def.type === 'knife') {
     swingKnife();
@@ -1492,7 +1542,7 @@ function applyTargetHit(t, damage) {
   if (t.hp <= 0) {
     t.down = true;
     t.respawn = t.respawnTime || 4.0;
-    if (t.dummy) sandboxDummyKills += 1;
+    if (t.dummy) { sandboxDummyKills += 1; addScore(100, 'DUMMY DOWN'); }
     showToast(t.dummy ? 'Dummy down!' : 'Target down!', 1200);
   }
 }
@@ -1537,17 +1587,17 @@ function updateWeapons(dt) {
   const portraitBlocked = isPortraitPhone();
   const down = player.downT > 0;
   const padAds = pad.active && !!pad.down[6];
-  const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds);
+  const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && medkitT <= 0 && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds);
   weapon.ads = THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 12, dt);
   if (weapon.ads < 0.002) weapon.ads = 0;
 
   const padFire = pad.active && !!pad.down[7];
   const fireInputNow = mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire || (pad.active && !!pad.down[6]);
-  const wantHold = weapon.drawn && (view.first || elapsed - weapon.lastShot < 1.6 || weapon.ads > 0.04 || weapon.reloading > 0 || weapon.drawT > 0 || (fireInputNow && !down && !emoteMenuOpen));
+  const wantHold = weapon.drawn && medkitT <= 0;
   weapon.holdK = THREE.MathUtils.damp(weapon.holdK, wantHold ? 1 : 0, 6.5, dt);
   if (weapon.holdK < 0.002) weapon.holdK = 0;
   applyThirdGunState();
-  const firingNow = !emoteMenuOpen && !portraitBlocked && !down && weapon.drawn && (mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire);
+  const firingNow = !emoteMenuOpen && !portraitBlocked && !down && medkitT <= 0 && weapon.drawn && (mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire);
   const speed = Math.hypot(player.vel.x, player.vel.z);
   const sprintingNow = player.grounded && speed > 3.4 && weapon.ads < 0.3 && !firingNow;
   weapon.sprinting = sprintingNow;
@@ -1559,8 +1609,8 @@ function updateWeapons(dt) {
 
 function updateViewmodel(dt) {
   const def = weapon.def;
-  const show = view.first && weapon.drawn;
-  // While the sniper scope is up, hide the gun model so the lens view is clean.
+  const show = view.first && weapon.drawn && medkitT <= 0;
+  // While a scope is up, hide the gun model so the lens view is clean.
   const scopedView = show && !!def.scope && weapon.ads > 0.72;
   if (!show || scopedView) {
     if (viewRoot) viewRoot.visible = false;
@@ -1661,6 +1711,154 @@ function updateViewmodel(dt) {
   viewRoot.rotation.set(rx, ry, rz);
   viewRoot.scale.setScalar(def.viewScale || 1);
   viewRoot.updateMatrixWorld(true);
+}
+
+/* ------------------------------------------------------------------ */
+/* Third-person gun pose + two-bone arm IK                              */
+/* The gun aims where the camera looks; both arms reach it so the       */
+/* operator holds it like a real rifle while keeping the leg animation. */
+/* ------------------------------------------------------------------ */
+const ik = {
+  q: new THREE.Quaternion(), pq: new THREE.Quaternion(), q0: new THREE.Quaternion(), q1: new THREE.Quaternion(),
+  v0: new THREE.Vector3(), v1: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(),
+  v4: new THREE.Vector3(), v5: new THREE.Vector3(), v6: new THREE.Vector3(), v7: new THREE.Vector3(),
+  tA: new THREE.Vector3(), tB: new THREE.Vector3(), poleR: new THREE.Vector3(), poleL: new THREE.Vector3(),
+};
+
+function solveArmIK(upper, fore, hand, target, poleDir, weight) {
+  if (!upper || !fore || !hand || weight <= 0.001) return hand ? hand.getWorldPosition(ik.tB).distanceTo(target) : 0;
+  playerRoot.updateMatrixWorld(true);
+  const S = ik.v0, E0 = ik.v1, H0 = ik.v2;
+  upper.getWorldPosition(S);
+  fore.getWorldPosition(E0);
+  hand.getWorldPosition(H0);
+  const L1 = S.distanceTo(E0), L2 = E0.distanceTo(H0);
+  if (L1 < 1e-4 || L2 < 1e-4) return 1;
+  const dirT = ik.v3.copy(target).sub(S);
+  const dRaw = dirT.length();
+  if (dRaw < 1e-5) return 1;
+  dirT.multiplyScalar(1 / dRaw);
+  const d = THREE.MathUtils.clamp(dRaw, Math.abs(L1 - L2) + 0.03, (L1 + L2) * 0.995);
+  const cosA = THREE.MathUtils.clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const perp = ik.v4.copy(poleDir);
+  perp.addScaledVector(dirT, -perp.dot(dirT));
+  if (perp.lengthSq() < 1e-6) { perp.set(0, -1, 0); perp.addScaledVector(dirT, -perp.dot(dirT)); }
+  perp.normalize();
+  const E = ik.v5.copy(S).addScaledVector(dirT, L1 * cosA).addScaledVector(perp, L1 * sinA);
+  // 1) Upper arm: move the elbow to the solved point.
+  const cur1 = ik.v6.copy(E0).sub(S).normalize();
+  const want1 = ik.v7.copy(E).sub(S).normalize();
+  ik.q.setFromUnitVectors(cur1, want1);
+  upper.getWorldQuaternion(ik.pq);
+  ik.q0.copy(ik.pq).premultiply(ik.q);
+  upper.parent.getWorldQuaternion(ik.pq);
+  ik.q1.copy(ik.pq).invert().multiply(ik.q0);
+  ik.q0.copy(upper.quaternion);
+  upper.quaternion.copy(ik.q0).slerp(ik.q1, weight);
+  upper.updateWorldMatrix(false, true);
+  // 2) Forearm: point the hand at the target.
+  fore.getWorldPosition(E0);
+  hand.getWorldPosition(H0);
+  const cur2 = ik.v6.copy(H0).sub(E0).normalize();
+  const want2 = ik.v7.copy(target).sub(E0).normalize();
+  ik.q.setFromUnitVectors(cur2, want2);
+  fore.getWorldQuaternion(ik.pq);
+  ik.q0.copy(ik.pq).premultiply(ik.q);
+  fore.parent.getWorldQuaternion(ik.pq);
+  ik.q1.copy(ik.pq).invert().multiply(ik.q0);
+  ik.q0.copy(fore.quaternion);
+  fore.quaternion.copy(ik.q0).slerp(ik.q1, weight);
+  fore.updateWorldMatrix(false, true);
+  hand.getWorldPosition(H0);
+  return H0.distanceTo(target);
+}
+
+function updateThirdPersonGun(dt) {
+  if (!playerRoot || !gunHolder) return;
+  playerRoot.updateMatrixWorld(true);
+  const def = weapon.def;
+  const thirdInHand = weapon.drawn && !view.first && medkitT <= 0 && weapon.holdK > 0.5 && thirdModels[weapon.index] && thirdModels[weapon.index].parent === gunHolder;
+
+  // Pose the gun in playerRoot space: low-ready at the hip, up to the shoulder when aiming/firing.
+  if (gunHolder.visible) {
+    const ads = weapon.ads;
+    let aimYaw = (cam.yaw + Math.PI) - player.yaw;
+    aimYaw = Math.atan2(Math.sin(aimYaw), Math.cos(aimYaw));
+    const upPitch = -cam.pitch * 0.9;
+    const recent = elapsed - weapon.lastShot < 1.2 ? 0.4 : 0;
+    const aimK = THREE.MathUtils.clamp(ads * 1.3 + recent - weapon.sprintK, 0, 1);
+    const readyK = 1 - aimK;
+    const drawK = weapon.drawT > 0 ? weapon.drawT / DRAW_TIME : 0;
+    const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
+    const speed = Math.hypot(player.vel.x, player.vel.z);
+    const bobAmt = player.grounded ? Math.min(1, speed / SPRINT_SPEED) : 0;
+    const px = lerp(-0.095, -0.045, ads) + weapon.sprintK * 0.02 + Math.cos(view.bob) * 0.008 * bobAmt * (1 - ads * 0.6);
+    const py = lerp(1.32, 1.405, ads) - drawK * 0.32 - weapon.sprintK * 0.07 - reloadK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.01 * bobAmt * (1 - ads * 0.6);
+    const pz = lerp(0.07, 0.10, ads) - weapon.sprintK * 0.02 - weapon.kick * 0.03;
+    const rx = upPitch + readyK * 0.24 + weapon.sprintK * 0.28 + weapon.kick * 0.05 - reloadK * 0.3;
+    const ry = aimYaw + Math.PI + readyK * 0.2 + weapon.sprintK * 0.22 - reloadK * 0.15;
+    const rz = reloadK * 0.55 + weapon.sprintK * 0.2;
+    gunHolder.position.set(px, py, pz);
+    gunHolder.rotation.set(rx, ry, rz, 'YXZ');
+    gunHolder.updateWorldMatrix(false, true);
+  }
+
+  if (!rig.ready || view.first) { rig.activeL = false; rig.activeR = false; return; }
+
+  const yaw = player.yaw;
+  const fwX = Math.sin(yaw), fwZ = Math.cos(yaw);
+  // Elbow hints (world space): down, a little back and out to the side.
+  ik.poleR.set(-Math.cos(yaw), -1, Math.sin(yaw)).addScaledVector(ik.v4.set(-fwX, 0, -fwZ), 0.3);
+  ik.poleL.set(Math.cos(yaw), -1, -Math.sin(yaw)).addScaledVector(ik.v4.set(-fwX, 0, -fwZ), 0.3);
+
+  let wR = 0, wL = 0;
+  let targetR = rig.targetR, targetL = rig.targetL;
+  if (thirdInHand && gunHolder.visible) {
+    wR = THREE.MathUtils.clamp((weapon.holdK - 0.35) / 0.5, 0, 1);
+    wL = wR;
+    // Right hand on the grip.
+    targetR.set(def.rightHand[0], def.rightHand[1], def.rightHand[2]);
+    gunHolder.localToWorld(targetR);
+    // Left hand on the handguard (or on the magazine while reloading).
+    if (def.leftHand) {
+      const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
+      targetL.set(def.leftHand[0], def.leftHand[1], def.leftHand[2]);
+      gunHolder.localToWorld(targetL);
+      if (reloadK > 0.02) {
+        ik.tA.set(0.02, -0.17, -0.01);
+        gunHolder.localToWorld(ik.tA);
+        targetL.lerp(ik.tA, reloadK);
+      }
+    } else {
+      wL = 0;
+    }
+  } else if (medkitT > 0 && medkitTpRoot && medkitTpRoot.visible) {
+    wR = 1;
+    wL = 1;
+    // Left hand (local +X) holds the box side; right hand (local -X) follows the pill or bottle to the mouth.
+    const p = 1 - medkitT / MEDKIT_TIME;
+    const qEat = THREE.MathUtils.clamp((p - 0.12) / 0.34, 0, 1);
+    const qDrink = THREE.MathUtils.clamp((p - 0.46) / 0.38, 0, 1);
+    const itemUp = (qDrink > 0.02 && qDrink < 0.99) || (qEat > 0.02 && qEat < 0.99);
+    targetL.set(itemUp ? 0.19 : 0.17, 0.05, 0.06);
+    medkitTpRoot.localToWorld(targetL);
+    if (qDrink > 0.02 && qDrink < 0.99 && medkitTpRoot.userData.parts.bottle) {
+      medkitTpRoot.userData.parts.bottle.getWorldPosition(targetR);
+      targetR.x += 0.03; targetR.y += 0.01; targetR.z += 0.02;
+    } else if (qEat > 0.02 && qEat < 0.99) {
+      medkitTpRoot.userData.parts.pill.getWorldPosition(targetR);
+      targetR.x += 0.03; targetR.y -= 0.02; targetR.z += 0.02;
+    } else {
+      targetR.set(-0.17, 0.05, 0.06);
+      medkitTpRoot.localToWorld(targetR);
+    }
+  }
+
+  rig.activeR = wR > 0.01;
+  rig.activeL = wL > 0.01;
+  if (rig.activeR) rig.errorR = solveArmIK(rig.bones.rArm, rig.bones.rFore, rig.bones.rHand, targetR, ik.poleR, wR);
+  if (rig.activeL) rig.errorL = solveArmIK(rig.bones.lArm, rig.bones.lFore, rig.bones.lHand, targetL, ik.poleL, wL);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2433,6 +2631,7 @@ function shuffleSpawns(spawns) {
 }
 
 function clearMapContent() {
+  removeSupplyDrop();
   if (mapRoot && mapRoot.parent) mapRoot.parent.remove(mapRoot);
   if (enemyRoot) { scene.remove(enemyRoot); enemyRoot = null; }
   for (const e of enemies) {
@@ -2461,6 +2660,7 @@ function loadMap(id) {
   rangeScore = 0;
   rangeHits = 0;
   rangeShots = 0;
+  resetScore();
   if (currentMapId === 'compound') {
     const a = map1Assets;
     mapRoot = a.mapGltf.scene;
@@ -2930,6 +3130,7 @@ function applyEnemyHit(e, dmg, isHead, point) {
     hitMarkerT = 0.3;
     hitMarkerEl.classList.add('kill');
     view.shake = Math.min(1, view.shake + 0.12);
+    addScore(100 + (isHead ? 50 : 0), isHead ? 'HEADSHOT KILL' : 'KILL');
     e.deathT = 2.2;
     e.deathFall = 0;
     e.deathSink = 0;
@@ -3138,7 +3339,10 @@ function updateGameModes(dt) {
     player.hp = Math.min(player.maxHp, player.hp + bonus);
     waveBreak = 2.8;
     const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
-    showToast(`${tag} ${wave} CLEAR! +${bonus} HP · next wave coming up...`, 2800);
+    const wavePts = (gameMode === 'nightmare' ? 350 : 250) * wave;
+    addScore(wavePts, `${tag} ${wave} CLEAR`);
+    showToast(`${tag} ${wave} CLEAR! +${bonus} HP · +${wavePts} PTS · next wave coming up...`, 2800);
+    if (wave % 3 === 0) spawnSupplyDrop();
   }
 }
 
@@ -3712,63 +3916,392 @@ function updateMedkitButton() {
   btnMedkit.classList.toggle('active', medkitT > 0);
   btnMedkit.classList.toggle('empty', medkitUses <= 0);
 }
+const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
+const lerp = THREE.MathUtils.lerp;
+const MEDKIT_MOUTH_FP = new THREE.Vector3(-0.03, 0.13, 0.32);
+const MEDKIT_MOUTH_TP = new THREE.Vector3(0.0, 0.45, 0.21);
+
+function hideMedkitModels() {
+  if (medkitFpRoot) medkitFpRoot.visible = false;
+  if (medkitTpRoot) medkitTpRoot.visible = false;
+}
+
+function resetMedkitModels() {
+  for (const root of [medkitFpRoot, medkitTpRoot]) {
+    if (!root) continue;
+    const { home, parts } = root.userData;
+    parts.lid.rotation.set(0, 0, 0);
+    parts.blister.position.copy(home.blister);
+    parts.bottle.position.copy(home.bottle);
+    parts.bottle.rotation.set(0, 0, 0);
+    parts.pill.position.copy(home.pill);
+    parts.pill.rotation.set(0, 0, 0);
+    parts.pill.visible = true;
+    parts.bandage.position.copy(home.bandage);
+    if (parts.handL) { parts.handL.position.copy(home.handL); parts.handL.rotation.set(0.25, 0.5, 0.15); }
+    if (parts.handR) { parts.handR.position.copy(home.handR); parts.handR.rotation.set(0.25, -0.5, -0.15); }
+  }
+}
+
 function stopMedkit() {
   medkitT = 0;
+  medkitPhase = '';
   if (medkitFx) medkitFx.visible = false;
+  hideMedkitModels();
   updateMedkitButton();
 }
 function useMedkit() {
   if (!started || player.downT > 0 || !player.grounded) return;
   if (medkitT > 0) return;
-  if (medkitUses <= 0) { showToast('No medkits left. Respawn to restock.', 1600); return; }
+  if (medkitUses <= 0) { showToast('No medkits left. Find a supply drop or respawn.', 1800); return; }
   if (medkitCd > 0) { showToast('Medkit is not ready yet.', 1200); return; }
   if (player.hp >= player.maxHp) { showToast('Health is already full.', 1400); return; }
   if (emoteMenuOpen) closeEmoteMenu(false);
   if (emote) { emote = null; updateEmoteButtons(); }
-  if (view.first) setFirstPerson(false, true);
-  if (weapon.drawn) {
-    weapon.drawn = false;
-    weapon.reloading = 0;
-    weapon.drawT = 0;
-    updateWeaponModels();
-  }
+  resetMedkitModels();
+  medkitSfx = { open: false, pill: false, gulp: false, gulp2: false, close: false };
   medkitUses -= 1;
+  medkitUsed += 1;
   medkitT = MEDKIT_TIME;
   medkitCd = MEDKIT_TIME + MEDKIT_COOLDOWN;
   medkitHealLeft = Math.min(MEDKIT_HEAL, player.maxHp - player.hp);
   medkitHealed = 0;
+  medkitPhase = 'open';
   updateMedkitButton();
-  showToast('Using medkit...', 1100);
+  showToast('Opening medkit...', 1100);
 }
-function updateMedkit(dt) {
-  if (medkitCd > 0) medkitCd = Math.max(0, medkitCd - dt);
-  if (medkitT > 0) {
-    if (player.downT > 0) {
-      stopMedkit();
+
+/* Move the pill, bottle and hands for a medkit progress p (0..1). */
+function poseMedkit(root, p, mouthLocal, isFirst) {
+  const { home, parts } = root.userData;
+  const lidK = ss(0.02, 0.11, p) * (1 - ss(0.86, 0.96, p));
+  parts.lid.rotation.x = -lidK * 1.95;
+  // Eat: pill from the blister to the mouth and back.
+  const qEat = THREE.MathUtils.clamp((p - 0.12) / 0.34, 0, 1);
+  const eatK = qEat < 0.22 ? ss(0, 0.22, qEat) : qEat < 0.72 ? 1 : 1 - ss(0.72, 1, qEat);
+  const pillPos = parts.pill.position;
+  pillPos.copy(home.pill).lerp(mouthLocal, eatK);
+  pillPos.y += Math.sin(eatK * Math.PI) * 0.05;
+  parts.pill.visible = qEat < 0.42 || qEat > 0.86;
+  parts.pill.rotation.set(eatK * 0.6, 0, eatK * 0.4);
+  // Drink: bottle to the mouth, tilt, two gulps, then back.
+  const qDrink = THREE.MathUtils.clamp((p - 0.46) / 0.38, 0, 1);
+  const drinkK = qDrink < 0.26 ? ss(0, 0.26, qDrink) : qDrink < 0.76 ? 1 : 1 - ss(0.76, 1, qDrink);
+  const gulp = qDrink > 0.28 && qDrink < 0.74 ? 1 : 0;
+  const bottlePos = parts.bottle.position;
+  bottlePos.copy(home.bottle).lerp(mouthLocal, drinkK);
+  bottlePos.y += Math.sin(drinkK * Math.PI) * 0.07;
+  bottlePos.x += 0.045 * drinkK;
+  parts.bottle.rotation.set(-drinkK * 1.15 + Math.sin(p * 70) * 0.05 * gulp, 0, drinkK * 0.12);
+  if (parts.handR) {
+    const hr = parts.handR;
+    const rest = home.handR;
+    if (eatK > 0.01 && drinkK < 0.01) {
+      tmpV1.copy(pillPos); tmpV1.x += 0.035; tmpV1.y -= 0.035; tmpV1.z += 0.025;
+      hr.position.copy(rest).lerp(tmpV1, eatK);
+      hr.position.y += Math.sin(eatK * Math.PI) * 0.05;
+      hr.rotation.set(0.25 + eatK * 0.65, -0.5 + eatK * 0.35, -0.15);
+    } else if (drinkK > 0.01) {
+      tmpV1.copy(bottlePos); tmpV1.x += 0.055; tmpV1.y += 0.005; tmpV1.z += 0.025;
+      hr.position.copy(rest).lerp(tmpV1, drinkK);
+      hr.position.y += Math.sin(drinkK * Math.PI) * 0.07;
+      hr.rotation.set(0.25 + drinkK * 0.7, -0.5 + drinkK * 0.4, -0.15 - drinkK * 0.2);
     } else {
-      medkitT = Math.max(0, medkitT - dt);
-      const heal = Math.min(medkitHealLeft, (MEDKIT_HEAL / MEDKIT_TIME) * dt);
-      if (heal > 0) {
-        player.hp = Math.min(player.maxHp, player.hp + heal);
-        medkitHealLeft -= heal;
-        medkitHealed += heal;
-      }
-      const fx = ensureMedkitFx();
-      fx.visible = true;
-      fx.position.set(player.pos.x, player.pos.y, player.pos.z);
-      const ring = fx.children[0], cross = fx.children[1];
-      ring.scale.setScalar(1 + Math.sin(elapsed * 9) * 0.08);
-      ring.material.opacity = 0.55 + Math.sin(elapsed * 9) * 0.2;
-      cross.position.y = 1.95 + Math.sin(elapsed * 5) * 0.06;
-      cross.quaternion.copy(camera.quaternion);
-      if (medkitT <= 0) {
-        const healed = Math.round(medkitHealed);
-        stopMedkit();
-        showToast(`Medkit used: +${healed} HP · ${medkitUses} left`, 1800);
-      }
+      hr.position.copy(rest);
+      hr.rotation.set(0.25, -0.5, -0.15);
     }
   }
+  if (parts.handL) {
+    const hl = parts.handL;
+    hl.position.copy(home.handL);
+    hl.position.y += Math.sin(p * Math.PI) * 0.012;
+    hl.rotation.set(0.25, 0.5, 0.15);
+  }
+  return { eatK, drinkK, lidK, qEat, qDrink };
+}
+
+function updateMedkit(dt) {
+  if (medkitCd > 0) medkitCd = Math.max(0, medkitCd - dt);
+  if (medkitT <= 0) {
+    hideMedkitModels();
+    updateMedkitButton();
+    return;
+  }
+  if (player.downT > 0) { stopMedkit(); return; }
+  medkitT = Math.max(0, medkitT - dt);
+  const p = 1 - medkitT / MEDKIT_TIME;
+  const heal = Math.min(medkitHealLeft, (MEDKIT_HEAL / MEDKIT_TIME) * dt);
+  if (heal > 0) {
+    player.hp = Math.min(player.maxHp, player.hp + heal);
+    medkitHealLeft -= heal;
+    medkitHealed += heal;
+  }
+  // Stage sounds: box opens, pills rattle, two gulps, lid closes.
+  if (p >= 0.012 && !medkitSfx.open) { medkitSfx.open = true; playMedkitOpen(); }
+  if (p >= 0.16 && !medkitSfx.pill) { medkitSfx.pill = true; playPillRattle(); }
+  if (p >= 0.55 && !medkitSfx.gulp) { medkitSfx.gulp = true; playGulp(); }
+  if (p >= 0.67 && !medkitSfx.gulp2) { medkitSfx.gulp2 = true; playGulp(); }
+  if (p >= 0.86 && !medkitSfx.close) { medkitSfx.close = true; playMedkitClose(); }
+  medkitPhase = p < 0.12 ? 'open' : p < 0.46 ? 'eat' : p < 0.84 ? 'drink' : 'close';
+
+  const rise = ss(0.0, 0.07, p) * (1 - ss(0.93, 1.0, p));
+  // First person: box in front of the camera; hands bring the pill and bottle up.
+  if (medkitFpRoot) {
+    const showFp = view.first && rise > 0.01;
+    medkitFpRoot.visible = showFp;
+    if (showFp) {
+      const bobX = Math.sin(elapsed * 1.5) * 0.004, bobY = Math.sin(elapsed * 2.1) * 0.004;
+      medkitFpRoot.position.set(0.06 + bobX, -0.33 - (1 - rise) * 0.42 + bobY, -0.6);
+      medkitFpRoot.rotation.set(-0.4 + Math.sin(p * Math.PI) * 0.02, -0.12, 0.05);
+      poseMedkit(medkitFpRoot, p, MEDKIT_MOUTH_FP, true);
+    }
+  }
+  // Third person: the operator holds the box in front of the chest and raises items to the face.
+  if (medkitTpRoot) {
+    const showTp = !view.first && rise > 0.01;
+    medkitTpRoot.visible = showTp;
+    if (showTp) {
+      const lift = Math.sin(p * Math.PI) * 0.03;
+      medkitTpRoot.position.set(-0.03, 1.08 + lift - (1 - rise) * 0.4, 0.26);
+      medkitTpRoot.rotation.set(-0.78, 0.06, 0.04);
+      medkitTpRoot.scale.setScalar(1.12);
+      poseMedkit(medkitTpRoot, p, MEDKIT_MOUTH_TP, false);
+    }
+  }
+
+  // Green heal ring + cross
+  const fx = ensureMedkitFx();
+  fx.visible = true;
+  fx.position.set(player.pos.x, player.pos.y, player.pos.z);
+  const ring = fx.children[0], cross = fx.children[1];
+  ring.scale.setScalar(1 + Math.sin(elapsed * 9) * 0.08);
+  ring.material.opacity = 0.55 + Math.sin(elapsed * 9) * 0.2;
+  cross.position.y = 1.95 + Math.sin(elapsed * 5) * 0.06;
+  cross.quaternion.copy(camera.quaternion);
+
+  if (medkitT <= 0) {
+    const healed = Math.round(medkitHealed);
+    stopMedkit();
+    showToast(`Medkit used: +${healed} HP · ${medkitUses} left`, 1800);
+  }
   updateMedkitButton();
+}
+
+/* ------------------------------------------------------------------ */
+/* Score: points for kills, headshots and wave clears                  */
+/* ------------------------------------------------------------------ */
+function addScore(points, label = '') {
+  if (!points) return;
+  score += points;
+  if (scorePopEl) {
+    scorePopEl.textContent = label ? `${label} +${points}` : `+${points}`;
+    scorePopEl.classList.remove('show');
+    void scorePopEl.offsetWidth;
+    scorePopEl.classList.add('show');
+  }
+  if (scoreChip) {
+    scoreChip.classList.remove('pop');
+    void scoreChip.offsetWidth;
+    scoreChip.classList.add('pop');
+  }
+  scorePopT = 1.5;
+}
+function resetScore() {
+  score = 0;
+  scorePopT = 0;
+  scoreShown = -1;
+  if (scoreValEl) scoreValEl.textContent = '0';
+  if (scorePopEl) scorePopEl.classList.remove('show');
+  if (scoreChip) scoreChip.classList.remove('pop');
+}
+
+/* ------------------------------------------------------------------ */
+/* Supply drops: every third wave clear, a crate falls with a parachute */
+/* ------------------------------------------------------------------ */
+function addMedkits(n) {
+  medkitUses = Math.max(0, Math.min(MEDKIT_MAX, medkitUses + n));
+  updateMedkitButton();
+}
+
+function findSupplySpot() {
+  const px = player.pos.x, pz = player.pos.z;
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 3.2 + Math.random() * 2.6;
+    const x = THREE.MathUtils.clamp(px + Math.cos(a) * r, -24, 24);
+    const z = THREE.MathUtils.clamp(pz + Math.sin(a) * r, -24, 24);
+    if (isFreeAt(x, z, 0.8, 0)) {
+      const g = supportHeight(x, z, 2);
+      if (g < 0.35) return { x, z, y: g };
+    }
+  }
+  const x = THREE.MathUtils.clamp(px + 2, -24, 24), z = pz;
+  return { x, z, y: supportHeight(x, z, player.pos.y) };
+}
+
+function removeSupplyDrop() {
+  if (supply.root && supply.root.parent) supply.root.parent.remove(supply.root);
+  supply.root = null;
+  supply.active = false;
+  supply.phase = 'idle';
+  supply.opened = false;
+  supply.landed = false;
+}
+
+function spawnSupplyDrop(opts = {}) {
+  if (!started) return false;
+  if (supply.root) removeSupplyDrop();
+  if (!supply.model) supply.model = buildSupplyCrate();
+  const root = supply.model;
+  const spot = (typeof opts.x === 'number' && typeof opts.z === 'number')
+    ? { x: opts.x, z: opts.z, y: supportHeight(opts.x, opts.z, 2) }
+    : findSupplySpot();
+  supply.root = root;
+  supply.x = spot.x;
+  supply.z = spot.z;
+  supply.groundY = spot.y;
+  supply.y = spot.y + (typeof opts.height === 'number' ? opts.height : 26);
+  supply.t = 0;
+  supply.landT = 0;
+  supply.openT = 0;
+  supply.removeT = 0;
+  supply.phase = 'fall';
+  supply.active = true;
+  supply.opened = false;
+  supply.landed = false;
+  const parts = root.userData.parts;
+  root.position.set(spot.x, supply.y, spot.z);
+  root.rotation.set(0, Math.random() * Math.PI * 2, 0);
+  root.visible = true;
+  parts.lid.rotation.set(0, 0, 0);
+  parts.loot.visible = false;
+  parts.loot.position.set(0, 0, 0);
+  parts.chute.visible = true;
+  parts.chute.scale.setScalar(1);
+  parts.chute.position.set(0, 0, 0);
+  parts.beam.visible = false;
+  parts.ring.visible = false;
+  parts.marker.visible = false;
+  parts.beaconGlow.visible = false;
+  parts.beacon.visible = true;
+  scene.add(root);
+  showToast('SUPPLY DROP INBOUND — watch for the crate!', 2400);
+  playDropFall();
+  return true;
+}
+
+function applySupplyLoot() {
+  let ammoTotal = 0;
+  for (let i = 0; i < WEAPON_DEFS.length; i++) {
+    const d = WEAPON_DEFS[i];
+    if (d.type !== 'gun') continue;
+    const a = ammo[i];
+    const give = Math.max(d.magSize * 2, Math.round(d.reserve * 0.3));
+    const before = a.reserve;
+    a.reserve = Math.min(d.reserve * 3, a.reserve + give);
+    ammoTotal += a.reserve - before;
+  }
+  const medGain = medkitUsed > 0 ? Math.min(MEDKIT_MAX - medkitUses, 2) : 0;
+  if (medGain > 0) addMedkits(medGain);
+  return { ammoTotal, medGain };
+}
+
+function updateSupply(dt) {
+  if (!supply.active || !supply.root) return;
+  const parts = supply.root.userData.parts;
+  supply.t += dt;
+  if (supply.phase === 'fall') {
+    const speed = 6.4;
+    supply.y -= speed * dt;
+    const hK = THREE.MathUtils.clamp((supply.y - supply.groundY) / 12, 0.25, 1);
+    const sx = Math.sin(supply.t * 1.7) * 0.3 * hK;
+    const sz = Math.cos(supply.t * 1.3) * 0.22 * hK;
+    supply.root.position.set(supply.x + sx, supply.y, supply.z + sz);
+    supply.root.rotation.z = Math.sin(supply.t * 1.7 + 0.6) * 0.09;
+    supply.root.rotation.x = Math.cos(supply.t * 1.3) * 0.07;
+    if (supply.y <= supply.groundY) {
+      supply.y = supply.groundY;
+      supply.phase = 'landed';
+      supply.landed = true;
+      supply.landT = 0;
+      supply.root.position.set(supply.x, supply.groundY, supply.z);
+      supply.root.rotation.set(0, supply.root.rotation.y, 0);
+      parts.beam.visible = true;
+      parts.ring.visible = true;
+      parts.marker.visible = true;
+      parts.beaconGlow.visible = true;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        spawnPuff(tmpV1.set(supply.x + Math.cos(a) * 0.72, supply.groundY + 0.25, supply.z + Math.sin(a) * 0.72), 0.72, 0.75, 0.42);
+      }
+      view.shake = Math.min(1, view.shake + 0.22);
+      playDropLand();
+      showToast('SUPPLY DROP LANDED — walk to the crate for ammo.', 2600);
+    }
+    return;
+  }
+  // Parachute folds up after landing.
+  if (parts.chute.visible) {
+    supply.landT += dt;
+    const k = THREE.MathUtils.clamp(1 - supply.landT / 1.1, 0.001, 1);
+    parts.chute.scale.set(k, k * (1 - (1 - k) * 0.5), k);
+    parts.chute.position.y = (1 - k) * 0.55;
+    parts.chute.rotation.z = (1 - k) * 0.5;
+    if (k <= 0.002) {
+      parts.chute.visible = false;
+      parts.chute.scale.setScalar(1);
+      parts.chute.position.set(0, 0, 0);
+      parts.chute.rotation.set(0, 0, 0);
+    }
+  }
+  const pulse = 0.5 + 0.5 * Math.sin(supply.t * 5.0);
+  if (parts.ring.visible) {
+    parts.ring.scale.setScalar(1 + pulse * 0.18);
+    parts.ring.material.opacity = 0.32 + pulse * 0.36;
+  }
+  if (parts.beam.visible) parts.beam.material.opacity = 0.09 + pulse * 0.1;
+  if (parts.marker.visible) parts.marker.position.y = 3.0 + Math.sin(supply.t * 2.2) * 0.16;
+  if (parts.beaconGlow.visible) parts.beaconGlow.scale.setScalar(1.1 + pulse * 0.5);
+  const dist = Math.hypot(player.pos.x - supply.x, player.pos.z - supply.z);
+  if (supply.phase === 'landed' && dist < 2.1 && player.grounded && player.downT <= 0 && medkitT <= 0) {
+    supply.phase = 'opening';
+    supply.openT = 0;
+    parts.marker.visible = false;
+    playSupplyOpen();
+    showToast('Opening supply drop...', 1100);
+  }
+  if (supply.phase === 'opening') {
+    supply.openT += dt;
+    const k = THREE.MathUtils.smoothstep(Math.min(1, supply.openT / 0.55), 0, 1);
+    parts.lid.rotation.x = -k * 1.95;
+    parts.loot.visible = k > 0.12;
+    parts.loot.position.y = -(1 - k) * 0.16;
+    if (supply.openT >= 0.55) {
+      supply.phase = 'open';
+      supply.opened = true;
+      supply.removeT = 0;
+      const res = applySupplyLoot();
+      parts.ring.visible = false;
+      parts.beam.visible = false;
+      parts.beaconGlow.visible = false;
+      for (let i = 0; i < 5; i++) {
+        spawnPuff(tmpV1.set(supply.x + (Math.random() - 0.5) * 0.7, supply.groundY + 0.85 + Math.random() * 0.3, supply.z + (Math.random() - 0.5) * 0.5), 0.46, 0.7, 0.3);
+      }
+      playPickup();
+      let msg = `SUPPLY: +${res.ammoTotal} AMMO`;
+      if (res.medGain > 0) msg += ` · MEDKIT +${res.medGain} (×${medkitUses})`;
+      else if (medkitUsed === 0) msg += ' · NO MEDKIT (use one first)';
+      else msg += ' · MEDKITS FULL';
+      showToast(msg, 3200);
+    }
+  } else if (supply.phase === 'open') {
+    supply.removeT += dt;
+    parts.loot.position.y = Math.sin(supply.t * 1.6) * 0.006;
+    if (supply.removeT > 14) {
+      supply.root.position.y -= dt * 0.45;
+      if (supply.removeT > 16.8) removeSupplyDrop();
+    }
+  }
 }
 
 /* Emote chooser (B): works with keyboard, mouse, touch and controller. */
@@ -3841,13 +4374,11 @@ function updateAnimation(dt, moving, sprinting) {
     return;
   }
   if (medkitT > 0) {
-    if (currentClipName !== 'Kneeling') playAction('Kneeling', { fade: 0.15, timeScale: 1.4 });
+    if (currentClipName !== 'Idle') playAction('Idle', { fade: 0.2 });
     return;
   }
   if (!moving) {
-    // Third person: raise the hands into a ready pose while the gun is held.
-    if (!view.first && weapon.drawn && weapon.holdK > 0.5) playAction('Fight Idle', { fade: 0.2 });
-    else playAction('Idle', { fade: 0.22 });
+    playAction('Idle', { fade: 0.22 });
   } else if (sprinting) {
     playAction('Run', { fade: 0.16, timeScale: 1.0 });
   } else {
@@ -4942,7 +5473,8 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
   // Facing: first person follows the camera; a drawn weapon faces the camera
   // while aiming, firing or standing; otherwise face the direction of travel.
   let targetYaw = null;
-  if (view.first) targetYaw = cam.yaw + Math.PI;
+  if (rig.freezeYaw != null) targetYaw = rig.freezeYaw;
+  else if (view.first) targetYaw = cam.yaw + Math.PI;
   else if (weapon.drawn && (weapon.ads > 0.25 || firingHeld || elapsed - weapon.lastShot < 1.2 || !moving)) targetYaw = cam.yaw + Math.PI;
   else if (moving) targetYaw = Math.atan2(tmpWish.x, tmpWish.z);
   if (targetYaw !== null) {
@@ -5036,6 +5568,7 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
 function updateCamera(dt, sprinting) {
   const ads = weapon.ads;
   const speed = Math.hypot(player.vel.x, player.vel.z);
+  const scopedNow = weapon.drawn && !!weapon.def.scope && ads > 0.72 && medkitT <= 0;
   if (view.first) {
     const bobAmt = player.grounded ? Math.min(1, speed / SPRINT_SPEED) : 0;
     view.bob += dt * (6.5 + bobAmt * 6.0) * (speed > 0.2 ? 1 : 0);
@@ -5046,6 +5579,12 @@ function updateCamera(dt, sprinting) {
     const rz = -Math.sin(cam.yaw);
     camera.position.set(player.pos.x + rx * bobX, player.pos.y + FP_EYE + bobY, player.pos.z + rz * bobX);
     camera.rotation.set(view.fpPitch, cam.yaw, 0, 'YXZ');
+    if (scopedNow) {
+      // Small breathing sway through the scope glass.
+      const sk = camera.fov / 58;
+      camera.rotation.x += Math.sin(elapsed * 1.9) * 0.0011 * sk;
+      camera.rotation.y += Math.sin(elapsed * 1.2 + 1.0) * 0.0008 * sk;
+    }
     const base = settings.fov + (sprinting ? 6 : 0);
     const targetFov = weapon.drawn && weapon.def.type === 'gun' ? THREE.MathUtils.lerp(base, weapon.def.adsFov, ads) : base;
     cam.fov = THREE.MathUtils.damp(cam.fov, targetFov, 10, dt);
@@ -5120,6 +5659,7 @@ function updateHud(dt, moving, sprinting) {
   else if (!player.grounded) { stance = 'AIRBORNE'; cls = 'air'; }
   else if (emoteMenuOpen) { stance = 'CHOOSE EMOTE'; cls = 'emote'; }
   else if (emote) { stance = `EMOTE · ${emote.name.toUpperCase()}`; cls = 'emote'; }
+  else if (medkitT > 0) { stance = medkitPhase === 'drink' ? 'DRINKING · MEDKIT' : medkitPhase === 'eat' ? 'TAKING PILLS · MEDKIT' : 'USING MEDKIT'; cls = 'emote'; }
   else if (weapon.reloading > 0) { stance = 'RELOADING'; cls = 'reload'; }
   else if (sprinting && moving) { stance = 'SPRINT'; cls = 'sprint'; }
   else if (moving) { stance = 'WALK'; cls = ''; }
@@ -5135,6 +5675,19 @@ function updateHud(dt, moving, sprinting) {
     fpsEl.textContent = `${Math.round(fpsFrames / fpsAcc)} fps`;
     fpsAcc = 0;
     fpsFrames = 0;
+  }
+
+  // Score chip + floating score pop
+  if (scoreShown !== score) {
+    scoreShown = score;
+    if (scoreValEl) scoreValEl.textContent = String(score);
+  }
+  if (scorePopT > 0) {
+    scorePopT -= dt;
+    if (scorePopT <= 0) {
+      if (scorePopEl) scorePopEl.classList.remove('show');
+      if (scoreChip) scoreChip.classList.remove('pop');
+    }
   }
 
   // Health, damage vignette, mission chip
@@ -5163,6 +5716,11 @@ function updateHud(dt, moving, sprinting) {
       } else {
         const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
         txt = !waveActive && wave > 0 ? `${tag} ${wave} CLEAR · NEXT IN ${Math.max(0, waveBreak).toFixed(1)}s` : `${tag} ${Math.max(1, wave)} · ALIVE ${alive} · LEFT ${Math.max(0, waveTotal - waveKilled)}`;
+        if (supply.active) {
+          if (supply.phase === 'fall') txt += ' · DROP INBOUND';
+          else if (supply.phase === 'landed') txt += ` · CRATE ${Math.round(Math.hypot(player.pos.x - supply.x, player.pos.z - supply.z))}m`;
+          else if (supply.phase === 'opening') txt += ' · OPENING CRATE';
+        }
       }
     } else if (currentMapId === 'sandbox') {
       const alive = enemies.filter((e) => !e.dead).length;
@@ -5217,9 +5775,14 @@ function updateHud(dt, moving, sprinting) {
     weaponSlotButtons[i].classList.toggle('active', i === weapon.index);
   }
 
-  const scoped = view.first && weapon.drawn && !!def.scope && weapon.ads > 0.72;
+  const scoped = view.first && weapon.drawn && !!def.scope && weapon.ads > 0.72 && medkitT <= 0;
   document.body.classList.toggle('scoped', scoped);
-  const showCross = weapon.drawn && !scoped && !emote && !emoteMenuOpen;
+  for (const cls of ['acog', 'pso', 'sniper']) document.body.classList.toggle(`scope-${cls}`, scoped && def.scope === cls);
+  if (scoped && scopeTag) {
+    const stag = def.scopeName || 'SCOPE';
+    if (scopeTag.textContent !== stag) scopeTag.textContent = stag;
+  }
+  const showCross = weapon.drawn && !scoped && !emote && !emoteMenuOpen && medkitT <= 0;
   crosshairEl.classList.toggle('on', showCross);
   if (showCross) {
     const spread = 5 + weapon.bloom * 14 + (speed / SPRINT_SPEED) * 8 + (player.grounded ? 0 : 10) - weapon.ads * 3;
@@ -5348,6 +5911,7 @@ function renderFrame(dt) {
   }
   updateAnimation(dt, moving, sprinting);
   if (mixer) mixer.update(dt);
+  updateThirdPersonGun(dt);
   updateCamera(dt, sprinting);
   camera.updateMatrixWorld(true);
   if (playerRoot) playerRoot.updateMatrixWorld(true);
@@ -5356,6 +5920,7 @@ function renderFrame(dt) {
   updateWeapons(dt);
   updateEffects(dt);
   updateMedkit(dt);
+  updateSupply(dt);
   updateDust(dt);
   updateSun();
   skyMesh.position.copy(camera.position);
@@ -5460,6 +6025,10 @@ window.__nightfall = {
         cooldown: +weapon.cooldown.toFixed(2),
       },
       hits,
+      score,
+      medkits: medkitUses,
+      medkitUsed,
+      supply: supply.active ? { phase: supply.phase, x: +supply.x.toFixed(2), z: +supply.z.toFixed(2), y: +supply.y.toFixed(2), opened: supply.opened } : null,
       map: currentMapId,
       hp: +player.hp.toFixed(1),
       down: player.downT > 0,
@@ -5613,13 +6182,60 @@ window.__nightfall = {
   },
   getMedkitState() {
     return {
-      uses: medkitUses, max: MEDKIT_MAX, t: +medkitT.toFixed(2), cd: +medkitCd.toFixed(2),
+      uses: medkitUses, max: MEDKIT_MAX, t: +medkitT.toFixed(2), cd: +medkitCd.toFixed(2), used: medkitUsed, phase: medkitPhase,
       fxVisible: !!(medkitFx && medkitFx.visible), clip: currentClipName, emote: emote ? emote.name : null,
       hp: Math.round(player.hp), maxHp: player.maxHp, label: btnMedkit ? btnMedkit.textContent.trim() : '',
       active: !!(btnMedkit && btnMedkit.classList.contains('active')), empty: !!(btnMedkit && btnMedkit.classList.contains('empty')),
+      view: view.first ? 'first' : 'third',
+      fpVisible: !!(medkitFpRoot && medkitFpRoot.visible), tpVisible: !!(medkitTpRoot && medkitTpRoot.visible),
+      fpLid: medkitFpRoot ? +medkitFpRoot.userData.parts.lid.rotation.x.toFixed(2) : 0,
+      tpLid: medkitTpRoot ? +medkitTpRoot.userData.parts.lid.rotation.x.toFixed(2) : 0,
+      fpPill: medkitFpRoot ? medkitFpRoot.userData.parts.pill.position.toArray().map((v) => +v.toFixed(3)) : null,
+      fpBottle: medkitFpRoot ? medkitFpRoot.userData.parts.bottle.position.toArray().map((v) => +v.toFixed(3)) : null,
+      bottleTilt: medkitFpRoot ? +medkitFpRoot.userData.parts.bottle.rotation.x.toFixed(2) : 0,
+      rigR: rig.activeR, rigL: rig.activeL, gunVisible: !!(gunHolder && gunHolder.visible),
     };
   },
   useMedkit,
+  setMedkitT(t) { if (medkitT > 0) medkitT = Math.max(0.02, Math.min(MEDKIT_TIME, t)); return medkitT; },
+  freezeYaw(y) { rig.freezeYaw = typeof y === 'number' ? y : null; },
+  spawnSupplyDrop(x, z, height) { return spawnSupplyDrop({ x, z, height }); },
+  getSupplyState() {
+    const dist = Math.hypot(player.pos.x - supply.x, player.pos.z - supply.z);
+    return {
+      active: supply.active, phase: supply.phase, x: +supply.x.toFixed(2), z: +supply.z.toFixed(2), y: +supply.y.toFixed(2), groundY: +supply.groundY.toFixed(2),
+      landed: supply.landed, opened: supply.opened, dist: +dist.toFixed(2), t: +supply.t.toFixed(2), openT: +supply.openT.toFixed(2),
+      lid: supply.root ? +supply.root.userData.parts.lid.rotation.x.toFixed(2) : 0,
+      chute: !!(supply.root && supply.root.userData.parts.chute.visible),
+      beam: !!(supply.root && supply.root.userData.parts.beam.visible),
+      marker: !!(supply.root && supply.root.userData.parts.marker.visible),
+      loot: !!(supply.root && supply.root.userData.parts.loot.visible),
+      reserves: WEAPON_DEFS.map((d, i) => (d.type === 'gun' ? { id: d.id, mag: ammo[i].mag, reserve: ammo[i].reserve } : null)).filter(Boolean),
+    };
+  },
+  addScore(n = 0, label = '') { addScore(n, label); return score; },
+  getScore() { return score; },
+  resetScore,
+  addMedkits,
+  playClip(name) { playAction(name, { fade: 0.05 }); return currentClipName; },
+  getRigState() {
+    if (playerRoot) playerRoot.updateMatrixWorld(true);
+    const b = rig.bones;
+    const wp = (bone) => { if (!bone) return null; bone.getWorldPosition(ik.tB); return ik.tB.toArray().map((v) => +v.toFixed(3)); };
+    return {
+      ready: rig.ready, activeR: rig.activeR, activeL: rig.activeL, errorR: +rig.errorR.toFixed(3), errorL: +rig.errorL.toFixed(3),
+      targetR: rig.targetR.toArray().map((v) => +v.toFixed(3)), targetL: rig.targetL.toArray().map((v) => +v.toFixed(3)),
+      handR: wp(b.rHand), handL: wp(b.lHand), shoulders: { r: wp(b.rArm), l: wp(b.lArm) },
+      gun: gunHolder ? { pos: gunHolder.position.toArray().map((v) => +v.toFixed(3)), rot: [+gunHolder.rotation.x.toFixed(2), +gunHolder.rotation.y.toFixed(2), +gunHolder.rotation.z.toFixed(2)] } : null,
+    };
+  },
+  getRenderInfo() {
+    return {
+      calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, points: renderer.info.render.points, lines: renderer.info.render.lines,
+      geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0,
+      composer: !!composer, pixelRatio: +renderer.getPixelRatio().toFixed(2), fps: fpsEl.textContent,
+    };
+  },
   getInputState() {
     return {
       mouseFire, mouseAds, touchFire, adsTouch, started, paused: settingsOpen || uiEditMode,

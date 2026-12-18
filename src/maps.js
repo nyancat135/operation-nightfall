@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyNamedPbr } from './textures.js';
 
 /* ------------------------------------------------------------------ */
 /* Extra maps: Frost Ridge, Harbor Docks, Neon District, Jungle Ruins   */
@@ -33,6 +34,108 @@ function textTexture(text, { w = 512, h = 128, bg = '#12141a', fg = '#ffe6bf', b
   return tex;
 }
 
+/* World-space box UVs so detail textures tile evenly on every merged part. */
+function worldUV(geo, scale = 0.42) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
+  if (!pos || !nor || !uv) return;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    if (ay >= ax && ay >= az) uv.setXY(i, pos.getX(i) * scale, pos.getZ(i) * scale);
+    else if (ax >= az) uv.setXY(i, pos.getZ(i) * scale, pos.getY(i) * scale);
+    else uv.setXY(i, pos.getX(i) * scale, pos.getY(i) * scale);
+  }
+  uv.needsUpdate = true;
+}
+
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function grassTuftGeo() {
+  const pos = [], nor = [], uv = [], idx = [];
+  for (let b = 0; b < 7; b++) {
+    const a = b * 0.9 + 0.3, r = 0.08 + (b % 3) * 0.09;
+    const x0 = Math.cos(a) * r * 0.3, z0 = Math.sin(a) * r * 0.3;
+    const w = 0.03 + (b % 2) * 0.016, h = 0.2 + (b % 4) * 0.065, lean = (b % 2 ? 1 : -1) * 0.12;
+    const dx = Math.cos(a + 1.57) * w, dz = Math.sin(a + 1.57) * w;
+    const base = pos.length / 3;
+    pos.push(x0 - dx, 0, z0 - dz, x0 + dx, 0, z0 + dz, x0 + Math.cos(a) * lean, h, z0 + Math.sin(a) * lean);
+    for (let k = 0; k < 3; k++) nor.push(0, 1, 0);
+    uv.push(0, 0, 1, 0, 0.5, 1);
+    idx.push(base, base + 1, base + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+const SCATTERS = {
+  frost: { grass: 0, rocks: 90, snow: 160, grassColor: 0x6d7a55, rockColor: 0x4d5560, seed: 11 },
+  harbor: { grass: 120, rocks: 70, snow: 0, grassColor: 0x5c6648, rockColor: 0x4a4f56, seed: 23 },
+  neon: { grass: 60, rocks: 40, snow: 0, grassColor: 0x4c5a40, rockColor: 0x3e434a, seed: 37 },
+  ruins: { grass: 520, rocks: 90, snow: 0, grassColor: 0x3f7034, rockColor: 0x5c5a50, seed: 41 },
+  sandbox: { grass: 300, rocks: 90, snow: 0, grassColor: 0x4f6a3a, rockColor: 0x5a6068, seed: 53 },
+};
+
+/* Instanced ground cover: one draw call each for grass tufts, rocks and snow lumps. */
+function addGroundScatter(group, meta, solids) {
+  const cfg = SCATTERS[meta.id];
+  if (!cfg) return;
+  const rnd = mulberry(cfg.seed);
+  const inSolid = (x, z, pad) => {
+    if (Math.abs(x) > 29 || Math.abs(z) > 29) return true;
+    for (const s of solids) {
+      if (Math.abs(x - s.x) < s.w / 2 + pad && Math.abs(z - s.z) < s.d / 2 + pad) return true;
+    }
+    return false;
+  };
+  const dummy = new THREE.Object3D();
+  const place = (mesh, count, pad, minS, maxS, flat) => {
+    let n = 0, guard = 0;
+    while (n < count && guard < count * 6) {
+      guard++;
+      const x = (rnd() * 2 - 1) * 29, z = (rnd() * 2 - 1) * 29;
+      if (inSolid(x, z, pad)) continue;
+      if (Math.hypot(x - meta.spawn.x, z - meta.spawn.z) < 2.2) continue;
+      const s = minS + rnd() * (maxS - minS);
+      dummy.position.set(x, flat ? 0.035 * s : 0.0, z);
+      dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
+      if (flat) { dummy.rotation.x = (rnd() - 0.5) * 0.4; dummy.rotation.z = (rnd() - 0.5) * 0.4; }
+      dummy.scale.set(s * (flat ? 1 + rnd() * 0.6 : 1), flat ? s * (0.55 + rnd() * 0.35) : s, s * (flat ? 1 + rnd() * 0.6 : 1));
+      dummy.updateMatrix();
+      mesh.setMatrixAt(n++, dummy.matrix);
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    if (n > 0) group.add(mesh);
+  };
+  const mat = (color, rough, side) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, side: side || THREE.FrontSide });
+  if (cfg.grass) {
+    const mesh = new THREE.InstancedMesh(grassTuftGeo(), mat(cfg.grassColor, 0.9, THREE.DoubleSide), cfg.grass);
+    place(mesh, cfg.grass, 0.25, 0.75, 1.45, false);
+  }
+  if (cfg.rocks) {
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 0), mat(cfg.rockColor, 0.92), cfg.rocks);
+    place(mesh, cfg.rocks, 0.3, 0.35, 1.5, true);
+  }
+  if (cfg.snow) {
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.22, 1), mat(0xe6eef6, 0.9), cfg.snow);
+    place(mesh, cfg.snow, 0.3, 0.5, 1.3, true);
+  }
+}
+
 function makeKit(mats) {
   const group = new THREE.Group();
   const skyGroup = new THREE.Group();
@@ -50,6 +153,7 @@ function makeKit(mats) {
       new THREE.Vector3(1, 1, 1)
     );
     geo.applyMatrix4(m);
+    worldUV(geo, 0.42);
     const map = sky ? skyBuckets : buckets;
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(geo);
@@ -149,6 +253,7 @@ function makeKit(mats) {
   }
 
   function finish(meta) {
+    for (const key of Object.keys(mats)) applyNamedPbr(mats[key], key, { normalScale: 0.85 });
     for (const [key, list] of buckets) {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
@@ -169,6 +274,7 @@ function makeKit(mats) {
       mesh.name = `${meta.id}_sky_${key}`;
       skyGroup.add(mesh);
     }
+    addGroundScatter(group, meta, solids);
 
     const colGeos = [];
     for (const s of solids) {
