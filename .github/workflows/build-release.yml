@@ -30,9 +30,10 @@ jobs:
           fetch() { fetchFrom "$1" "$1"; }
           fetchFrom index.html site/home.txt
           for f in README.md package-lock.json \
-            src/main.js src/maps.js src/map2.js src/weapons.js src/gunModels.js src/gunKit.js \
+            src/main.js src/maps.js src/map2.js src/weapons.js src/gunPack.js src/gunPackData.js \
+            src/gunModels.js src/gunKit.js \
             src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css \
-            tools/build_grid.mjs tools/glb.mjs \
+            tools/build_grid.mjs tools/glb.mjs tools/bake_guns.py \
             public/sw.js public/manifest.webmanifest public/icon.svg \
             public/icons/icon-192.png public/icons/icon-512.png \
             public/icons/icon-maskable-512.png public/icons/apple-touch-icon.png \
@@ -44,6 +45,12 @@ jobs:
             public/assets/PLAYER_MODEL_LICENSE.txt; do
             fetch "$f"
           done
+          fetchFrom site/guns.txt site/guns.txt
+          if [ -f site/guns.txt ]; then
+            while IFS= read -r f; do
+              [ -n "$f" ] && fetch "$f"
+            done < site/guns.txt
+          fi
 
       - name: Commit fetched files
         run: |
