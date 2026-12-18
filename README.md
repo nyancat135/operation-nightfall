@@ -9,11 +9,12 @@ A low-poly third-person shooter demo for the browser. It runs on desktop, phone 
 
 - 7 maps: Sector 7 (compound and shooting range), Dune Outpost, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, and the Sandbox Yard.
 - Sandbox Yard: a custom training and fun map. Pick 0–20 bots, bot difficulty (easy, normal, hard), bot behaviour (patrol, hold, rush, mixed, passive), bot weapons, your loadout, move speed, health, respawn, time of day, weather, training dummies, low gravity and infinite ammo in the setup panel before you deploy. The setup is saved in your browser.
-- 5 guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives.
-- First-person and third-person view.
-- 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react.
-- Gamepad, keyboard/mouse and touch controls.
-- 36 emote animations.
+- 5 guns (M4A1 Carbine, AK, shotgun, SMG, sniper) and 2 knives. The models have extra low-poly detail: rails, sights, stocks, scopes, shells and grips.
+- First-person and third-person view. In third person the gun rests on the character's back and moves to the hands when you shoot, aim or reload. Aiming zooms the camera in toward the gun. The sniper scope gives a clean lens view with slower aim speed.
+- 6 hostile enemies per map (the compound is a training range with targets). Bots hear nearby gunfire and react. A dead bot falls over with a small burst, then returns after 10 seconds with a short rise-up animation.
+- Game modes on the start menu: **Classic**, **Zombie Endless**, **Zombie Waves** and **Nightmare**. Zombie modes use Sandbox Yard. In Zombie Waves each round adds more and slightly stronger zombies, starting easy. Nightmare uses the same rounds but the zombies are tougher. Zombie Endless keeps sending zombies and raises their number and strength over time.
+- Gamepad, keyboard/mouse and touch controls. On touch screens, hold the FIRE button and slide your thumb to turn the aim and the gun.
+- 36 emote animations, plus a **Meditate** button (sits the character down with a soft ring of light; slow healing while seated).
 - "Randomized deploy" option: picks a random map and shuffles enemy positions.
 
 ## How to play
@@ -33,6 +34,7 @@ Open the live link, pick a map, then press **ENTER SECTOR 7** (or the button nam
 | Pick a gun | 1 - 5 |
 | Pick a knife | 6 - 7 |
 | Emotes / Emote menu | B / V |
+| Meditate | J |
 | First or third person | V (hold the View button on screen) |
 | Respawn | T |
 | Maps / Settings / HUD / Wave | P / O / H / Z |
@@ -44,6 +46,8 @@ Pair the controller by Bluetooth, then press a button. Left stick moves, right s
 ### Phone and tablet
 
 The game uses landscape mode. On a phone in portrait mode a short "rotate your phone" note is shown. Touch sticks and buttons appear in landscape.
+
+Hold **FIRE** and slide the same thumb to aim: the view and the gun turn with the drag. The left stick moves, the right side of the screen looks around, and **AIM** toggles zoom.
 
 ## Install as an app on your phone
 
