@@ -3330,22 +3330,32 @@ function setupZombieMode() {
   endlessT = -6; endlessNext = 1.0;
 }
 
+function spawnWaveZombie(stats) {
+  // Every wave zombie is a new enemy. A dead wave zombie is never brought back.
+  const def = pickZombieSpawn(enemies);
+  zombieSerial += 1;
+  const e = createEnemy(def, 500 + zombieSerial, false, true);
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  e.waveMob = true;
+  e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
+  e.spawnK = 1;
+  e.root.position.set(e.x, -0.9, e.z);
+  e.root.scale.setScalar(0.75);
+  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+  playEnemyAction(e, 'Pick Up', 0.05);
+  return e;
+}
+
 function startWave(n) {
   const p = waveParams(n);
   wave = n; waveTotal = p.count; waveHp = p.hp; waveDmg = p.dmg; waveSpeed = p.speed; waveMaxAlive = p.maxAlive;
   waveSpawned = 0; waveKilled = 0; waveSpawnT = 0; waveBreak = 0; waveActive = true;
   const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
   showToast(`${tag} ${n} · ${p.count} ZOMBIES INCOMING`, 2400);
-  spawnWaveZombies();
-}
-
-function spawnWaveZombies() {
-  const alive = enemies.filter((e) => e.zombie && !e.dead).length;
-  let canAdd = waveMaxAlive - alive;
-  while (waveSpawned < waveTotal && canAdd > 0) {
-    spawnZombieAtNext({ hp: waveHp, dmg: waveDmg, speed: waveSpeed });
+  // Spawn the full set of zombies for this wave at the start of the wave.
+  for (let i = 0; i < waveTotal; i++) {
+    spawnWaveZombie({ hp: waveHp, dmg: waveDmg, speed: waveSpeed });
     waveSpawned += 1;
-    canAdd -= 1;
   }
 }
 
@@ -3370,14 +3380,9 @@ function updateGameModes(dt) {
     return;
   }
   if (!waveActive) return;
-  waveSpawnT -= dt;
+  // A wave ends only when every zombie that spawned in it is dead.
   const alive = enemies.filter((e) => e.zombie && !e.dead).length;
-  if (waveSpawned < waveTotal && alive < waveMaxAlive && waveSpawnT <= 0) {
-    spawnZombieAtNext({ hp: waveHp, dmg: waveDmg, speed: waveSpeed });
-    waveSpawned += 1;
-    waveSpawnT = 0.6;
-  }
-  if (waveKilled >= waveTotal && waveSpawned >= waveTotal) {
+  if (waveSpawned >= waveTotal && alive === 0) {
     waveActive = false;
     const bonus = gameMode === 'nightmare' ? 35 : 25;
     player.hp = Math.min(player.maxHp, player.hp + bonus);
@@ -3426,6 +3431,14 @@ function updateEnemies(dt) {
         e.root.position.y = py;
       }
       e.bar.group.visible = false;
+      if (e.waveMob && e.deathT <= 0 && !e.root.visible && !e.gone) {
+        // Wave zombies stay dead: after the fall, take them out of the scene and the list.
+        e.gone = true;
+        if (e.root.parent) e.root.parent.remove(e.root);
+        if (e.bar.group.parent) e.bar.group.parent.remove(e.bar.group);
+        if (e.flashSprite.parent) e.flashSprite.parent.remove(e.flashSprite);
+        if (e.mixer) e.mixer.stopAllAction();
+      }
       if (e.respawn > 0 && e.respawn < 9000) {
         e.respawn -= dt;
         if (e.respawn <= 0) respawnEnemy(e);
@@ -3561,6 +3574,9 @@ function updateEnemies(dt) {
     }
     e.root.position.set(e.x, e.y, e.z);
     e.root.rotation.y = e.yaw;
+  }
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    if (enemies[i].gone) enemies.splice(i, 1);
   }
 }
 
