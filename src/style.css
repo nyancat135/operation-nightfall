@@ -1959,9 +1959,53 @@ body.gungame .wp-icon { display: none; }
 }
 .char-card.active .char-badge { opacity: 1; }
 .char-note { max-width: 620px; margin: 0 0 14px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.char-card-miku { grid-column: 1 / -1; flex-direction: row; align-items: stretch; cursor: default; }
+.char-card-miku .char-shot-wrap {
+  position: relative; flex: 0 0 210px; width: 210px; height: auto; min-height: 210px;
+  border-bottom: 0; border-right: 1px solid rgba(255, 214, 166, 0.14);
+  background: radial-gradient(ellipse at 50% 42%, rgba(57, 197, 187, 0.32), rgba(12, 16, 18, 0.94) 74%);
+}
+.char-card-miku .char-info { flex: 1; min-width: 0; justify-content: center; gap: 5px; padding: 14px 16px; }
+.char-card-miku.locked .char-shot { visibility: hidden; }
+.char-card-miku.locked:hover { border-color: var(--line); transform: none; }
+.char-card-miku.unlocked { cursor: pointer; }
+.char-card-miku.unlocked:hover { border-color: rgba(57, 197, 187, 0.75); transform: translateY(-2px); }
+.char-card-miku.active { border-color: rgba(57, 197, 187, 0.95); box-shadow: 0 0 0 2px rgba(57, 197, 187, 0.22), 0 16px 34px rgba(0, 0, 0, 0.45); }
+.char-lock-art {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 76px; font-weight: 800; color: rgba(57, 197, 187, 0.8);
+  text-shadow: 0 0 26px rgba(57, 197, 187, 0.4);
+}
+.char-card-miku.unlocked .char-lock-art { display: none; }
+.char-lock-badge {
+  align-self: flex-start; padding: 3px 9px; border-radius: 99px;
+  border: 1px solid rgba(57, 197, 187, 0.6); background: rgba(57, 197, 187, 0.12); color: #8cebe2;
+  font-family: var(--mono); font-size: 8.5px; font-weight: 800; letter-spacing: 0.12em;
+}
+.miku-code-form { display: flex; gap: 6px; margin-top: 6px; max-width: 320px; }
+.miku-code-input {
+  flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 9px;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: #f6ecdc;
+  font: 600 12px var(--mono); letter-spacing: 0.04em;
+}
+.miku-code-input:focus { outline: none; border-color: rgba(57, 197, 187, 0.9); box-shadow: 0 0 0 2px rgba(57, 197, 187, 0.2); }
+.miku-code-btn {
+  flex: 0 0 auto; padding: 8px 13px; border-radius: 9px; border: 1px solid rgba(57, 197, 187, 0.7);
+  background: linear-gradient(100deg, #39c5bb, #1f8f8a); color: #062321;
+  font: 800 10.5px var(--mono); letter-spacing: 0.12em; cursor: pointer;
+}
+.miku-code-btn:hover { filter: brightness(1.08); }
+.miku-code-msg { min-height: 14px; font-size: 11px; color: #ff9b8a; }
+.miku-code-msg.ok { color: #67e0d5; }
+.miku-secret-note { font-size: 10.5px; color: var(--muted); }
 
 @media (max-width: 560px) {
   .char-shot-wrap { height: 170px; }
+  .char-card-miku { flex-direction: column; }
+  .char-card-miku .char-shot-wrap {
+    flex: 0 0 auto; width: 100%; height: 170px; min-height: 0;
+    border-right: 0; border-bottom: 1px solid rgba(255, 214, 166, 0.14);
+  }
   .menu-btn-title { font-size: 16px; }
 }
 @media (max-height: 700px) {
@@ -1973,6 +2017,7 @@ body.gungame .wp-icon { display: none; }
   .char-desc { display: none; }
   .char-grid { max-width: 520px; }
   .char-note { margin-bottom: 10px; font-size: 10.5px; }
+  .char-card-miku .char-shot-wrap { flex-basis: 160px; width: 160px; min-height: 150px; }
 }
 @media (max-height: 560px) {
   .menu-btn { padding: 6px 44px 6px 12px; }

@@ -30,6 +30,7 @@ const ASSETS = {
   map: `${BASE}assets/map.glb`,
   charMan: `${BASE}assets/chars/soldier_m.glb`,
   charWoman: `${BASE}assets/chars/soldier_f.glb`,
+  charMiku: `${BASE}assets/chars/miku.glb`,
   zombies: [
     `${BASE}assets/chars/zombie_a.glb`,
     `${BASE}assets/chars/zombie_b.glb`,
@@ -39,10 +40,24 @@ const ASSETS = {
   collision: `${BASE}assets/collision.glb`,
 };
 const CHAR_KEY = 'nightfall_character_v1';
+const MIKU_COOKIE = 'nightfall_miku';
+const MIKU_PROMO_CODE = 'miku4';
+const GAME_CHARS = ['man', 'woman', 'miku'];
+// Secret character unlock lives in a browser cookie only (one year, path /).
+function readMikuCookie() {
+  try {
+    return document.cookie.split(';').some((c) => c.trim() === `${MIKU_COOKIE}=1`);
+  } catch { return false; }
+}
+function writeMikuCookie() {
+  document.cookie = `${MIKU_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
+}
+function parseCharId(v) { return v === 'woman' ? 'woman' : v === 'miku' ? 'miku' : 'man'; }
 // First-person arm colours for each soldier: skin, shaded skin, sleeve, bare forearm, cuff.
 const HAND_LOOKS = {
   man: { skin: '#c9a27a', skinShade: '#a07c58', sleeve: '#4f5459', forearm: '#4f5459', cuff: '#33302c' },
   woman: { skin: '#e8c6a8', skinShade: '#c49f80', sleeve: '#2a2a2c', forearm: '#e8c6a8', cuff: '#1e1e20' },
+  miku: { skin: '#f3d2be', skinShade: '#cfa98f', sleeve: '#8d939a', forearm: '#f3d2be', cuff: '#35c3ba' },
 };
 const ZOMBIE_SCALE = 1.15;
 const WALK_SPEED = 2.5;
@@ -517,8 +532,9 @@ let map1Assets = null;
 let map1CollisionMeshes = [];
 let map2Assets = null;
 const extraMapAssets = new Map();
-// Character models by Quaternius (CC0): male soldier, female soldier and three zombie variants.
-const charGltfs = { man: null, woman: null, zombies: [] };
+// Character models: male soldier, female soldier, secret Miku (fan character) and three zombie variants.
+const charGltfs = { man: null, woman: null, miku: null, zombies: [] };
+let mikuUnlocked = readMikuCookie();
 let charChoice = 'man';
 let zombieModelSerial = 0;
 let gunLocalMatrix = null;
@@ -526,6 +542,7 @@ const gunLocalCache = new Map();
 try {
   const storedChar = localStorage.getItem(CHAR_KEY);
   if (storedChar === 'man' || storedChar === 'woman') charChoice = storedChar;
+  else if (storedChar === 'miku' && mikuUnlocked) charChoice = 'miku';
 } catch { /* storage is optional */ }
 let rangeRoot = null;
 let rangeBoard = null;
@@ -974,14 +991,15 @@ function loadAll() {
 
   Promise.all([
     loadGltf(ASSETS.map, 'map'),
-    charLoad(ASSETS.charMan, 0.4),
-    charLoad(ASSETS.charWoman, 0.4),
+    charLoad(ASSETS.charMan, 0.3),
+    charLoad(ASSETS.charWoman, 0.3),
+    charLoad(ASSETS.charMiku, 0.2),
     ...ASSETS.zombies.map((u) => charLoad(u, 0.2 / ASSETS.zombies.length)),
     loadGltf(ASSETS.collision, 'collision'),
     gridPromise,
     gunsPromise,
   ])
-    .then(([mapGltf, manGltf, womanGltf, ...rest]) => {
+    .then(([mapGltf, manGltf, womanGltf, mikuGltf, ...rest]) => {
       const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
       const [collisionGltf, gridData] = rest.slice(ASSETS.zombies.length);
       progress.grid = 1;
@@ -989,10 +1007,12 @@ function loadAll() {
       progress.chars = 1;
       manGltf.variant = 'soldier_m';
       womanGltf.variant = 'soldier_f';
+      mikuGltf.variant = 'miku';
       const zNames = ['zombie_basic', 'zombie_chubby', 'zombie_arm'];
       zombieGltfs.forEach((g, i) => { g.variant = zNames[i] || `zombie_${i}`; });
       charGltfs.man = manGltf;
       charGltfs.woman = womanGltf;
+      charGltfs.miku = mikuGltf;
       charGltfs.zombies = zombieGltfs;
       map1Assets = { mapGltf, collisionGltf, gridData };
       setupMap(mapGltf);
@@ -1127,10 +1147,10 @@ function setupPlayer() {
   updateCharUi();
 }
 
-// Show the chosen soldier (man or woman) as the third-person player body.
+// Show the chosen character (man, woman or unlocked Miku) as the third-person player body.
 function applyPlayerModel(gender) {
   if (!playerRoot) return;
-  const g = gender === 'woman' ? 'woman' : 'man';
+  const g = gender === 'woman' ? 'woman' : gender === 'miku' && mikuUnlocked && charGltfs.miku ? 'miku' : 'man';
   const gltf = charGltfs[g] || charGltfs.man;
   if (!gltf) return;
   if (emote) { emote = null; updateEmoteButtons(); }
@@ -1182,18 +1202,19 @@ function applyPlayerModel(gender) {
   console.info(`[Nightfall] soldier model: ${gltf.variant || g} (${Object.keys(actions).length} clips)`);
 }
 
-// Pick the man or the woman soldier and remember the choice.
+// Pick the man, the woman soldier or unlocked Miku and remember the choice.
 function setCharacter(gender, save = true) {
-  const g = gender === 'woman' ? 'woman' : 'man';
+  let g = parseCharId(gender);
+  if (g === 'miku' && (!mikuUnlocked || !charGltfs.miku)) g = charChoice === 'miku' ? 'man' : charChoice;
   charChoice = g;
   if (save) { try { localStorage.setItem(CHAR_KEY, g); } catch { /* storage is optional */ } }
-  if (charGltfs.man && charGltfs.woman) applyPlayerModel(g);
+  if (charGltfs.man && charGltfs.woman && (g !== 'miku' || charGltfs.miku)) applyPlayerModel(g);
   updateCharUi();
   window.__nightfall.character = g;
   return g;
 }
 
-// Render small pictures of the two soldiers for the Characters screen. Runs once at load.
+// Render small pictures of the characters for the Characters screen. Runs once at load.
 function renderCharPreviews() {
   if (!charGltfs.man || !charGltfs.woman || !renderer) return;
   const W = 300, H = 380;
@@ -1221,8 +1242,11 @@ function renderCharPreviews() {
   const ctx = canvas2d.getContext('2d');
   const img = ctx.createImageData(W, H);
   const lin2srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
-  for (const g of ['man', 'woman']) {
+  const previewChars = ['man', 'woman'];
+  if (charGltfs.miku) previewChars.push('miku');
+  for (const g of previewChars) {
     const gltf = charGltfs[g];
+    if (!gltf) continue;
     const model = skeletonClone(gltf.scene);
     model.rotation.y = 0.32;
     const idle = gltf.animations.find((c) => c.name === 'Idle');
@@ -4948,7 +4972,7 @@ function mpOnMessage(msg) {
   switch (msg.t) {
     case 'hello': {
       if (mp.role !== 'guest') return;
-      mp.theirChar = msg.char === 'woman' ? 'woman' : 'man';
+      mp.theirChar = parseCharId(msg.char);
       if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
       mpSend({ t: 'ready', char: mp.myChar, resume: !!msg.resume });
       if (msg.resume) mpWaitMsg('Syncing the match…', true);
@@ -4956,7 +4980,7 @@ function mpOnMessage(msg) {
     }
     case 'ready': {
       if (mp.role !== 'host') return;
-      mp.theirChar = msg.char === 'woman' ? 'woman' : 'man';
+      mp.theirChar = parseCharId(msg.char);
       if (msg.resume && mp.active) {
         const sp = mp.spawns || { host: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, guest: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, hostYaw: 0, guestYaw: 0 };
         mpSend({ t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: true, hs: mp.myScore, gs: mp.theirScore });
@@ -5027,8 +5051,8 @@ function mpApplyStart(msg) {
   mp.active = true; mp.linked = true; mp.linkLost = false; mp.weak = false;
   mp.won = null; mp.wonOpen = false; mp.rematchAsked = false; mp.rematchGot = false;
   mp.myChar = charChoice;
-  const hostChar = msg.hostChar === 'woman' ? 'woman' : 'man';
-  const guestChar = msg.guestChar === 'woman' ? 'woman' : 'man';
+  const hostChar = parseCharId(msg.hostChar);
+  const guestChar = parseCharId(msg.guestChar);
   mp.theirChar = mp.role === 'host' ? guestChar : hostChar;
   const hs = Math.max(0, msg.hs | 0), gs = Math.max(0, msg.gs | 0);
   mp.myScore = mp.role === 'host' ? hs : gs;
@@ -5820,10 +5844,38 @@ function updateCharUi() {
     c.classList.toggle('active', on);
     c.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
+  const mikuCard = $('#mikuCard');
+  if (mikuCard) {
+    mikuCard.classList.toggle('locked', !mikuUnlocked);
+    mikuCard.classList.toggle('unlocked', mikuUnlocked);
+    if (mikuUnlocked) {
+      mikuCard.setAttribute('role', 'button');
+      mikuCard.setAttribute('aria-label', 'Hatsune Miku, fan character');
+      mikuCard.tabIndex = 0;
+    } else {
+      mikuCard.removeAttribute('role');
+      mikuCard.setAttribute('aria-label', 'Hatsune Miku, locked secret character');
+      mikuCard.tabIndex = -1;
+    }
+  }
+  const mikuForm = $('#mikuCodeForm');
+  if (mikuForm) mikuForm.classList.toggle('hidden', mikuUnlocked);
+  const mikuLock = $('#mikuLockBadge');
+  if (mikuLock) mikuLock.classList.toggle('hidden', mikuUnlocked);
+  const mikuSecret = $('#mikuSecretNote');
+  if (mikuSecret) mikuSecret.classList.toggle('hidden', mikuUnlocked);
+  const mikuDesc = $('#mikuDesc');
+  if (mikuDesc) mikuDesc.textContent = !mikuUnlocked
+    ? 'Locked. Enter the secret promo code to unlock her.'
+    : charChoice === 'miku'
+      ? 'Selected. Teal twin-tails, grey top with teal tie, black skirt, thigh-highs, boots and headset.'
+      : 'Unlocked. Click her card to play as her.';
   const note = $('#charPickNote');
-  if (note) note.textContent = charChoice === 'woman'
-    ? 'Selected: woman soldier. Your choice is saved on this device. In third person she is your body; armed enemies use the man soldier model.'
-    : 'Selected: man soldier. Your choice is saved on this device. In third person he is your body; armed enemies use the woman soldier model.';
+  if (note) note.textContent = charChoice === 'miku'
+    ? 'Selected: Hatsune Miku (fan character). Your choice is saved on this device. In third person she is your body; armed enemies use the man soldier model.'
+    : charChoice === 'woman'
+      ? 'Selected: woman soldier. Your choice is saved on this device. In third person she is your body; armed enemies use the man soldier model.'
+      : 'Selected: man soldier. Your choice is saved on this device. In third person he is your body; armed enemies use the woman soldier model.';
 }
 
 function shortPadName(id) {
@@ -7134,7 +7186,48 @@ for (const b of menuBtns) {
 }
 for (const b of menuBackBtns) b.addEventListener('click', () => { showMenuScreen('main'); b.blur(); });
 for (const c of charCards) {
-  c.addEventListener('click', () => { setCharacter(c.dataset.char, true); c.blur(); });
+  c.addEventListener('click', (e) => {
+    if (c.dataset.char === 'miku') {
+      if (!mikuUnlocked) return;
+      if (e.target && e.target.closest && e.target.closest('#mikuCodeForm')) return;
+    }
+    setCharacter(c.dataset.char, true);
+    c.blur();
+  });
+}
+const mikuCardEl = $('#mikuCard');
+const mikuCodeForm = $('#mikuCodeForm');
+const mikuCodeInput = $('#mikuCodeInput');
+const mikuCodeMsg = $('#mikuCodeMsg');
+function setMikuMsg(text, ok = false) {
+  if (!mikuCodeMsg) return;
+  mikuCodeMsg.textContent = text;
+  mikuCodeMsg.classList.toggle('ok', ok);
+}
+if (mikuCardEl) {
+  mikuCardEl.addEventListener('keydown', (e) => {
+    if (!mikuUnlocked || e.target !== mikuCardEl) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setCharacter('miku', true);
+    }
+  });
+}
+if (mikuCodeForm) {
+  mikuCodeForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (mikuUnlocked) return;
+    const code = (mikuCodeInput ? mikuCodeInput.value : '').trim().toLowerCase();
+    if (code === MIKU_PROMO_CODE) {
+      mikuUnlocked = true;
+      writeMikuCookie();
+      if (mikuCodeInput) mikuCodeInput.value = '';
+      setMikuMsg('Unlocked! Click Miku\u2019s card to play as her.', true);
+      updateCharUi();
+    } else {
+      setMikuMsg('Wrong code. Try again.', false);
+    }
+  });
 }
 for (const l of creditsLinks) l.addEventListener('click', (e) => { e.preventDefault(); openSettings('credits'); });
 document.getElementById('btnResetControls')?.addEventListener('click', resetControls);
@@ -8660,14 +8753,28 @@ window.__nightfall = {
   addMedkits,
   playClip(name) { playAction(name, { fade: 0.05 }); return currentClipName; },
   setCharacter(gender) { return setCharacter(gender, true); },
+  characters: GAME_CHARS,
   getCharacter() { return charChoice; },
   getCharacterState() {
     const b = rig.bones;
     return {
-      choice: charChoice, model: charGltfs[charChoice] ? charGltfs[charChoice].variant : '', playerModel: playerModel ? playerModel.name : '',
+      choice: charChoice, mikuUnlocked, model: charGltfs[charChoice] ? charGltfs[charChoice].variant : '', playerModel: playerModel ? playerModel.name : '',
       clips: Object.keys(actions), rigReady: rig.ready, gunLocal: !!gunLocalMatrix,
       bones: { rHand: b.rHand ? b.rHand.name : null, lHand: b.lHand ? b.lHand.name : null, rArm: b.rArm ? b.rArm.name : null, rFore: b.rFore ? b.rFore.name : null },
       enemyModels: enemies.map((e) => ({ model: e.modelName, zombie: e.zombie, clip: e.current })),
+    };
+  },
+  getMikuState() {
+    const card = $('#mikuCard');
+    const form = $('#mikuCodeForm');
+    const img = document.querySelector('img[data-char-shot="miku"]');
+    const msg = $('#mikuCodeMsg');
+    const desc = $('#mikuDesc');
+    return {
+      unlocked: mikuUnlocked, locked: !mikuUnlocked, cardLocked: !!(card && card.classList.contains('locked')),
+      formVisible: !!(form && !form.classList.contains('hidden')), hasModel: !!charGltfs.miku,
+      preview: !!(img && img.src && img.src.startsWith('data:')), msg: msg ? msg.textContent : '', desc: desc ? desc.textContent : '',
+      cookie: readMikuCookie(), choice: charChoice,
     };
   },
   getRigState() {

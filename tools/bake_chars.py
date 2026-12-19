@@ -251,6 +251,28 @@ class Packer:
         self.accessors.append(acc)
         return len(self.accessors) - 1
 
+    def add_custom(self, rows, component_type, typ, target=None, minmax=False):
+        """Add an accessor for extra skinned geometry (normals, joints, weights, indices)."""
+        fmt = {5120: 'b', 5121: 'B', 5122: 'h', 5123: 'H', 5125: 'I', 5126: 'f'}[component_type]
+        flat = []
+        for r in rows:
+            if isinstance(r, (int, float)):
+                flat.append(r)
+            else:
+                flat.extend(r)
+        if fmt == 'f':
+            data = struct.pack('<%df' % len(flat), *[float(v) for v in flat])
+        else:
+            data = struct.pack('<%d%s' % (len(flat), fmt), *[int(v) for v in flat])
+        view = self.add_raw(data, target)
+        acc = {'bufferView': view, 'componentType': component_type, 'count': len(rows), 'type': typ}
+        if minmax:
+            n = NCOMP[typ]
+            acc['min'] = [min(r[k] for r in rows) for k in range(n)]
+            acc['max'] = [max(r[k] for r in rows) for k in range(n)]
+        self.accessors.append(acc)
+        return len(self.accessors) - 1
+
 
 def repack_mesh(j, b, packer, drop_attrs=('TEXCOORD_0',), xform=None):
     """Copy the meshes / materials / skin actually used into a compact layout.
@@ -620,12 +642,77 @@ def soldier_xform(arm_f=1.30, torso_w=1.22, torso_d=1.12):
     return xf
 
 
-def bake_soldier(old, src_name, out_name, drop_nodes=(), widen=None, skin=None):
+def color_lin(hex_color):
+    """sRGB hex string -> linear RGBA baseColorFactor."""
+    s = hex_color.lstrip('#')
+    vals = [int(s[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+
+    def f(v):
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return [round(f(v), 6) for v in vals] + [1.0]
+
+
+def make_material(name, color, rough=0.6, metal=0.0, double=True):
+    return {
+        'name': name,
+        'doubleSided': double,
+        'pbrMetallicRoughness': {
+            'baseColorFactor': color_lin(color) if isinstance(color, str) else list(color),
+            'metallicFactor': metal,
+            'roughnessFactor': rough,
+        },
+    }
+
+
+def bake_soldier(old, src_name, out_name, drop_nodes=(), widen=None, skin=None, miku=False, extra_geo=None):
     j, b = load_gltf(os.path.join(SRC, src_name))
     if skin is not None:
         for mat in j.get('materials', []):
             if mat.get('name') == 'Skin':
                 mat['pbrMetallicRoughness']['baseColorFactor'] = list(skin)
+    if miku:
+        # Hatsune Miku (fan character) uses the female soldier base mesh, recoloured
+        # and widened the same way. Sleeves become bare skin (sleeveless grey top),
+        # the trousers become bare skin under new socks, and the hair/eyes turn teal.
+        src_mats = j.get('materials', [])
+        j['materials'] = [
+            make_material('MikuTop', '#8d939a', rough=0.72),
+            make_material('MikuSkin', '#f3d2be', rough=0.58),
+            make_material('MikuHair', '#39c5bb', rough=0.42, metal=0.05),
+            make_material('MikuBlack', '#14161a', rough=0.70),
+            make_material('MikuBoot', '#191c22', rough=0.52),
+            make_material('MikuEye', '#2cc0b8', rough=0.35),
+        ]
+        top, mskin, hair, black, boot, eye = range(6)
+        for node in j['nodes']:
+            if 'mesh' not in node:
+                continue
+            nm = node.get('name', '')
+            for prim in j['meshes'][node['mesh']]['primitives']:
+                oldname = src_mats[prim['material']].get('name') if 'material' in prim else ''
+                target = None
+                if nm == 'Soldier_Body':
+                    if oldname == 'Black':
+                        target = top
+                    elif oldname in ('Swat', 'Skin'):
+                        target = mskin
+                elif nm == 'Soldier_Legs':
+                    if oldname == 'Grey':
+                        target = black
+                    elif oldname in ('Black', 'Swat'):
+                        target = mskin
+                elif nm == 'Soldier_Feet':
+                    if oldname in ('Grey', 'Black'):
+                        target = boot
+                elif nm == 'Soldier_Head':
+                    if oldname == 'Skin':
+                        target = mskin
+                    elif oldname == 'Hair_Brown':
+                        target = hair
+                    elif oldname == 'Brown':
+                        target = eye
+                if target is not None:
+                    prim['material'] = target
     rig = NewRig(j, b, drop_nodes=drop_nodes)
     # mapping: new node index -> old joint index
     name_map = bone_map()
@@ -738,6 +825,8 @@ def bake_soldier(old, src_name, out_name, drop_nodes=(), widen=None, skin=None):
     packer = Packer(j, b)
     j['skins'], old_ibm = j['skins'], j['skins'][0]['inverseBindMatrices']
     repack_mesh(j, b, packer, xform=widen)
+    if extra_geo is not None:
+        extra_geo(j, packer, rig)
     packer.begin_shared()
     animations = []
     for clip_name, anim_tracks in tracks_out:
@@ -793,6 +882,557 @@ def bake_zombie(src_name, out_name):
     print(f'  {out_name}: {os.path.getsize(out_path) / 1024:.0f} KB, clips {len(anims)}')
 
 
+# ---------------------------------------------------------------------------
+# Hatsune Miku extras (fan character)
+# Built on the same widened female soldier rig so every clip, the third-person
+# gun IK, the gun on the back and the first-person hands keep working.
+# All pieces are skinned to the rig: hair and headset to Head, skirt and top
+# trim to Body/Chest, socks to the leg bones and boot trim to LowerLeg.
+# ---------------------------------------------------------------------------
+MIKU_MATERIALS = {
+    'MikuTop': ('#8d939a', 0.72, 0.0),
+    'MikuSkin': ('#f3d2be', 0.58, 0.0),
+    'MikuHair': ('#39c5bb', 0.42, 0.05),
+    'MikuBlack': ('#14161a', 0.70, 0.0),
+    'MikuBoot': ('#191c22', 0.52, 0.0),
+    'MikuEye': ('#2cc0b8', 0.35, 0.0),
+    'MikuTeal': ('#35c3ba', 0.45, 0.0),
+    'MikuCollar': ('#3ac8be', 0.48, 0.0),
+    'MikuTie': ('#2cb4ad', 0.50, 0.0),
+    'MikuSkirt': ('#12141a', 0.68, 0.0),
+    'MikuSock': ('#111318', 0.72, 0.0),
+    'MikuWhite': ('#f8f8f5', 0.42, 0.0),
+    'MikuIris': ('#30c9bf', 0.32, 0.0),
+    'MikuPupil': ('#0d1518', 0.32, 0.0),
+    'MikuHeadset': ('#191c23', 0.42, 0.20),
+}
+
+
+def get_or_add_material(j, name):
+    for i, m in enumerate(j.get('materials', [])):
+        if m.get('name') == name:
+            return i
+    spec = MIKU_MATERIALS.get(name, ('#ff00ff', 0.6, 0.0))
+    j.setdefault('materials', []).append(make_material(name, spec[0], rough=spec[1], metal=spec[2]))
+    return len(j['materials']) - 1
+
+
+def _vnorm(v):
+    l = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) or 1.0
+    return (v[0] / l, v[1] / l, v[2] / l)
+
+
+def _vsub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _vcross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _rot3(rx, ry, rz):
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    # R = Rz * Ry * Rx (rows)
+    return [
+        [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+        [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+        [-sy, cy * sx, cy * cx],
+    ]
+
+
+def _rmul(R, v):
+    return (R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
+            R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+            R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2])
+
+
+def _weights(w):
+    if isinstance(w, str):
+        return [(w, 1.0)]
+    if callable(w):
+        raise TypeError('call weight functions before passing weights')
+    return list(w)
+
+
+class MikuPrim:
+    def __init__(self, material):
+        self.material = material
+        self.verts = []
+        self.idx = []
+
+    def vert(self, pos, normal, weight):
+        self.verts.append((tuple(round(x, 5) for x in pos), _vnorm(normal), weight))
+        return len(self.verts) - 1
+
+    def tri(self, a, b, c):
+        self.idx.extend((a, b, c))
+
+    def quad(self, a, b, c, d):
+        self.idx.extend((a, b, c, a, c, d))
+
+
+class MikuMesh:
+    """Collects extra skinned primitives and flushes them as one mesh node."""
+
+    def __init__(self, j, packer):
+        self.j = j
+        self.packer = packer
+        skin = j['skins'][0]
+        self.joint_index = {j['nodes'][ji].get('name'): k for k, ji in enumerate(skin['joints'])}
+        self.prims = []
+
+    def prim(self, material):
+        p = MikuPrim(material)
+        self.prims.append(p)
+        return p
+
+    def flush(self, name, parent_name='CharacterArmature'):
+        j = self.j
+        packer = self.packer
+        mesh_prims = []
+        for pr in self.prims:
+            mi = get_or_add_material(j, pr.material)
+            positions, normals, joints_rows, weights_rows = [], [], [], []
+            for pos, nrm, wts in pr.verts:
+                positions.append(pos)
+                normals.append(nrm)
+                if isinstance(wts, str):
+                    wts = [(wts, 1.0)]
+                wts = sorted(wts, key=lambda x: -x[1])[:4]
+                tot = sum(w for _, w in wts) or 1.0
+                jr = [0, 0, 0, 0]
+                wr = [0.0, 0.0, 0.0, 0.0]
+                for k, (jn, w) in enumerate(wts):
+                    jr[k] = self.joint_index[jn]
+                    wr[k] = round(w / tot, 5)
+                joints_rows.append(tuple(jr))
+                weights_rows.append(tuple(wr))
+            pos_acc = packer.add_vec3(positions, 34962)
+            nrm_acc = packer.add_vec3(normals, 34962)
+            jnt_acc = packer.add_custom(joints_rows, 5123, 'VEC4', 34962)
+            wgt_acc = packer.add_custom(weights_rows, 5126, 'VEC4', 34962)
+            if len(positions) <= 65535:
+                idx_acc = packer.add_custom([(i,) for i in pr.idx], 5123, 'SCALAR', 34963)
+            else:
+                idx_acc = packer.add_custom([(i,) for i in pr.idx], 5125, 'SCALAR', 34963)
+            mesh_prims.append({
+                'attributes': {'POSITION': pos_acc, 'NORMAL': nrm_acc, 'JOINTS_0': jnt_acc, 'WEIGHTS_0': wgt_acc},
+                'indices': idx_acc,
+                'material': mi,
+            })
+        j['meshes'].append({'name': name, 'primitives': mesh_prims})
+        mesh_idx = len(j['meshes']) - 1
+        j['nodes'].append({'name': name, 'mesh': mesh_idx, 'skin': 0})
+        node_idx = len(j['nodes']) - 1
+        for n in j['nodes']:
+            if n.get('name') == parent_name and 'children' in n:
+                n['children'].append(node_idx)
+                break
+        else:
+            j['scenes'][0]['nodes'].append(node_idx)
+
+
+def _catmull(points, samples):
+    """Sample a Catmull-Rom curve through (x, y, z, radius) control points."""
+    ext = [points[0]] + list(points) + [points[-1]]
+    segs = len(points) - 1
+    out = []
+    for k in range(samples + 1):
+        u = k / samples * segs
+        i = min(int(u), segs - 1)
+        t = u - i
+        p0, p1, p2, p3 = ext[i], ext[i + 1], ext[i + 2], ext[i + 3]
+        vals = []
+        for c in range(len(p1)):
+            a, b, cc, d = p0[c], p1[c], p2[c], p3[c]
+            vals.append(0.5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t * t + (-a + 3 * b - 3 * cc + d) * t * t * t))
+        out.append(tuple(vals))
+    return out
+
+
+def add_tube(mesh, pts, radii, sides, material, weight_fn, cap_start=False, cap_end=True):
+    pr = mesh.prim(material)
+    n = len(pts)
+    frames = []
+    rings = []
+    for i in range(n):
+        if i == 0:
+            t = _vsub(pts[1], pts[0])
+        elif i == n - 1:
+            t = _vsub(pts[-1], pts[-2])
+        else:
+            t = _vsub(pts[i + 1], pts[i - 1])
+        t = _vnorm(t)
+        ref = (0.0, 0.0, 1.0) if abs(t[2]) < 0.9 else (1.0, 0.0, 0.0)
+        u = _vnorm(_vcross(t, ref))
+        v = _vnorm(_vcross(t, u))
+        frames.append((u, v, t))
+        rr = radii[i]
+        ru, rv = rr if isinstance(rr, (tuple, list)) else (rr, rr)
+        ring = []
+        for k in range(sides):
+            a = 2 * math.pi * k / sides
+            ca, sa = math.cos(a), math.sin(a)
+            dx = u[0] * ca * ru + v[0] * sa * rv
+            dy = u[1] * ca * ru + v[1] * sa * rv
+            dz = u[2] * ca * ru + v[2] * sa * rv
+            nrm = _vnorm((u[0] * ca / max(ru, 1e-5) + v[0] * sa / max(rv, 1e-5),
+                          u[1] * ca / max(ru, 1e-5) + v[1] * sa / max(rv, 1e-5),
+                          u[2] * ca / max(ru, 1e-5) + v[2] * sa / max(rv, 1e-5)))
+            pos = (pts[i][0] + dx, pts[i][1] + dy, pts[i][2] + dz)
+            ring.append(pr.vert(pos, nrm, weight_fn(pos)))
+        rings.append(ring)
+    for i in range(n - 1):
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            a = rings[i][k]
+            b = rings[i][k2]
+            c = rings[i + 1][k2]
+            d = rings[i + 1][k]
+            pr.tri(a, b, c)
+            pr.tri(a, c, d)
+    if cap_end:
+        _, _, t = frames[-1]
+        cpos = pts[-1]
+        ci = pr.vert(cpos, t, weight_fn(cpos))
+        ring = rings[-1]
+        for k in range(sides):
+            pr.tri(ci, ring[k], ring[(k + 1) % sides])
+    if cap_start:
+        _, _, t = frames[0]
+        cpos = pts[0]
+        ci = pr.vert(cpos, (-t[0], -t[1], -t[2]), weight_fn(cpos))
+        ring = rings[0]
+        for k in range(sides):
+            pr.tri(ci, ring[(k + 1) % sides], ring[k])
+
+
+def add_torus(mesh, center_fn, tube_r, material, weight, around=28, sides=8):
+    pr = mesh.prim(material)
+    rings = []
+    for i in range(around):
+        th = 2 * math.pi * i / around
+        p = center_fn(th)
+        p2 = center_fn(th + 0.01)
+        pm = center_fn(th - 0.01)
+        t = _vnorm(_vsub(p2, pm))
+        rdir = _vnorm(_vcross((0.0, 1.0, 0.0), t))
+        udir = _vnorm(_vcross(t, rdir))
+        ring = []
+        for k in range(sides):
+            ph = 2 * math.pi * k / sides
+            cp, sp = math.cos(ph), math.sin(ph)
+            d = (rdir[0] * cp + udir[0] * sp, rdir[1] * cp + udir[1] * sp, rdir[2] * cp + udir[2] * sp)
+            pos = (p[0] + d[0] * tube_r, p[1] + d[1] * tube_r, p[2] + d[2] * tube_r)
+            ring.append(pr.vert(pos, d, weight))
+        rings.append(ring)
+    for i in range(around):
+        i2 = (i + 1) % around
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            a = rings[i][k]
+            b = rings[i][k2]
+            c = rings[i2][k2]
+            d = rings[i2][k]
+            pr.tri(a, b, c)
+            pr.tri(a, c, d)
+
+
+def add_pleated_band(mesh, profile, material, weight, pleats=14, amp_top=0.03, amp_bottom=0.11, center_z=0.07):
+    """Open flared ring with knife pleats (skirt and hem band). Profile goes top -> hem."""
+    pr = mesh.prim(material)
+    n_ang = pleats * 2
+    rows = []
+    y0, y1 = profile[0][0], profile[-1][0]
+    for (y, rx, rz) in profile:
+        t = (y - y0) / (y1 - y0) if y1 != y0 else 0.0
+        t = max(0.0, min(1.0, t))
+        amp = amp_top + (amp_bottom - amp_top) * t
+        ring = []
+        for k in range(n_ang):
+            th = 2 * math.pi * k / n_ang
+            f = 1.0 if k % 2 == 0 else (1.0 - amp)
+            x = rx * f * math.cos(th)
+            z = center_z + rz * f * math.sin(th)
+            nrm = _vnorm((math.cos(th), 0.0, math.sin(th)))
+            ring.append(pr.vert((x, y, z), nrm, weight))
+        rows.append(ring)
+    for i in range(len(rows) - 1):
+        for k in range(n_ang):
+            k2 = (k + 1) % n_ang
+            a = rows[i][k]
+            b = rows[i][k2]
+            c = rows[i + 1][k2]
+            d = rows[i + 1][k]
+            pr.tri(a, b, c)
+            pr.tri(a, c, d)
+
+
+def add_ring_band(mesh, profile, material, weight_fn, center_x=0.0, center_z=0.0, segments=16):
+    """Open ring shell around an ellipse, profile goes top -> bottom."""
+    pr = mesh.prim(material)
+    rows = []
+    for (y, rx, rz) in profile:
+        ring = []
+        for k in range(segments):
+            th = 2 * math.pi * k / segments
+            x = center_x + rx * math.cos(th)
+            z = center_z + rz * math.sin(th)
+            nrm = _vnorm((math.cos(th) / max(rx, 1e-5), 0.0, math.sin(th) / max(rz, 1e-5)))
+            ring.append(pr.vert((x, y, z), nrm, weight_fn((x, y, z))))
+        rows.append(ring)
+    for i in range(len(rows) - 1):
+        for k in range(segments):
+            k2 = (k + 1) % segments
+            a = rows[i][k]
+            b = rows[i][k2]
+            c = rows[i + 1][k2]
+            d = rows[i + 1][k]
+            pr.tri(a, b, c)
+            pr.tri(a, c, d)
+
+
+def add_box(mesh, center, size, material, weight, rot=(0.0, 0.0, 0.0)):
+    pr = mesh.prim(material)
+    hx, hy, hz = size[0] / 2.0, size[1] / 2.0, size[2] / 2.0
+    R = _rot3(*rot)
+    cx, cy, cz = center
+    faces = [
+        ((0, 0, 1), [(-hx, -hy, hz), (hx, -hy, hz), (hx, hy, hz), (-hx, hy, hz)]),
+        ((0, 0, -1), [(hx, -hy, -hz), (-hx, -hy, -hz), (-hx, hy, -hz), (hx, hy, -hz)]),
+        ((1, 0, 0), [(hx, -hy, hz), (hx, -hy, -hz), (hx, hy, -hz), (hx, hy, hz)]),
+        ((-1, 0, 0), [(-hx, -hy, -hz), (-hx, -hy, hz), (-hx, hy, hz), (-hx, hy, -hz)]),
+        ((0, 1, 0), [(-hx, hy, hz), (hx, hy, hz), (hx, hy, -hz), (-hx, hy, -hz)]),
+        ((0, -1, 0), [(-hx, -hy, -hz), (hx, -hy, -hz), (hx, -hy, hz), (-hx, -hy, hz)]),
+    ]
+    for nrm, corners in faces:
+        rn = _rmul(R, nrm)
+        ids = []
+        for c in corners:
+            rc = _rmul(R, c)
+            ids.append(pr.vert((cx + rc[0], cy + rc[1], cz + rc[2]), rn, weight))
+        pr.quad(ids[0], ids[1], ids[2], ids[3])
+
+
+def add_disc(mesh, center, rx, ry, material, weight, segments=16):
+    """Flat ellipse facing +Z (eyes)."""
+    pr = mesh.prim(material)
+    cx, cy, cz = center
+    ci = pr.vert((cx, cy, cz), (0.0, 0.0, 1.0), weight)
+    ring = []
+    for k in range(segments):
+        a = 2 * math.pi * k / segments
+        ring.append(pr.vert((cx + rx * math.cos(a), cy + ry * math.sin(a), cz), (0.0, 0.0, 1.0), weight))
+    for k in range(segments):
+        pr.tri(ci, ring[k], ring[(k + 1) % segments])
+
+
+def add_ribbon(mesh, controls, material, weight_fn, thickness=0.014):
+    """Flat tie strip. Controls: (y, z, half_width) from top to bottom."""
+    pr = mesh.prim(material)
+    ht = thickness / 2.0
+    rows = []
+    for (y, z, hw) in controls:
+        w = weight_fn(y)
+        zf, zb = z + ht, z - ht
+        row = {
+            'ftl': pr.vert((-hw, y, zf), (0, 0, 1), w), 'ftr': pr.vert((hw, y, zf), (0, 0, 1), w),
+            'fbl': pr.vert((-hw, y, zb), (0, 0, 1), w), 'fbr': pr.vert((hw, y, zb), (0, 0, 1), w),
+            'btl': pr.vert((-hw, y, zf), (0, 0, -1), w), 'btr': pr.vert((hw, y, zf), (0, 0, -1), w),
+            'bbl': pr.vert((-hw, y, zb), (0, 0, -1), w), 'bbr': pr.vert((hw, y, zb), (0, 0, -1), w),
+            'lt': pr.vert((-hw, y, zf), (-1, 0, 0), w), 'lb': pr.vert((-hw, y, zb), (-1, 0, 0), w),
+            'rt': pr.vert((hw, y, zf), (1, 0, 0), w), 'rb': pr.vert((hw, y, zb), (1, 0, 0), w),
+        }
+        rows.append(row)
+    for i in range(len(rows) - 1):
+        t, b = rows[i], rows[i + 1]
+        # front (+Z)
+        pr.quad(t['ftl'], b['fbl'], b['fbr'], t['ftr'])
+        # back (-Z)
+        pr.quad(t['btr'], b['bbr'], b['bbl'], t['btl'])
+        # left side (-X): top-front -> top-back -> bottom-back -> bottom-front
+        pr.quad(t['lt'], t['lb'], b['lb'], b['lt'])
+        # right side (+X): top-front -> bottom-front -> bottom-back -> top-back
+        pr.quad(t['rt'], b['rt'], b['rb'], t['rb'])
+    # top (+Y) and bottom (-Y) caps
+    t0, b_last = rows[0], rows[-1]
+    pr.quad(t0['ftl'], t0['ftr'], t0['btr'], t0['btl'])
+    pr.quad(b_last['ftl'], b_last['btl'], b_last['btr'], b_last['ftr'])
+
+
+def _split_miku_legs(j, packer):
+    """Split the base leg mesh by height so the trousers become black thigh-highs
+    (with a bare-skin thigh above them and the waistband kept dark under the skirt).
+    The sock tube then covers any gaps in the modular leg pieces, and no pale skin
+    from the source trousers can poke through the black socks."""
+    leg_mesh = None
+    for n in j['nodes']:
+        if n.get('name') == 'Soldier_Legs' and 'mesh' in n:
+            leg_mesh = j['meshes'][n['mesh']]
+            break
+    if leg_mesh is None:
+        return
+
+    def read(idx):
+        a = packer.accessors[idx]
+        bv = packer.views[a['bufferView']]
+        fmt, sz = COMP[a['componentType']]
+        ncomp = NCOMP[a['type']]
+        off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
+        stride = bv.get('byteStride', sz * ncomp)
+        return [struct.unpack_from('<' + fmt * ncomp, packer.buf, off + i * stride) for i in range(a['count'])]
+
+    sock_mat = get_or_add_material(j, 'MikuSock')
+    skin_mat = get_or_add_material(j, 'MikuSkin')
+    black_mat = get_or_add_material(j, 'MikuBlack')
+    new_prims = []
+    for prim in leg_mesh['primitives']:
+        pos = read(prim['attributes']['POSITION'])
+        idx = [r[0] for r in read(prim['indices'])]
+        buckets = {sock_mat: [], skin_mat: [], black_mat: []}
+        for t in range(0, len(idx), 3):
+            a, b, c = idx[t], idx[t + 1], idx[t + 2]
+            yc = (pos[a][1] + pos[b][1] + pos[c][1]) / 3.0
+            if yc >= 1.05:
+                mat = black_mat
+            elif yc >= 0.798:
+                mat = skin_mat
+            else:
+                mat = sock_mat
+            buckets[mat].extend((a, b, c))
+        for mat, tris in buckets.items():
+            if not tris:
+                continue
+            idx_acc = packer.add_custom([(i,) for i in tris], 5123, 'SCALAR', 34963)
+            new_prims.append({
+                'attributes': dict(prim['attributes']),
+                'indices': idx_acc,
+                'material': mat,
+            })
+    leg_mesh['primitives'] = new_prims
+
+
+def build_miku_extras(j, packer, rig):
+    _split_miku_legs(j, packer)
+    mesh = MikuMesh(j, packer)
+
+    # Huge teal twin-tails: one long curved tube on each side, plus hair ties.
+    tail_ctrl = [
+        (0.090, 1.800, 0.010, 0.030),
+        (0.160, 1.852, -0.012, 0.044),
+        (0.262, 1.842, -0.034, 0.060),
+        (0.362, 1.724, -0.050, 0.076),
+        (0.430, 1.520, -0.060, 0.086),
+        (0.462, 1.260, -0.070, 0.090),
+        (0.470, 1.000, -0.080, 0.086),
+        (0.462, 0.760, -0.086, 0.076),
+        (0.442, 0.585, -0.090, 0.058),
+        (0.424, 0.470, -0.092, 0.032),
+    ]
+    for s in (1.0, -1.0):
+        ctrl = [(x * s, y, z, r) for (x, y, z, r) in tail_ctrl]
+        sampled = _catmull(ctrl, 36)
+        pts = [(v[0], v[1], v[2]) for v in sampled]
+        rr = [max(0.008, v[3]) for v in sampled]
+        add_tube(mesh, pts, rr, 12, 'MikuHair', lambda p: 'Head', cap_start=False, cap_end=True)
+        for a, b, extra, mat in ((1, 5, 0.009, 'MikuHeadset'), (3, 5, 0.013, 'MikuTeal')):
+            sub = sampled[a:b + 1]
+            add_tube(mesh, [(v[0], v[1], v[2]) for v in sub], [max(0.01, v[3] + extra) for v in sub],
+                     12, mat, lambda p: 'Head', cap_start=True, cap_end=True)
+
+    # Black pleated skirt with a thin teal band near the hem.
+    add_pleated_band(mesh, [
+        (1.155, 0.190, 0.152), (1.100, 0.202, 0.162), (1.030, 0.225, 0.183),
+        (0.960, 0.254, 0.207), (0.900, 0.280, 0.231), (0.845, 0.305, 0.256),
+    ], 'MikuSkirt', 'Body', pleats=14, amp_top=0.03, amp_bottom=0.11, center_z=0.068)
+    add_pleated_band(mesh, [
+        (0.902, 0.287, 0.237), (0.876, 0.303, 0.251),
+    ], 'MikuTeal', 'Body', pleats=14, amp_top=0.11, amp_bottom=0.11, center_z=0.068)
+
+    # Teal collar around the neck and a teal necktie down the chest.
+    def collar_center(th):
+        sn = math.sin(th)
+        return (0.098 * math.cos(th), 1.535 - 0.030 * max(0.0, sn) ** 2, 0.052 + 0.088 * sn)
+    add_torus(mesh, collar_center, 0.016, 'MikuCollar', 'Chest', around=30, sides=8)
+
+    def tie_weight(y):
+        if y >= 1.38:
+            return [('Chest', 1.0)]
+        if y >= 1.30:
+            t = (y - 1.30) / 0.08
+            return [('Chest', t), ('Torso', 1.0 - t)]
+        return [('Torso', 1.0)]
+    add_ribbon(mesh, [
+        (1.505, 0.138, 0.026), (1.468, 0.196, 0.042), (1.425, 0.214, 0.048),
+        (1.375, 0.224, 0.040), (1.320, 0.214, 0.032), (1.262, 0.202, 0.024),
+        (1.205, 0.195, 0.014), (1.172, 0.192, 0.003),
+    ], 'MikuTie', tie_weight, thickness=0.014)
+
+    # Big teal anime eyes over the face (white, teal iris, dark pupil, highlight, lash).
+    for s in (1.0, -1.0):
+        add_disc(mesh, (0.047 * s, 1.687, 0.1695), 0.031, 0.025, 'MikuWhite', 'Head', 16)
+        add_disc(mesh, (0.046 * s, 1.686, 0.1720), 0.0195, 0.0225, 'MikuIris', 'Head', 16)
+        add_disc(mesh, (0.046 * s, 1.684, 0.1740), 0.0080, 0.0130, 'MikuPupil', 'Head', 12)
+        add_disc(mesh, (0.039 * s, 1.693, 0.1760), 0.0055, 0.0065, 'MikuWhite', 'Head', 10)
+        add_box(mesh, (0.047 * s, 1.714, 0.1640), (0.066, 0.008, 0.008), 'MikuHeadset', 'Head', rot=(0.0, 0.0, s * -0.10))
+
+    # Headset: ear cups with teal panels, a band over the hair and a mic boom.
+    for s in (1.0, -1.0):
+        add_tube(mesh, [(0.122 * s, 1.675, 0.065), (0.160 * s, 1.675, 0.065)], [0.052, 0.052],
+                 12, 'MikuHeadset', lambda p: 'Head', cap_start=True, cap_end=True)
+        add_tube(mesh, [(0.158 * s, 1.675, 0.065), (0.172 * s, 1.675, 0.065)], [0.030, 0.030],
+                 12, 'MikuTeal', lambda p: 'Head', cap_start=False, cap_end=True)
+    band_pts = [
+        (0.145, 1.712, 0.060), (0.138, 1.800, 0.055), (0.110, 1.862, 0.050),
+        (0.055, 1.895, 0.048), (0.0, 1.902, 0.047), (-0.055, 1.895, 0.048),
+        (-0.110, 1.862, 0.050), (-0.138, 1.800, 0.055), (-0.145, 1.712, 0.060),
+    ]
+    add_tube(mesh, band_pts, [0.013] * len(band_pts), 6, 'MikuHeadset', lambda p: 'Head', cap_start=True, cap_end=True)
+    boom_pts = [(0.148, 1.648, 0.094), (0.126, 1.608, 0.156), (0.076, 1.586, 0.201), (0.036, 1.585, 0.226)]
+    add_tube(mesh, boom_pts, [0.008] * len(boom_pts), 6, 'MikuHeadset', lambda p: 'Head', cap_start=True, cap_end=True)
+    add_box(mesh, (0.030, 1.585, 0.233), (0.028, 0.020, 0.030), 'MikuHeadset', 'Head')
+    add_box(mesh, (0.030, 1.585, 0.250), (0.019, 0.013, 0.007), 'MikuTeal', 'Head')
+
+    # Black thigh-high socks with teal trim, and dark boots with teal accents.
+    for side, s in (('L', 1.0), ('R', -1.0)):
+        cx = 0.120 * s
+        cz = 0.066
+
+        def sock_weight(pos, side=side):
+            y = pos[1]
+            if y >= 0.62:
+                return [(f'UpperLeg.{side}', 1.0)]
+            if y <= 0.50:
+                return [(f'LowerLeg.{side}', 1.0)]
+            t = (y - 0.50) / 0.12
+            return [(f'UpperLeg.{side}', t), (f'LowerLeg.{side}', 1.0 - t)]
+
+        sock_levels = [
+            (0.375, 0.098, 0.100), (0.440, 0.105, 0.108), (0.500, 0.112, 0.113),
+            (0.560, 0.118, 0.117), (0.620, 0.120, 0.119), (0.680, 0.124, 0.121),
+            (0.740, 0.127, 0.123), (0.762, 0.128, 0.124),
+        ]
+        add_tube(mesh, [(cx, y, cz) for (y, _, _) in sock_levels],
+                 [(rx, rz) for (_, rx, rz) in sock_levels], 14, 'MikuSock', sock_weight,
+                 cap_start=False, cap_end=True)
+        band_levels = [(0.752, 0.132, 0.128), (0.798, 0.132, 0.128)]
+        add_tube(mesh, [(cx, y, cz) for (y, _, _) in band_levels],
+                 [(rx, rz) for (_, rx, rz) in band_levels], 14, 'MikuTeal', sock_weight,
+                 cap_start=False, cap_end=True)
+
+        boot_w = (lambda pos, side=side: [(f'LowerLeg.{side}', 1.0)])
+        bx = 0.114 * s
+        add_ring_band(mesh, [(0.292, 0.085, 0.081), (0.245, 0.087, 0.083)], 'MikuTeal', boot_w,
+                      center_x=bx, center_z=0.044, segments=16)
+        btx = 0.118 * s
+        add_ring_band(mesh, [(0.430, 0.117, 0.116), (0.396, 0.114, 0.113)], 'MikuTeal', boot_w,
+                      center_x=btx, center_z=0.050, segments=16)
+
+    mesh.flush('MikuExtras')
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     old = OldRig()
@@ -800,6 +1440,8 @@ def main():
     print('soldiers:')
     bake_soldier(old, 'men_swat.gltf', 'soldier_m.glb', drop_nodes=('Pistol',), widen=soldier_xform(arm_f=1.30))
     bake_soldier(old, 'women_soldier.gltf', 'soldier_f.glb', widen=soldier_xform(arm_f=1.36), skin=(0.70, 0.50, 0.34, 1.0))
+    print('miku (secret fan character):')
+    bake_soldier(old, 'women_soldier.gltf', 'miku.glb', widen=soldier_xform(arm_f=1.36), miku=True, extra_geo=build_miku_extras)
     print('zombies:')
     bake_zombie('zombie_basic.gltf', 'zombie_a.glb')
     bake_zombie('zombie_chubby.gltf', 'zombie_b.glb')

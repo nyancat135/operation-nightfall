@@ -51,7 +51,7 @@
               </button>
               <button class="menu-btn" data-menu="characters" type="button">
                 <span class="menu-btn-title">CHARACTERS</span>
-                <span class="menu-btn-sub">Choose the man or the woman soldier</span>
+                <span class="menu-btn-sub">Choose your soldier · one is a secret character</span>
                 <span class="menu-btn-arrow" aria-hidden="true">→</span>
               </button>
               <button class="menu-btn" data-menu="settings" type="button">
@@ -263,9 +263,27 @@
                   <span class="char-badge">SELECTED</span>
                 </span>
               </button>
+              <div class="char-card char-card-miku locked" id="mikuCard" data-char="miku" aria-label="Hatsune Miku, secret character">
+                <span class="char-shot-wrap">
+                  <img class="char-shot" data-char-shot="miku" alt="" />
+                  <span class="char-lock-art" aria-hidden="true">?</span>
+                </span>
+                <span class="char-info">
+                  <span class="char-name">Hatsune Miku · Fan character</span>
+                  <span class="char-desc" id="mikuDesc">Locked. Enter the secret promo code to unlock her.</span>
+                  <span class="char-badge">SELECTED</span>
+                  <span class="char-lock-badge" id="mikuLockBadge">LOCKED</span>
+                  <form id="mikuCodeForm" class="miku-code-form" autocomplete="off">
+                    <input id="mikuCodeInput" class="miku-code-input" type="text" placeholder="Promo code" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Promo code" />
+                    <button id="mikuCodeBtn" class="miku-code-btn" type="submit">UNLOCK</button>
+                  </form>
+                  <span id="mikuCodeMsg" class="miku-code-msg" role="status" aria-live="polite"></span>
+                  <span id="mikuSecretNote" class="miku-secret-note">Secret code unlocks a character</span>
+                </span>
+              </div>
             </div>
             <div id="charPickNote" class="char-note">Your choice is saved on this device. In third person this soldier is your body. Armed enemies use the other soldier model, so they look different from you. Zombies use Quaternius zombie models.</div>
-            <div class="credits">Character models by <strong>Quaternius</strong> (CC0) · <button class="credits-link" data-open-credits type="button">Credits &amp; licences</button></div>
+            <div class="credits">Character models by <strong>Quaternius</strong> (CC0) · Hatsune Miku is a fan character · <button class="credits-link" data-open-credits type="button">Credits &amp; licences</button></div>
           </div>
         </div>
       </section>
@@ -625,6 +643,7 @@
                 <p class="credits-sub">Combat demo · Preview build · December 2026</p>
                 <div class="credit-row"><span class="credit-role">Created by</span><strong>Nyan_Cat</strong><span class="credit-what">Game design, code, maps, weapons, UI and sound.</span></div>
                 <div class="credit-row"><span class="credit-role">Characters</span><strong>Character models by Quaternius (CC0)</strong><span class="credit-what">“Ultimate Modular Men” (Swat soldier), “Ultimate Modular Women” (Soldier) and the Zombie Apocalypse Kit (Basic, Chubby and Arm zombies), CC0 1.0. Packed into compact GLB files for the web. <a href="/assets/chars/QUATERNIUS_CHARS_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://quaternius.com" target="_blank" rel="noopener">quaternius.com</a></span></div>
+                <div class="credit-row"><span class="credit-role">Fan character</span><strong>Hatsune Miku · fan character</strong><span class="credit-what">Secret unlockable character. Fan-made low-poly model built for this project on the widened Quaternius soldier rig by <code>tools/bake_chars.py</code>. Hatsune Miku is a fan character; all rights belong to Crypton Future Media and Piapro. This game is not affiliated with or endorsed by them.</span></div>
                 <div class="credit-row"><span class="credit-role">Animation clips</span><strong>vinish.dev</strong><span class="credit-what">“Mannequin Man”, CC BY 4.0. The 36 animation clips (run, jump, death, emotes and more) are retargeted to the Quaternius soldiers; the zombies keep their own pack clips. <a href="/assets/PLAYER_MODEL_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://vinish.dev/free-3d-models/" target="_blank" rel="noopener">vinish.dev</a></span></div>
                 <div class="credit-row"><span class="credit-role">Gun models</span><strong>Quaternius</strong><span class="credit-what">“50+ LowPoly Guns” (Ultimate Gun Pack): 40 guns and the scope attachments, CC0 1.0. Remapped to PBR materials and converted for the web. <a href="/assets/guns/QUATERNIUS_GUNS_LICENSE.txt" target="_blank" rel="noopener">Licence</a> · <a href="https://quaternius.com" target="_blank" rel="noopener">quaternius.com</a> · <a href="https://www.morpheoai.com/library/props/guns" target="_blank" rel="noopener">Model list</a></span></div>
                 <div class="credit-row"><span class="credit-role">Tools</span><strong>Three.js · Vite</strong><span class="credit-what">Both MIT licensed. Weapon sounds are made in the browser with Web Audio.</span></div>

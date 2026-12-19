@@ -8,6 +8,10 @@ https://quaternius.com
 Sources:
   soldier_m.glb  - "Ultimate Modular Men" (Feb 2022), Swat character.
   soldier_f.glb  - "Ultimate Modular Women" (Apr 2022), Soldier character.
+  miku.glb       - Fan-made character built from the "Ultimate Modular Women" Soldier base
+                   (CC0): recoloured and widened, with a custom skirt, socks, boots,
+                   collar, tie, headset, eyes and twin-tails added. Hatsune Miku is a fan
+                   character; all rights belong to Crypton Future Media and Piapro.
   zombie_a.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Basic.
   zombie_b.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Chubby.
   zombie_c.glb   - "Zombie Apocalypse Kit" (Mar 2024), Zombie Arm.

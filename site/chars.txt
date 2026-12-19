@@ -1,4 +1,5 @@
 assets/chars/QUATERNIUS_CHARS_LICENSE.txt
+assets/chars/miku.glb
 assets/chars/soldier_f.glb
 assets/chars/soldier_m.glb
 assets/chars/zombie_a.glb
