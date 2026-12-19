@@ -35,13 +35,18 @@
           <!-- Main menu -->
           <div id="menuMain" class="menu-screen active">
             <p class="lede">
-              Pick your soldier, choose a map and a mode, then deploy. Fight in first or third person with guns,
-              knives, medkits and emotes.
+              Play alone, or play 1 vs 1 with a friend. Pick your soldier, choose a map, then deploy. Fight with
+              guns, knives, medkits and emotes.
             </p>
             <nav class="main-menu" aria-label="Main menu">
-              <button class="menu-btn primary" data-menu="game" type="button">
-                <span class="menu-btn-title">GAME</span>
+              <button class="menu-btn primary" data-menu="singleplayer" type="button">
+                <span class="menu-btn-title">SINGLEPLAYER</span>
                 <span class="menu-btn-sub">Pick a map and a mode, then Deploy</span>
+                <span class="menu-btn-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="menu-btn mp" data-menu="multiplayer" type="button">
+                <span class="menu-btn-title">MULTIPLAYER</span>
+                <span class="menu-btn-sub">1 vs 1 with a friend · room code · first to 5</span>
                 <span class="menu-btn-arrow" aria-hidden="true">→</span>
               </button>
               <button class="menu-btn" data-menu="characters" type="button">
@@ -71,7 +76,7 @@
           <div id="menuGame" class="menu-screen hidden">
             <div class="menu-bar">
               <button class="menu-back" data-back type="button">← MAIN MENU</button>
-              <span class="menu-title">GAME · CHOOSE MAP AND MODE</span>
+              <span id="gameTitle" class="menu-title">SINGLEPLAYER · CHOOSE MAP AND MODE</span>
             </div>
             <div class="map-picker" role="group" aria-label="Choose a map">
               <button class="map-card active" data-map="compound" type="button">
@@ -150,7 +155,6 @@
                 <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
                 <button class="mode-card mode-card-gg" data-mode="gungame" type="button"><span class="mode-name">Gun Game</span><span class="mode-desc">40 guns · new gun per kill</span></button>
                 <button class="mode-card mode-card-bf" data-mode="battlefield" type="button"><span class="mode-name">Battlefield</span><span class="mode-desc">Blue vs Red · flags · gun pickups</span></button>
-                <button class="mode-card mode-card-mp" data-mode="multiplayer" type="button"><span class="mode-name">Multiplayer</span><span class="mode-desc">1 vs 1 · room code · first to 5</span></button>
               </div>
               <div id="modeNote" class="mode-note"></div>
             </div>
@@ -193,9 +197,11 @@
               </div>
               <div class="mp-row">
                 <button id="mpCreate" class="mp-btn primary" type="button">CREATE ROOM</button>
-                <span class="mp-or">or</span>
-                <input id="mpCodeInput" class="mp-input" type="text" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" />
-                <button id="mpJoin" class="mp-btn" type="button">JOIN ROOM</button>
+                <span class="mp-or">OR</span>
+                <div class="mp-join-row">
+                  <input id="mpCodeInput" class="mp-input" type="text" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code" />
+                  <button id="mpJoin" class="mp-btn" type="button">JOIN ROOM</button>
+                </div>
               </div>
               <div id="mpStatus" class="mp-status" aria-live="polite">Create a room and share the 5-letter code. Your friend types the code and joins. No bots, first person only, first to 5 kills wins.</div>
               <button id="mpManualToggle" class="mp-link" type="button">Room service blocked? Join with an invite code instead →</button>

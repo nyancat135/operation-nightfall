@@ -1231,7 +1231,7 @@ body.pad-connected #touchUI { display: none !important; }
   background: rgba(14, 14, 18, 0.62);
 }
 .mode-title { display: block; margin-bottom: 6px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.16em; color: #ffc47a; font-weight: 700; }
-.mode-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.mode-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .mode-card {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   padding: 7px 8px; border-radius: 9px; border: 1px solid var(--line);
@@ -1826,7 +1826,7 @@ body.gungame .wp-icon { display: none; }
 .gg-kills { font-size: 8px; color: #9fe6b8; letter-spacing: 0.1em; margin-left: auto; }
 .gg-bar { height: 4px; margin-top: 7px; border-radius: 3px; background: rgba(255, 236, 214, 0.12); overflow: hidden; }
 .gg-bar-fill { height: 100%; width: 2.5%; border-radius: 3px; background: linear-gradient(90deg, #ffb24a, #ffe08a); transition: width 0.25s ease; }
-.mode-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mode-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mode-card[data-mode="gungame"] .mode-name { color: #ffe08a; }
 .mode-card[data-mode="gungame"].active {
   border-color: rgba(255, 214, 110, 0.95);
@@ -1835,7 +1835,6 @@ body.gungame .wp-icon { display: none; }
 }
 @media (max-width: 760px) {
   .mode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mode-card[data-mode="gungame"] { grid-column: 1 / -1; }
 }
 .gg-win {
   position: fixed; inset: 0; z-index: 60;
@@ -2179,4 +2178,64 @@ body.mode-mp .sandbox-panel { display: none; }
   .mp-wait-title { font-size: 23px; }
   .mp-room-code { font-size: 30px; }
   body.mode-mp .control-grid { display: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Start menu: Singleplayer / Multiplayer split screens, phone layout  */
+/* ------------------------------------------------------------------ */
+.menu-btn.mp { border-color: rgba(110, 230, 170, 0.5); background: linear-gradient(100deg, rgba(60, 200, 140, 0.2), rgba(40, 110, 200, 0.12)); }
+.menu-btn.mp:hover { border-color: rgba(120, 240, 180, 0.85); background: linear-gradient(100deg, rgba(70, 210, 150, 0.3), rgba(50, 130, 220, 0.18)); }
+.menu-btn.mp .menu-btn-arrow { color: #9fe6c4; }
+
+/* #menuGame holds both setup screens. Show the mode picker only in Singleplayer
+   and show the room panel only in Multiplayer. */
+#overlay.on-mp .mode-picker,
+#overlay.on-mp .enter-row,
+#overlay.on-mp .control-grid,
+#overlay.on-mp .short-hint,
+#overlay.on-mp #menuGame .pad-chip,
+#overlay.on-mp #menuGame .credits,
+#overlay.on-sp #mpPanel { display: none; }
+#overlay.on-mp #menuGame .mp-panel { margin-top: 2px; }
+
+.mp-join-row { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.mp-join-row .mp-input { flex: 0 0 108px; }
+.mp-join-row #mpJoin { flex: 0 0 auto; }
+
+/* Phone-width screens: stack the room controls so each button is easy to tap. */
+@media (max-width: 760px) {
+  .mp-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .mp-or { display: none; }
+  .mp-join-row { flex: none; width: 100%; }
+  .mp-join-row .mp-input { flex: 1 1 auto; width: auto; min-width: 0; }
+  .mp-join-row #mpJoin { flex: 0 0 auto; }
+  .mp-row #mpCreate { width: 100%; min-height: 44px; }
+  .mp-join-row .mp-btn { min-height: 44px; }
+  .mp-panel { padding: 10px; }
+  .mp-head { flex-wrap: wrap; gap: 4px 10px; }
+}
+
+/* Short windows (phones held sideways, small windows): compact screens. */
+@media (max-height: 560px) {
+  /* Main menu fits one phone screen. Move the install chip away from the buttons. */
+  #menuMain .credits { display: none; }
+  #menuMain .main-menu { gap: 5px; margin-bottom: 0; }
+  #overlay:not(.on-game):not(.on-chars) .overlay-head h1 { font-size: clamp(30px, 8vw, 44px); margin-bottom: 8px; }
+  #overlay:not(.on-game):not(.on-chars) .overlay-inner { padding-top: 4px; padding-bottom: 4px; }
+  .overlay-install { top: 8px; right: 10px; bottom: auto; height: 30px; padding: 0 12px; font-size: 10px; }
+
+  /* Multiplayer lobby fits one phone screen: 8 maps in 2 rows, room controls right below. */
+  #overlay.on-mp .overlay-inner { padding-top: 6px; padding-bottom: 6px; }
+  #overlay.on-mp .eyebrow { display: none; }
+  #overlay.on-mp .overlay-head h1 { font-size: clamp(24px, 3.2vw, 32px); margin-bottom: 6px; }
+  #overlay.on-mp .menu-bar { margin-bottom: 6px; }
+  #overlay.on-mp .map-picker { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 6px; }
+  #overlay.on-mp .map-picker .map-card[data-map="sandbox"],
+  #overlay.on-mp .map-picker .map-card[data-map="battlefield"] { grid-column: auto; }
+  #overlay.on-mp .map-tag,
+  #overlay.on-mp .mp-head { display: none; }
+  #overlay.on-mp #mpPanel { margin-bottom: 0; padding: 8px 10px; }
+  #overlay.on-mp .mp-status { margin-top: 4px; font-size: 10px; }
+  #overlay.on-mp .mp-link { margin-top: 4px; }
+  #overlay.on-mp .mp-manual { margin-top: 6px; padding-top: 6px; }
 }

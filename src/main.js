@@ -149,6 +149,7 @@ const shortHintEl = $('#shortHint');
 const settingsMenu = $('#settingsMenu');
 const btnSettings = $('#btnSettings');
 const menuScreens = { main: $('#menuMain'), game: $('#menuGame'), chars: $('#menuChars') };
+const gameTitle = $('#gameTitle');
 const menuBtns = [...document.querySelectorAll('.menu-btn[data-menu]')];
 const menuBackBtns = [...document.querySelectorAll('#overlay [data-back]')];
 const menuLoadEl = $('#menuLoad');
@@ -968,7 +969,7 @@ function loadAll() {
 
       enterBtn.disabled = false;
       updateEnterLabel();
-      loadText.textContent = 'Ready. Choose Game to pick a map and a mode.';
+      loadText.textContent = 'Ready. Choose Singleplayer or Multiplayer.';
       window.__nightfall.ready = true;
     })
     .catch((err) => {
@@ -2631,11 +2632,16 @@ loadSandboxConfig();
 const GAME_MODES = { classic: true, endless: true, waves: true, nightmare: true, gungame: true, battlefield: true, multiplayer: true };
 const MODE_KEY = 'nightfall_mode_v1';
 let gameMode = 'classic';
+let lastSpMode = 'classic';
 try {
   const savedMode = localStorage.getItem(MODE_KEY);
-  if (savedMode && GAME_MODES[savedMode]) gameMode = savedMode;
+  // Multiplayer is not a saved single-player mode: the Singleplayer and Multiplayer buttons choose it.
+  if (savedMode && GAME_MODES[savedMode] && savedMode !== 'multiplayer') { gameMode = savedMode; lastSpMode = savedMode; }
 } catch (e) { /* ignore */ }
-function saveGameMode() { try { localStorage.setItem(MODE_KEY, gameMode); } catch (e) { /* ignore */ } }
+function saveGameMode() {
+  if (gameMode !== 'multiplayer') lastSpMode = gameMode;
+  try { localStorage.setItem(MODE_KEY, lastSpMode); } catch (e) { /* ignore */ }
+}
 function isZombieMode() { return gameMode === 'endless' || gameMode === 'waves' || gameMode === 'nightmare' || gameMode === 'gungame'; }
 function isMultiplayer() { return gameMode === 'multiplayer'; }
 let currentMapSpawns = [];
@@ -2814,7 +2820,8 @@ function ensureExtraMap(id) {
   return extraMapAssets.get(id);
 }
 function applyMapRandomUi() {
-  const on = !!settings.randomize;
+  // Random deploy is a single-player option. In a 1v1 room the picked map is always used.
+  const on = !!settings.randomize && !isMultiplayer();
   if (mapPickerEl) mapPickerEl.classList.toggle('random-on', on);
   if (mapRandomNote) mapRandomNote.classList.toggle('hidden', !on);
   for (const c of mapCards) c.classList.toggle('active', !on && c.dataset.map === selectedMapId);
@@ -4926,7 +4933,7 @@ function mpLeaveToMenu() {
   mpCloseAll();
   hideGunGameWin(); ggWinOpen = false;
   if (started) openMapMenu();
-  else { showMenuScreen('game'); updateMapUi(); }
+  else showMenuScreen('mp');
   mpSetStatus(MP_DEFAULT_STATUS);
 }
 
@@ -5369,9 +5376,10 @@ function openMapMenu() {
   touchUI.setAttribute('aria-hidden', 'true');
   overlay.classList.remove('gone');
   selectedMapId = currentMapId;
-  showMenuScreen('game');
+  const mpMenu = gameMode === 'multiplayer';
+  showMenuScreen(mpMenu ? 'mp' : 'game');
   updateMapUi();
-  loadText.textContent = 'Pick a map and a mode, then Deploy.';
+  loadText.textContent = mpMenu ? 'Pick a map, then create or join a room.' : 'Pick a map and a mode, then Deploy.';
   updateEnterLabel();
 }
 
@@ -5530,25 +5538,53 @@ function updateEnterLabel() {
   enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `Enter ${name}`);
 }
 
-// Main menu screens: Main -> Game (map + mode + Deploy), Characters, Settings, Credits.
+// Main menu screens: Main -> Singleplayer (map + mode + Deploy) or Multiplayer (map + room), Characters, Settings, Credits.
+// Both Singleplayer and Multiplayer use #menuGame. CSS classes on #overlay show only the parts for each screen.
 function showMenuScreen(name) {
-  const n = menuScreens[name] ? name : 'main';
+  const n = (name === 'mp' || menuScreens[name]) ? name : 'main';
+  if (n === 'main' && gameMode === 'multiplayer') {
+    // Leave the multiplayer lobby: close any open room and go back to the last single-player mode.
+    mpCloseAll();
+    gameMode = lastSpMode;
+    updateModeUi();
+  }
   menuScreen = n;
+  const shown = n === 'mp' ? menuScreens.game : menuScreens[n];
   for (const k of Object.keys(menuScreens)) {
     const el = menuScreens[k];
     if (!el) continue;
-    el.classList.toggle('hidden', k !== n);
-    el.classList.toggle('active', k === n);
+    const on = el === shown;
+    el.classList.toggle('hidden', !on);
+    el.classList.toggle('active', on);
   }
   if (overlay) {
     overlay.scrollTop = 0;
-    overlay.classList.toggle('on-game', n === 'game');
+    overlay.classList.toggle('on-game', n === 'game' || n === 'mp');
+    overlay.classList.toggle('on-sp', n === 'game');
+    overlay.classList.toggle('on-mp', n === 'mp');
     overlay.classList.toggle('on-chars', n === 'chars');
   }
-  if (n === 'game') updateMapUi();
+  if (gameTitle) gameTitle.textContent = n === 'mp' ? 'MULTIPLAYER · 1 VS 1 · CHOOSE MAP' : 'SINGLEPLAYER · CHOOSE MAP AND MODE';
+  if (n === 'game' || n === 'mp') updateMapUi();
   if (n === 'chars') updateCharUi();
   window.__nightfall.menuScreen = n;
   return n;
+}
+
+// Singleplayer screen: show the single-player map + mode picker with a valid mode and map pair.
+function prepareSingleplayerMenu() {
+  if (gameMode === 'multiplayer' || !GAME_MODES[gameMode]) gameMode = lastSpMode || 'classic';
+  if (gameMode === 'multiplayer') gameMode = 'classic';
+  if (gameMode === 'battlefield') selectedMapId = 'battlefield';
+  else if (selectedMapId === 'battlefield') selectedMapId = isZombieMode() ? 'sandbox' : 'compound';
+  if (isZombieMode() && selectedMapId === 'compound') selectedMapId = 'sandbox';
+  if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+}
+
+// Multiplayer screen: pick a map, then create or join a room. No bots and no mode picker.
+function prepareMultiplayerMenu() {
+  gameMode = 'multiplayer';
+  if (selectedMapId !== currentMapId) loadMap(selectedMapId);
 }
 
 function updateCharUi() {
@@ -6833,7 +6869,8 @@ btnSettings?.addEventListener('click', (e) => { e.preventDefault(); openSettings
 for (const b of menuBtns) {
   b.addEventListener('click', () => {
     const target = b.dataset.menu;
-    if (target === 'game') showMenuScreen('game');
+    if (target === 'singleplayer') { prepareSingleplayerMenu(); showMenuScreen('game'); }
+    else if (target === 'multiplayer') { prepareMultiplayerMenu(); showMenuScreen('mp'); }
     else if (target === 'characters') showMenuScreen('chars');
     else if (target === 'settings') openSettings('controls');
     else if (target === 'credits') openSettings('credits');
