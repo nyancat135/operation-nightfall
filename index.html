@@ -10,13 +10,14 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="theme-color" content="#0b0a0b" />
+    <meta name="theme-color" content="#07090d" />
     <meta property="og:title" content="Operation Nightfall" />
     <meta property="og:description" content="Low-poly shooter demo with multiple maps, Gun Game, zombie waves and Battlefield." />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ff8a3a'/%3E%3Cpath d='M32 14 50 50 32 42 14 50Z' fill='%2320120a'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/theme-ron.css" />
   </head>
   <body>
     <div id="app">
@@ -25,11 +26,21 @@
       <!-- Loading / start overlay: main menu, game setup and character picker -->
       <section id="overlay" aria-live="polite">
         <div class="overlay-bg"></div>
+        <div class="ron-topright" aria-hidden="true"><span>OPERATION NIGHTFALL</span><span>VERSION 1.0.0 · NIGHTFALL-V24</span></div>
+        <div class="ron-botleft" aria-hidden="true">
+          <svg viewBox="0 0 32 32" focusable="false"><path d="M16 2.5 28.5 7.2v8.6c0 6.8-5.2 11.3-12.5 13.7C8.7 27.1 3.5 22.6 3.5 15.8V7.2Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 9v9m0-5.5-4.2 3.2M16 12.5l4.2 3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>
+        </div>
+        <div class="ron-botright" aria-hidden="true"><span id="ronRes">1280 × 720</span></div>
         <button id="btnInstall" class="overlay-install" type="button" hidden>INSTALL APP</button>
         <div class="overlay-inner">
           <div class="overlay-head">
             <div class="eyebrow"><span class="dot"></span> Playable demo · First &amp; third person</div>
-            <h1>OPERATION<br /><span>NIGHTFALL</span></h1>
+            <div class="title-wrap">
+              <span class="title-rule" aria-hidden="true"></span>
+              <h1>OPERATION<br /><span>NIGHTFALL</span></h1>
+              <span class="title-rule" aria-hidden="true"></span>
+              <span class="title-slash" aria-hidden="true"></span>
+            </div>
           </div>
 
           <!-- Main menu -->

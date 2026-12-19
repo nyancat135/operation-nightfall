@@ -30,7 +30,7 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 
 ## How to play
 
-Open the live link. The start screen is a main menu with five buttons: **Singleplayer**, **Multiplayer**, **Characters**, **Settings** and **Credits**. In **Singleplayer**, first pick a map (including Battlefield and Gun Game Arena), then pick a game mode for that map, then press Deploy. In **Multiplayer**, pick a map, then press **CREATE ROOM** or type a code and press **JOIN ROOM**. In **Characters**, pick a man or a woman and see their models, or enter the promo code on the locked Hatsune Miku card to unlock her (fan character). **Settings** opens the settings panel. **Credits** shows the credits panel. The **Back** button or the Esc key returns to the main menu. The game shows a short control card on screen while you play.
+Open the live link. The whole interface uses a dark Ready or Not inspired tactical style: a night-city background with two SWAT soldiers, a white block **OPERATION NIGHTFALL** logo with a red slash, stacked text menus, dark translucent panels, red accents and a light scanline overlay on every screen. The start screen is a main menu with five buttons: **Singleplayer**, **Multiplayer**, **Characters**, **Settings** and **Credits**. In **Singleplayer**, first pick a map (including Battlefield and Gun Game Arena), then pick a game mode for that map, then press Deploy. In **Multiplayer**, pick a map, then press **CREATE ROOM** or type a code and press **JOIN ROOM**. In **Characters**, pick a man or a woman and see their models, or enter the promo code on the locked Hatsune Miku card to unlock her (fan character). **Settings** opens the settings panel. **Credits** shows the credits panel. The **Back** button or the Esc key returns to the main menu. The game shows a short control card on screen while you play.
 
 ### Multiplayer (1 vs 1)
 
@@ -118,7 +118,8 @@ Source layout:
 - `src/medkit.js`, `src/supply.js` — medkit box and supply crate models.
 - `src/textures.js` — procedural PBR detail texture sets.
 - `src/audio.js` — sound effects.
-- `src/style.css` — interface and menu styles.
+- `src/style.css` — base interface and menu styles.
+- `src/theme-ron.css` — dark Ready or Not inspired theme (menu background image `public/assets/menu-bg.jpg`, logo, panels, HUD, touch controls and phone landscape layout).
 - `public/` — models, posters, icons, web app manifest and service worker. Gun pack files are in `public/assets/guns/` (`.nfm` models, `icons/*.webp` HUD icons, `QUATERNIUS_GUNS_LICENSE.txt`). Character files are in `public/assets/chars/` (`soldier_m.glb`, `soldier_f.glb`, `miku.glb`, `zombie_a.glb`, `zombie_b.glb`, `zombie_c.glb`, `QUATERNIUS_CHARS_LICENSE.txt`).
 - `worker/worker.js` — small Cloudflare Worker that serves the built files with no-cache HTML.
 

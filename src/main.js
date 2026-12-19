@@ -9050,9 +9050,16 @@ function loop(now) {
   }
 }
 
+function updateRonRes() {
+  const el = document.getElementById('ronRes');
+  if (el) el.textContent = `${window.innerWidth} × ${window.innerHeight}`;
+}
+updateRonRes();
+
 function onResize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  updateRonRes();
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
