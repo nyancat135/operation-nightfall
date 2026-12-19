@@ -848,6 +848,21 @@ body.scope-acog .ret-dot, body.scope-pso .ret-dot { fill: #ff4a36; }
 body.input-kbm .help-kbm,
 body.input-touch .help-touch,
 body.input-pad .help-pad { display: flex; }
+/* Touch and controller input: hide keyboard keycaps on HUD buttons; the matching
+   touch or controller hints replace them. */
+body.input-touch .emote kbd,
+body.input-pad .emote kbd,
+body.input-touch .wp-actions kbd,
+body.input-pad .wp-actions kbd,
+body.input-touch .emote-item kbd,
+body.input-pad .emote-item kbd { display: none; }
+body.input-touch #btnEmotes,
+body.input-pad #btnEmotes { padding: 9px 13px; }
+.ec-touch, .ec-pad { display: none; }
+body.input-touch .ec-kbm,
+body.input-pad .ec-kbm { display: none; }
+body.input-touch .ec-touch,
+body.input-pad .ec-pad { display: inline; }
 
 /* Weapon panel */
 .panel.weapon-panel {
