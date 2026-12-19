@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v15';
+const VERSION = 'nightfall-v16';
 const CORE = [
   '/',
   '/index.html',
@@ -12,6 +12,7 @@ const CORE = [
   '/assets/map.glb',
   '/assets/chars/soldier_m.glb',
   '/assets/chars/soldier_f.glb',
+  '/assets/chars/miku.glb',
   '/assets/chars/zombie_a.glb',
   '/assets/chars/zombie_b.glb',
   '/assets/chars/zombie_c.glb',
