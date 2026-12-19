@@ -1174,6 +1174,94 @@ body.emote-menu-open #touchUI { visibility: hidden; pointer-events: none; }
 .touch-btn.active { background: rgba(255, 170, 80, 0.65); }
 .touch-btn.fire.active { background: rgba(255, 130, 60, 0.82); }
 
+/* Touch medkit button: clear medkit icon, MEDKIT label and count badge. */
+.touch-btn.medkit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 76px;
+  height: 76px;
+  padding: 0 0 3px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  background: linear-gradient(180deg, rgba(40, 48, 58, 0.9), rgba(16, 20, 26, 0.9));
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 90, 77, 0.35);
+}
+.touch-btn.medkit .tk-icon { display: block; width: 28px; height: 28px; color: #ffffff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); }
+.touch-btn.medkit .tk-icon svg { display: block; width: 100%; height: 100%; }
+.touch-btn.medkit .tk-label {
+  font-family: var(--mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: #fff3e2;
+}
+.touch-btn.medkit .tk-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 99px;
+  border: 2px solid rgba(16, 20, 26, 0.95);
+  background: #ff5a4d;
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.touch-btn.medkit .tk-progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+}
+.touch-btn.medkit.empty:not(.active) {
+  opacity: 0.74;
+  border-color: rgba(190, 198, 208, 0.62);
+  background: rgba(22, 25, 30, 0.84);
+  box-shadow: none;
+}
+.touch-btn.medkit.empty:not(.active) .tk-icon { color: #aeb6c0; filter: grayscale(1); opacity: 0.92; }
+.touch-btn.medkit.empty:not(.active) .tk-label { color: #b9c0c9; }
+.touch-btn.medkit.empty:not(.active) .tk-count { background: #5c646e; color: #e6e9ee; }
+.touch-btn.medkit.active {
+  border-color: #8dffb0;
+  background: linear-gradient(180deg, rgba(38, 96, 68, 0.94), rgba(16, 40, 28, 0.94));
+  box-shadow: 0 0 0 3px rgba(125, 255, 168, 0.35), 0 0 22px rgba(80, 230, 140, 0.45);
+}
+.touch-btn.medkit.active .tk-label { color: #d9ffe6; }
+.touch-btn.medkit.active .tk-progress { opacity: 1; animation: medkitHealBar 2.8s linear forwards; }
+@keyframes medkitHealBar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (max-height: 560px) {
+  .touch-btn.medkit { width: 62px; height: 62px; border-radius: 14px; }
+  .touch-btn.medkit .tk-icon { width: 24px; height: 24px; }
+}
+@media (max-height: 360px) {
+  .touch-btn.medkit { width: 54px; height: 54px; border-radius: 13px; padding-bottom: 2px; }
+  .touch-btn.medkit .tk-icon { width: 21px; height: 21px; }
+  .touch-btn.medkit .tk-label { font-size: 7px; letter-spacing: 0.05em; }
+  .touch-btn.medkit .tk-count { top: -5px; right: -5px; min-width: 18px; height: 18px; font-size: 10px; }
+  .touch-btn.medkit .tk-progress { left: 7px; right: 7px; bottom: 4px; }
+}
+
 /* Controller hint + touch controls hide while a gamepad is connected */
 .pad-hint {
   display: none;
@@ -1803,8 +1891,43 @@ body.settings-open #touchUI * { pointer-events: none !important; }
 /* Touch FIRE shows drag-aim hint while aiming */
 #touchFire.aiming { box-shadow: 0 0 0 3px rgba(255, 190, 106, 0.55), 0 0 22px rgba(255, 120, 47, 0.5); }
 
-/* Medkit button: dim when empty */
+/* Medkit button: dim when empty. Touch devices use the dedicated touch medkit button instead. */
 #btnMedkit.empty { opacity: 0.45; }
+body.input-touch #btnMedkit { display: none; }
+
+/* Narrow touch screens (phone portrait or very small landscape): keep the medkit
+   button clear of the joystick and the other touch buttons. */
+@media (max-width: 520px) {
+  .touch-actions { right: 14px; gap: 6px; }
+  .touch-row { gap: 6px; }
+  .touch-btn { width: 68px; height: 68px; }
+  .touch-btn.medium { width: 54px; height: 54px; }
+  .touch-btn.small { width: 46px; height: 46px; }
+  .touch-btn.medkit { width: 62px; height: 62px; border-radius: 14px; }
+  .touch-btn.medkit .tk-icon { width: 24px; height: 24px; }
+}
+@media (max-width: 360px) {
+  .touch-actions { right: 12px; }
+  .touch-row { gap: 5px; }
+  .touch-btn { width: 60px; height: 60px; }
+  .touch-btn.medium { width: 46px; height: 46px; }
+  .touch-btn.small { width: 40px; height: 40px; }
+  .touch-btn.medkit { width: 54px; height: 54px; border-radius: 13px; padding-bottom: 2px; }
+  .touch-btn.medkit .tk-icon { width: 21px; height: 21px; }
+  .touch-btn.medkit .tk-label { font-size: 7px; letter-spacing: 0.05em; }
+  .touch-btn.medkit .tk-count { top: -5px; right: -5px; min-width: 18px; height: 18px; font-size: 10px; }
+}
+@media (max-width: 340px) {
+  .touch-actions { right: 10px; gap: 5px; }
+  .touch-row { gap: 4px; }
+  .touch-btn { width: 54px; height: 54px; font-size: 10px; }
+  .touch-btn.medium { width: 42px; height: 42px; font-size: 9px; }
+  .touch-btn.small { width: 36px; height: 36px; font-size: 8px; }
+  .touch-btn.medkit { width: 48px; height: 48px; border-radius: 12px; }
+  .touch-btn.medkit .tk-icon { width: 19px; height: 19px; }
+  .touch-btn.medkit .tk-label { font-size: 6px; }
+  .touch-btn.medkit .tk-count { min-width: 16px; height: 16px; font-size: 9px; }
+}
 
 /* Short screens: keep the start menu compact so the controls and deploy button fit */
 @media (max-height: 900px) {

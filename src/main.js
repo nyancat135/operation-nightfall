@@ -110,6 +110,7 @@ const touchJump = $('#touchJump');
 const touchSprint = $('#touchSprint');
 const touchFireBtn = $('#touchFire');
 const touchAdsBtn = $('#touchAds');
+const touchMedkitBtn = $('#touchMedkit');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
 const btnMedkit = $('#btnMedkit');
@@ -6117,12 +6118,28 @@ function ensureMedkitFx() {
   medkitFx = g;
   return g;
 }
+let medkitUiKey = '';
 function updateMedkitButton() {
-  if (!btnMedkit) return;
-  const label = btnMedkit.querySelector('span');
-  if (label) label.textContent = `Medkit ×${medkitUses}`;
-  btnMedkit.classList.toggle('active', medkitT > 0);
-  btnMedkit.classList.toggle('empty', medkitUses <= 0);
+  const active = medkitT > 0;
+  const empty = medkitUses <= 0;
+  const key = `${medkitUses}|${active ? 1 : 0}|${empty ? 1 : 0}`;
+  if (key === medkitUiKey) return;
+  medkitUiKey = key;
+  if (btnMedkit) {
+    const label = btnMedkit.querySelector('span');
+    if (label) label.textContent = `Medkit ×${medkitUses}`;
+    btnMedkit.classList.toggle('active', active);
+    btnMedkit.classList.toggle('empty', empty);
+  }
+  if (touchMedkitBtn) {
+    const count = touchMedkitBtn.querySelector('.tk-count');
+    if (count) count.textContent = String(medkitUses);
+    const label = touchMedkitBtn.querySelector('.tk-label');
+    if (label) label.textContent = active ? 'HEALING' : 'MEDKIT';
+    touchMedkitBtn.classList.toggle('active', active);
+    touchMedkitBtn.classList.toggle('empty', empty);
+    touchMedkitBtn.setAttribute('aria-label', active ? 'Healing with medkit' : empty ? 'Medkit: none left' : `Use medkit (${medkitUses} left)`);
+  }
 }
 const ss = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b);
 const lerp = THREE.MathUtils.lerp;
@@ -7683,6 +7700,13 @@ if (btnMedkit) {
     btnMedkit.blur();
   });
 }
+if (touchMedkitBtn) {
+  touchMedkitBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    useMedkit();
+    touchMedkitBtn.blur();
+  });
+}
 if (emoteMenuEl) {
   emoteMenuEl.addEventListener('pointerdown', (e) => {
     if (e.target === emoteMenuEl) closeEmoteMenu();
@@ -8714,6 +8738,12 @@ window.__nightfall = {
       fxVisible: !!(medkitFx && medkitFx.visible), clip: currentClipName, emote: emote ? emote.name : null,
       hp: Math.round(player.hp), maxHp: player.maxHp, label: btnMedkit ? btnMedkit.textContent.trim() : '',
       active: !!(btnMedkit && btnMedkit.classList.contains('active')), empty: !!(btnMedkit && btnMedkit.classList.contains('empty')),
+      touch: touchMedkitBtn ? {
+        label: (touchMedkitBtn.querySelector('.tk-label') || {}).textContent || '',
+        count: (touchMedkitBtn.querySelector('.tk-count') || {}).textContent || '',
+        active: touchMedkitBtn.classList.contains('active'), empty: touchMedkitBtn.classList.contains('empty'),
+        aria: touchMedkitBtn.getAttribute('aria-label') || '',
+      } : null,
       view: view.first ? 'first' : 'third',
       fpVisible: !!(medkitFpRoot && medkitFpRoot.visible), tpVisible: !!(medkitTpRoot && medkitTpRoot.visible),
       fpLid: medkitFpRoot ? +medkitFpRoot.userData.parts.lid.rotation.x.toFixed(2) : 0,
