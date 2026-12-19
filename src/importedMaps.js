@@ -135,8 +135,9 @@ function buildCollisionMesh(id, grid) {
     }
   }
   // Collision floor so bullets/camera hit the ground even over open cells.
-  const floor = new THREE.BoxGeometry(56, 0.2, 56).toNonIndexed();
-  floor.translate(0, -0.1, 0);
+  const fw = nx * cell, fd = ny * cell;
+  const floor = new THREE.BoxGeometry(fw, 0.2, fd).toNonIndexed();
+  floor.translate(x0 + fw / 2, -0.1, -(y0 + fd / 2));
   geos.push(floor);
   const merged = mergeGeometries(geos, false);
   const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
@@ -173,37 +174,37 @@ const VISUAL = {
     name: 'Resoforge Arena', sub: 'RESOFORGE ARENA',
     enemyCount: 8,
     atmosphere: {
-      fog: { color: 0x141c28, density: 0.0072 },
+      fog: { color: 0x141c28, density: 0.0052 },
       sunIntensity: 0.86, sunColor: 0xb9caff, sunDir: [-0.38, 0.78, 0.36], skyExposure: 0.95, sky: 'night', ambient: 'dust', exposure: 1.19,
       hemi: { sky: 0x8fa3d8, ground: 0x2b2622, intensity: 0.8 }, fill: { color: 0x7fa8ff, intensity: 0.52 },
     },
-    flagR: 3.1,
+    flagR: 4.2,
     lights: [
-      { x: -6, y: 7.2, z: -17, color: 0xffc48a, intensity: 33, distance: 18 },
-      { x: 6, y: 7.2, z: -17, color: 0xffc48a, intensity: 33, distance: 18 },
-      { x: -6, y: 7.2, z: -9.5, color: 0xffd0a0, intensity: 32, distance: 18 },
-      { x: 6, y: 7.2, z: -9.5, color: 0xffd0a0, intensity: 32, distance: 18 },
-      { x: 0, y: 6.8, z: -3.5, color: 0x9fc8ff, intensity: 22, distance: 16 },
-      { x: 0, y: 6.8, z: -20, color: 0x9fc8ff, intensity: 20, distance: 15 },
+      { x: -12, y: 14.4, z: -34, color: 0xffc48a, intensity: 120, distance: 36 },
+      { x: 12, y: 14.4, z: -34, color: 0xffc48a, intensity: 120, distance: 36 },
+      { x: -12, y: 14.4, z: -19, color: 0xffd0a0, intensity: 115, distance: 36 },
+      { x: 12, y: 14.4, z: -19, color: 0xffd0a0, intensity: 115, distance: 36 },
+      { x: 0, y: 13.6, z: -7, color: 0x9fc8ff, intensity: 85, distance: 32 },
+      { x: 0, y: 13.6, z: -40, color: 0x9fc8ff, intensity: 80, distance: 30 },
     ],
     lampColor: 0xffd9a8,
-    viewOffset: { x: 0, z: -10.5 },
+    viewOffset: { x: 0, z: -21 },
   },
   industrial: {
     name: 'Industrial Zone', sub: 'INDUSTRIAL ZONE',
     enemyCount: 8,
     atmosphere: {
-      fog: { color: 0xb7c4d2, density: 0.0036 },
+      fog: { color: 0xb7c4d2, density: 0.0026 },
       sunIntensity: 3.55, sunColor: 0xffe3bd, sunDir: [-0.46, 0.64, 0.4], skyExposure: 1.04, sky: 'day', ambient: 'dust', exposure: 1.04,
       hemi: { sky: 0xb8d0ff, ground: 0x6c6254, intensity: 0.92 }, fill: { color: 0x9bb6ff, intensity: 0.48 },
     },
-    flagR: 3.9,
+    flagR: 5.0,
     lights: [
-      { x: 8, y: 5.4, z: 8, color: 0xffc37a, intensity: 13, distance: 15 },
-      { x: -12, y: 5.4, z: 2, color: 0xffc37a, intensity: 13, distance: 15 },
-      { x: 16, y: 5.4, z: -8, color: 0xffc37a, intensity: 12, distance: 14 },
-      { x: -8, y: 5.4, z: -12, color: 0xffc37a, intensity: 12, distance: 14 },
-      { x: 0, y: 5.4, z: 17, color: 0xffd090, intensity: 12, distance: 14 },
+      { x: 16, y: 10.8, z: 16, color: 0xffc37a, intensity: 52, distance: 30 },
+      { x: -24, y: 10.8, z: 4, color: 0xffc37a, intensity: 52, distance: 30 },
+      { x: 32, y: 10.8, z: -16, color: 0xffc37a, intensity: 48, distance: 28 },
+      { x: -16, y: 10.8, z: -24, color: 0xffc37a, intensity: 48, distance: 28 },
+      { x: 0, y: 10.8, z: 34, color: 0xffd090, intensity: 48, distance: 28 },
     ],
     lampColor: 0xffd7a0,
     viewOffset: { x: 0, z: 0 },
@@ -212,20 +213,20 @@ const VISUAL = {
     name: 'FPS TDM Arena', sub: 'FPS TDM ARENA',
     enemyCount: 8,
     atmosphere: {
-      fog: { color: 0xb9c7d4, density: 0.0028 },
+      fog: { color: 0xb9c7d4, density: 0.0020 },
       sunIntensity: 3.2, sunColor: 0xffe8c4, sunDir: [-0.42, 0.7, 0.34], skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.05,
       hemi: { sky: 0xbdd4f5, ground: 0x6a5c4e, intensity: 0.9 }, fill: { color: 0xa4baff, intensity: 0.42 },
     },
-    flagR: 3.4,
+    flagR: 4.4,
     lights: [
-      { x: -10.25, y: 5.6, z: 12.25, color: 0xffd29a, intensity: 14, distance: 15 },
-      { x: 10.25, y: 5.6, z: 12.25, color: 0xffd29a, intensity: 14, distance: 15 },
-      { x: -10.25, y: 5.6, z: -12.25, color: 0xffd29a, intensity: 14, distance: 15 },
-      { x: 10.25, y: 5.6, z: -12.25, color: 0xffd29a, intensity: 14, distance: 15 },
-      { x: 0, y: 6.4, z: 5.25, color: 0xffe0b0, intensity: 16, distance: 16 },
+      { x: -20.5, y: 11.2, z: 24.5, color: 0xffd29a, intensity: 56, distance: 30 },
+      { x: 20.5, y: 11.2, z: 24.5, color: 0xffd29a, intensity: 56, distance: 30 },
+      { x: -20.5, y: 11.2, z: -24.5, color: 0xffd29a, intensity: 56, distance: 30 },
+      { x: 20.5, y: 11.2, z: -24.5, color: 0xffd29a, intensity: 56, distance: 30 },
+      { x: 0, y: 12.8, z: 10.5, color: 0xffe0b0, intensity: 64, distance: 32 },
     ],
     lampColor: 0xffd9a8,
-    viewOffset: { x: 0, z: 20.25 },
+    viewOffset: { x: 0, z: 40.5 },
   },
 };
 
@@ -253,7 +254,7 @@ export function buildImportedMap(id) {
   const baseMat = id === 'industrial'
     ? new THREE.MeshStandardMaterial({ color: 0x263646, roughness: 0.16, metalness: 0.55, envMapIntensity: 1.1 })
     : new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.94, metalness: 0.05 });
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), baseMat);
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), baseMat);
   base.rotation.x = -Math.PI / 2;
   base.position.y = id === 'industrial' ? -2.4 : -0.08;
   base.receiveShadow = true;
@@ -265,8 +266,8 @@ export function buildImportedMap(id) {
     color: 0xfff0d8, roughness: 0.35, emissive: style.lampColor, emissiveIntensity: 2.8,
   });
   for (const l of style.lights) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(id === 'resoforge' ? 0.17 : 0.13, 10, 8), lampMat);
-    lamp.position.set(l.x, l.y + (id === 'resoforge' ? 0.25 : -0.35), l.z);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(id === 'resoforge' ? 0.26 : 0.2, 10, 8), lampMat);
+    lamp.position.set(l.x, l.y + (id === 'resoforge' ? 0.3 : -0.45), l.z);
     group.add(lamp);
   }
 

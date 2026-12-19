@@ -2,7 +2,7 @@
 """Voxelise imported Sketchfab glTF maps into Operation Nightfall collision grids.
 
 World transform per map: world = (raw - centerXZ) * scale, y = (rawY - groundY) * scale.
-Grid: 56 x 56 m (half 28), 0.5 m cells, top heights clipped to 3 m, 1 m border walls are
+Grid: 112 x 112 m (half 56), 0.5 m cells, top heights clipped to 3 m, 1 m border walls are
 added by the game's setupGrid(). Cells with no floor geometry are blocked so the player
 cannot walk off a floating island.
 """
@@ -14,8 +14,13 @@ PROJECT = ROOT if os.path.basename(ROOT) == 'nightfall_web' else os.path.join(RO
 MODELS = os.path.join(ROOT, 'models_raw')
 if not os.path.isdir(MODELS):
     MODELS = os.path.join(ROOT, '..', 'models_raw')
-HALF = 28.0
+HALF = 56.0
 CELL = 0.5
+# Walkability thresholds are doubled with the 2x world scale so ramps and
+# raised floors stay walkable at the new size.
+VOX_STEP = 0.70
+VOX_FLOOR_MIN = -0.70
+VOX_FLOOR_MAX = 2.40
 NX = NY = int(HALF * 2 / CELL)
 
 
@@ -110,7 +115,7 @@ def voxelise(tris, scale, center_x, center_z, ground_y):
                     continue
                 y = u * a[1] + v * b[1] + ww * c[1]
                 i = iz * NX + ix
-                if y >= -0.35 and y <= 1.2:
+                if y >= VOX_FLOOR_MIN and y <= VOX_FLOOR_MAX:
                     floor[i] = True
                 if y > top[i]:
                     top[i] = y
@@ -119,7 +124,7 @@ def voxelise(tris, scale, center_x, center_z, ground_y):
     for i in range(NX * NY):
         if not floor[i]:
             blocked[i] = True
-        elif top[i] > 0.35:
+        elif top[i] > VOX_STEP:
             blocked[i] = True
             top_clip[i] = min(3.0, top[i])
     # 1 m border ring, as the game adds
@@ -192,6 +197,33 @@ def cell_xy(ix, iz):
 
 def cell_of(x, z):
     return int((x + HALF) / CELL), int((z + HALF) / CELL)
+
+
+def snap_point(clear, comp, main_id, x, z, max_r=48):
+    """Return (x, z, moved): snap a point to the nearest cell in the main walkable component."""
+    ix, iz = cell_of(x, z)
+    if 0 <= ix < NX and 0 <= iz < NY:
+        i = iz * NX + ix
+        if clear[i] and comp[i] == main_id:
+            return x, z, False
+    best = None
+    for r in range(1, max_r + 1):
+        for dz in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if max(abs(dx), abs(dz)) != r:
+                    continue
+                jx, jz = ix + dx, iz + dz
+                if jx < 0 or jz < 0 or jx >= NX or jz >= NY:
+                    continue
+                j = jz * NX + jx
+                if clear[j] and comp[j] == main_id:
+                    px, pz = cell_xy(jx, jz)
+                    d = (px - x) ** 2 + (pz - z) ** 2
+                    if best is None or d < best[0]:
+                        best = (d, px, pz)
+        if best is not None:
+            return best[1], best[2], True
+    return x, z, False
 
 
 def bfs_dist(clear, comp, main_id, sx, sz):
@@ -271,6 +303,37 @@ GAMEPLAY = {
     ),
 }
 
+# World scale-up for the v27 map size fix: every imported map is twice as large
+# as before, with its collision grid, spawns, flags, pickups and patrols doubled.
+WORLD_SCALE = 2.0
+
+
+def _scale_map(gp):
+    k = WORLD_SCALE
+    gp['scale'] *= k
+    def pt(x, z):
+        return x * k, z * k
+    gp['spawn'] = dict(x=gp['spawn']['x'] * k, z=gp['spawn']['z'] * k)
+    for s in gp['enemySpawns']:
+        s['x'] *= k; s['z'] *= k
+        s['patrol'] = [[p[0] * k, p[1] * k] for p in s['patrol']]
+    gp['blueSpawns'] = [[p[0] * k, p[1] * k] for p in gp['blueSpawns']]
+    gp['redSpawns'] = [[p[0] * k, p[1] * k] for p in gp['redSpawns']]
+    for f in gp['flags']:
+        f['x'] *= k; f['z'] *= k
+    for p in gp['pickups']:
+        p['x'] *= k; p['z'] *= k
+    return gp
+
+
+for _gp in GAMEPLAY.values():
+    _scale_map(_gp)
+# Resoforge's playable hall lies on the -Z side of its raw map, so the player
+# spawns at the south end looking north (+Z) across the enlarged warehouse.
+GAMEPLAY['resoforge']['spawn']['yaw'] = math.pi
+# Slight step forward so the third-person camera sits inside the hall, not in the south wall.
+GAMEPLAY['resoforge']['spawn']['z'] = -35.0
+
 SOURCES = {
     'resoforge': 'models_raw/map-resoforge/scene.gltf',
     'industrial': 'models_raw/industrial-zone/scene.gltf',
@@ -294,18 +357,31 @@ def main():
             i = iz * NX + ix
             return clear[i] and comp[i] == main_id
         bad = []
-        pts = [('spawn', gp['spawn']['x'], gp['spawn']['z'])]
+        moved = []
+
+        def snap_xy(label, x, z):
+            nx_, nz_, ch = snap_point(clear, comp, main_id, x, z)
+            if ch:
+                moved.append((label, round(x, 2), round(z, 2), round(nx_, 2), round(nz_, 2)))
+            if not is_clear(nx_, nz_):
+                bad.append((label, nx_, nz_))
+            return nx_, nz_
+
+        gp['spawn']['x'], gp['spawn']['z'] = snap_xy('spawn', gp['spawn']['x'], gp['spawn']['z'])
         for i, s in enumerate(gp['enemySpawns']):
-            pts.append((f'enemy{i}', s['x'], s['z']))
+            s['x'], s['z'] = snap_xy(f'enemy{i}', s['x'], s['z'])
             for j, p in enumerate(s['patrol']):
-                pts.append((f'enemy{i}.patrol{j}', p[0], p[1]))
-        for i, p in enumerate(gp['blueSpawns']): pts.append((f'blue{i}', p[0], p[1]))
-        for i, p in enumerate(gp['redSpawns']): pts.append((f'red{i}', p[0], p[1]))
-        for f in gp['flags']: pts.append((f'flag{f["id"]}', f['x'], f['z']))
-        for i, p in enumerate(gp['pickups']): pts.append((f'pickup{i}', p['x'], p['z']))
-        for label, x, z in pts:
-            if not is_clear(x, z):
-                bad.append((label, x, z))
+                p[0], p[1] = snap_xy(f'enemy{i}.patrol{j}', p[0], p[1])
+        for i, p in enumerate(gp['blueSpawns']):
+            p[0], p[1] = snap_xy(f'blue{i}', p[0], p[1])
+        for i, p in enumerate(gp['redSpawns']):
+            p[0], p[1] = snap_xy(f'red{i}', p[0], p[1])
+        for f in gp['flags']:
+            f['x'], f['z'] = snap_xy(f'flag{f["id"]}', f['x'], f['z'])
+        for i, p in enumerate(gp['pickups']):
+            p['x'], p['z'] = snap_xy(f'pickup{i}', p['x'], p['z'])
+        if moved:
+            print('snapped points on', name, moved)
         if bad:
             print('WARNING not clear on', name, bad)
         # flip Z so grid rows follow the game's -z convention
@@ -325,7 +401,7 @@ def main():
         return json.dumps(v, separators=(',', ':'))
 
     js = "// Generated by tools/build_imported_maps.py from the Sketchfab glTF maps. Do not edit by hand.\n"
-    js += "// Grid rows follow the game convention: y0 = -28 maps to +z = 28 (row index grows as z drops).\n"
+    js += "// Grid rows follow the game convention: y0 = -56 maps to +z = 56 (row index grows as z drops).\n"
     js += "export const IMPORTED_MAP_IDS = ['resoforge', 'industrial', 'tdm'];\n"
     js += "export const IMPORTED_MAPS = {\n"
     for name, d in out:
@@ -345,6 +421,7 @@ def main():
             'version': 2, 'cell': CELL, 'x0': -HALF, 'y0': -HALF, 'nx': NX, 'ny': NY,
             'ground': [0] * (NX * NY),
             'spawn': [gp2['spawn']['x'], 0, -gp2['spawn']['z']],
+            'spawnYaw': gp2['spawn'].get('yaw', 0.0),
             'bounds': [-HALF, HALF, -HALF, HALF],
             'top': d['top_eng'], 'blocked': d['blocked_eng'],
         }
