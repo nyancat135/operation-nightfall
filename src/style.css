@@ -1800,8 +1800,7 @@ body.settings-open #touchUI * { pointer-events: none !important; }
   .mode-card { padding: 5px 7px; align-items: center; }
 }
 
-/* Zombie modes: Sector 7 card is unavailable, touch FIRE shows drag-aim hint */
-body.mode-zombie .map-card[data-map="compound"] { opacity: 0.32; filter: grayscale(0.8); }
+/* Touch FIRE shows drag-aim hint while aiming */
 #touchFire.aiming { box-shadow: 0 0 0 3px rgba(255, 190, 106, 0.55), 0 0 22px rgba(255, 120, 47, 0.5); }
 
 /* Medkit button: dim when empty */

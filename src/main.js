@@ -2701,13 +2701,13 @@ function modeNoteText() {
   if (gameMode === 'classic') return '';
   if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
   if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only, first to 5 kills wins. Works on all 8 maps.';
-  if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and any Sandbox bots you set in the setup panel count too. Uses Sandbox Yard.';
+  if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and on Sandbox Yard your sandbox bots and settings apply. Works on every map.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
   if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
   else if (gameMode === 'nightmare') tail = 'Every round adds more and stronger zombies. They hit hard, so keep moving and aim for heads.';
   else tail = 'Each round adds more and slightly stronger zombies. Round 1 is easy, then it builds up.';
-  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Sector 7 has no room for a horde, so zombie modes switch to Sandbox Yard.`;
+  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Zombie modes work on all 8 maps.`;
 }
 function updateModeUi() {
   for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
@@ -2844,7 +2844,7 @@ function setupSandbox(m) {
   else updateWeaponModels();
   spawnSandboxDummies();
   if (isZombieMode()) {
-    if (gameMode === 'gungame') setupGunGame(m);
+    if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
     else setupZombieMode();
     return;
   }
@@ -2919,10 +2919,93 @@ function shuffleSpawns(spawns) {
   return list;
 }
 
+// Remove every combat effect from the old match: tracers, bullet holes, sparks,
+// shell casings, smoke puffs, muzzle flash and pending multiplayer shots.
+function clearCombatEffects() {
+  for (const tr of tracers) {
+    tr.t = 0;
+    tr.mesh.visible = false;
+    if (tr.mesh.material) tr.mesh.material.opacity = 0;
+  }
+  for (const d of decals) d.visible = false;
+  for (const s of sparks) {
+    s.life = 0;
+    s.mesh.visible = false;
+    if (s.mesh.material) s.mesh.material.opacity = 0;
+  }
+  for (const s of shells) {
+    s.life = 0;
+    s.mesh.visible = false;
+  }
+  for (const p of puffs) {
+    p.life = 0;
+    p.sprite.visible = false;
+    if (p.sprite.material) p.sprite.material.opacity = 0;
+  }
+  decalIdx = 0; sparkIdx = 0; shellIdx = 0; puffIdx = 0;
+  if (activeFlash) { activeFlash.visible = false; activeFlash = null; }
+  flashT = 0;
+  if (muzzleLight) muzzleLight.intensity = 0;
+  if (mp && Array.isArray(mp.pellets)) mp.pellets.length = 0;
+  hitMarkerT = 0;
+  if (hitMarkerEl) hitMarkerEl.classList.remove('on', 'head', 'kill');
+}
+
+// Reset every value that belongs to one match. Called at the start of loadMap so
+// no score, wave, timer, weapon or overlay from the old mode can leak into the new one.
+function resetMatchState() {
+  clearCombatEffects();
+  hideGunGameWin();
+  ggWinOpen = false;
+  document.body.classList.remove('gg-won');
+  resetScore();
+  resetGunGameRun();
+  rangeScore = 0;
+  rangeHits = 0;
+  rangeShots = 0;
+  sandboxKills = 0;
+  sandboxDeaths = 0;
+  sandboxDummyKills = 0;
+  sandboxTotal = 0;
+  zombieKills = 0;
+  zombieSerial = 0;
+  zombieModelSerial = 0;
+  wave = 0; waveTotal = 0; waveSpawned = 0; waveKilled = 0;
+  waveHp = 70; waveDmg = 7; waveSpeed = 1.15; waveMaxAlive = 5;
+  waveBreak = 0; waveSpawnT = 0; waveActive = false;
+  endlessT = 0; endlessNext = 0;
+  hits = 0;
+  scorePopT = 0;
+  damageFlash = 0;
+  emote = null;
+  if (emoteMenuOpen) closeEmoteMenu(false);
+  // Fresh loadout: M4A1 with full ammo. Mode setup can pick a different start gun.
+  for (let i = 0; i < ALL_WEAPON_DEFS.length; i++) {
+    const d = ALL_WEAPON_DEFS[i];
+    if (!ammo[i]) continue;
+    ammo[i].mag = d.magSize || 0;
+    ammo[i].reserve = d.reserve || 0;
+  }
+  weapon.index = 0;
+  weapon.reloading = 0;
+  weapon.autoReloadAt = 0;
+  weapon.cooldown = 0;
+  weapon.drawT = 0;
+  weapon.ads = 0;
+  weapon.kick = 0;
+  weapon.swing = 0;
+  weapon.burst = 0;
+  weapon.cycle = 0;
+  weapon.drawn = true;
+  updateWeaponModels();
+}
+
 function clearMapContent() {
   mpClearRemote();
   bfClear();
   removeSupplyDrop();
+  clearCombatEffects();
+  currentMapSpawns = [];
   if (mapRoot && mapRoot.parent) mapRoot.parent.remove(mapRoot);
   if (enemyRoot) { scene.remove(enemyRoot); enemyRoot = null; }
   for (const e of enemies) {
@@ -2946,21 +3029,11 @@ function clearMapContent() {
 
 function loadMap(id) {
   if (gameMode === 'battlefield') { id = 'battlefield'; selectedMapId = 'battlefield'; }
-  if (isZombieMode() && (!isMapId(id) || id === 'compound')) { id = 'sandbox'; selectedMapId = 'sandbox'; }
-  if (gameMode !== 'gungame') {
-    resetGunGameRun();
-    if (weapon.index >= WEAPON_DEFS.length) {
-      weapon.index = 0;
-      weapon.reloading = 0;
-      weapon.drawn = true;
-    }
-  }
+  if (!isMapId(id)) id = 'compound';
+  // Fully clear the old match first: enemies, pickups, effects, score, waves and timers.
+  resetMatchState();
   clearMapContent();
-  currentMapId = isMapId(id) ? id : 'compound';
-  rangeScore = 0;
-  rangeHits = 0;
-  rangeShots = 0;
-  resetScore();
+  currentMapId = id;
   if (currentMapId === 'compound') {
     const a = map1Assets;
     mapRoot = a.mapGltf.scene;
@@ -2971,6 +3044,11 @@ function loadMap(id) {
     setupGrid(a.gridData);
     setupTargets();
     setupRange();
+    if (isZombieMode()) {
+      currentMapSpawns = buildZombieSpawns([]);
+      if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
+      else setupZombieMode();
+    }
   } else {
     const m = currentMapId === 'outpost' ? ensureMap2() : ensureExtraMap(currentMapId);
     mapRoot = m.group;
@@ -2982,21 +3060,36 @@ function loadMap(id) {
       scene.add(pl);
       mapLights.push(pl);
     }
-    currentMapSpawns = m.enemySpawns || [];
     setupGrid(m.grid);
+    // Zombie modes only use spawn points inside the map border and on free ground.
+    // Battlefield has no enemySpawns; use its team base spawns and scanned free spots.
+    if (isZombieMode()) {
+      const pref = [...(m.enemySpawns || []), ...(m.blueSpawns || []), ...(m.redSpawns || [])];
+      currentMapSpawns = buildZombieSpawns(pref);
+    } else {
+      currentMapSpawns = (m.enemySpawns || []).map((s) => ({ ...s, patrol: (s.patrol || [[s.x, s.z]]).map((p) => [...p]) }));
+    }
     if (gameMode === 'multiplayer') {
       // 1v1: no bots, no flags, no pickups. Just the map and the two players.
       applyMapAtmosphere(m);
     } else if (currentMapId === 'battlefield') {
       applyMapAtmosphere(m);
-      setupBattlefield(m);
+      if (isZombieMode()) {
+        if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
+        else setupZombieMode();
+      } else if (gameMode === 'battlefield') {
+        setupBattlefield(m);
+      } else if (currentMapSpawns.length) {
+        setupEnemies(currentMapSpawns.slice(0, 6));
+      }
     } else if (currentMapId === 'sandbox') {
       applyMapAtmosphere(sandboxAtmosphere());
       setupSandbox(m);
     } else {
       applyMapAtmosphere(m);
       if (isZombieMode()) {
-        setupZombieMode();
+        if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
+        else setupZombieMode();
       } else {
         const count = m.enemyCount || 6;
         let spawns = m.enemySpawns || [];
@@ -3335,6 +3428,8 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, tea
 }
 
 function setupEnemies(spawns, sandboxMode = false) {
+  if (enemyRoot && enemyRoot.parent) enemyRoot.parent.remove(enemyRoot);
+  enemies.length = 0;
   enemyRoot = new THREE.Group();
   enemyRoot.name = 'Enemies';
   scene.add(enemyRoot);
@@ -3580,8 +3675,89 @@ function applyZombieStats(e, hp, dmg, speed) {
   e.sandbox = false;
 }
 
+// A zombie spawn point must be inside the map border, away from the player spawn,
+// on free ground (not inside a wall, prop or on top of a crate).
+function zombieSpawnOk(x, z) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  const c = getMapClamp();
+  if (!c) return false;
+  const m = 0.7;
+  if (x < c.minX + m || x > c.maxX - m || z < c.minZ + m || z > c.maxZ - m) return false;
+  if (Math.hypot(x - spawn.x, z - spawn.z) < 4.5) return false;
+  const gy = groundHeight(x, z);
+  if (!isFreeAt(x, z, 0.45, gy + 0.05)) return false;
+  if (supportHeight(x, z, gy + 0.5) > gy + 0.35) return false;
+  return true;
+}
+
+function scanZombieSpawns() {
+  const c = getMapClamp();
+  if (!c) return [];
+  const pts = [];
+  const step = 3.0;
+  const startX = Math.ceil((c.minX + 1.5) / step) * step;
+  const startZ = Math.ceil((c.minZ + 1.5) / step) * step;
+  for (let z = startZ; z <= c.maxZ - 1.5; z += step) {
+    for (let x = startX; x <= c.maxX - 1.5; x += step) {
+      if (!zombieSpawnOk(x, z)) continue;
+      if (pts.some((p) => Math.hypot(p.x - x, p.z - z) < 2.4)) continue;
+      pts.push({ x, z, patrol: [[x, z]] });
+      if (pts.length >= 24) return pts;
+    }
+  }
+  return pts;
+}
+
+// Build a safe spawn list for a zombie mode on any map. Keep preferred map
+// spawns that are valid, then fill with scanned free points if needed.
+function buildZombieSpawns(preferred) {
+  const list = [];
+  const add = (x, z) => {
+    if (!zombieSpawnOk(x, z)) return false;
+    if (list.some((p) => Math.hypot(p.x - x, p.z - z) < 1.6)) return false;
+    list.push({ x, z, patrol: [[x, z]] });
+    return true;
+  };
+  for (const p of preferred || []) {
+    if (Array.isArray(p)) add(p[0], p[1]);
+    else if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) add(p.x, p.z);
+  }
+  if (list.length < 6) {
+    for (const p of scanZombieSpawns()) {
+      if (list.length >= 20) break;
+      if (list.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.9)) continue;
+      list.push(p);
+    }
+  }
+  if (!list.length) {
+    for (let rad = 4.5; rad <= 18; rad += 1.5) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const x = spawn.x + Math.cos(a) * rad;
+        const z = spawn.z + Math.sin(a) * rad;
+        if (zombieSpawnOk(x, z)) {
+          list.push({ x, z, patrol: [[x, z]] });
+          if (list.length >= 6) break;
+        }
+      }
+      if (list.length >= 6) break;
+    }
+  }
+  if (!list.length) {
+    const c = getMapClamp();
+    if (c) {
+      const x = Math.max(c.minX + 1, Math.min(c.maxX - 1, spawn.x + 5));
+      const z = Math.max(c.minZ + 1, Math.min(c.maxZ - 1, spawn.z));
+      list.push({ x, z, patrol: [[x, z]] });
+    } else {
+      list.push({ x: 5, z: 0, patrol: [[5, 0]] });
+    }
+  }
+  return list;
+}
+
 function pickZombieSpawn(existing) {
-  const list = currentMapSpawns.length ? currentMapSpawns : [{ x: 0, z: 0, patrol: [[0, 0]] }];
+  const list = currentMapSpawns.length ? currentMapSpawns : buildZombieSpawns([]);
   for (let tries = 0; tries < list.length; tries++) {
     const s = list[(zombieSerial + tries) % list.length];
     const farFromPlayer = Math.hypot(s.x - player.pos.x, s.z - player.pos.z) > 6.5;
@@ -3630,6 +3806,7 @@ function spawnZombieAtNext(stats) {
 }
 
 function setupZombieMode() {
+  if (enemyRoot && enemyRoot.parent) enemyRoot.parent.remove(enemyRoot);
   enemyRoot = new THREE.Group();
   enemyRoot.name = 'Enemies';
   scene.add(enemyRoot);
@@ -3900,7 +4077,7 @@ function updateEnemies(dt) {
 }
 
 function applyPlayerDamage(dmg) {
-  if (!started || player.downT > 0 || !mapInfo(currentMapId).hostile) return;
+  if (!started || player.downT > 0 || (!mapInfo(currentMapId).hostile && !isZombieMode())) return;
   player.hp = Math.max(0, player.hp - dmg);
   player.lastDamage = elapsed;
   damageFlash = 1;
@@ -5627,15 +5804,14 @@ function prepareSingleplayerMenu() {
   if (gameMode === 'multiplayer' || !GAME_MODES[gameMode]) gameMode = lastSpMode || 'classic';
   if (gameMode === 'multiplayer') gameMode = 'classic';
   if (gameMode === 'battlefield') selectedMapId = 'battlefield';
-  else if (selectedMapId === 'battlefield') selectedMapId = isZombieMode() ? 'sandbox' : 'compound';
-  if (isZombieMode() && selectedMapId === 'compound') selectedMapId = 'sandbox';
-  if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+  else if (selectedMapId === 'battlefield' && !isZombieMode()) selectedMapId = 'compound';
+  if (assetsReady) loadMap(selectedMapId);
 }
 
 // Multiplayer screen: pick a map, then create or join a room. No bots and no mode picker.
 function prepareMultiplayerMenu() {
   gameMode = 'multiplayer';
-  if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+  if (assetsReady) loadMap(selectedMapId);
 }
 
 function updateCharUi() {
@@ -7460,22 +7636,14 @@ enterBtn.addEventListener('click', () => {
   if (!assetsReady || started || gameMode === 'multiplayer') return;
   if (gameMode === 'battlefield') {
     selectedMapId = 'battlefield';
-    if (currentMapId !== 'battlefield') loadMap('battlefield');
-  } else {
-    if (isZombieMode() && selectedMapId === 'compound') {
-      selectedMapId = 'sandbox';
-      loadMap('sandbox');
-    }
-    if (settings.randomize) {
-      const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && (!isZombieMode() || m !== 'compound'));
-      const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
-      selectedMapId = pick;
-      if (pick !== currentMapId) loadMap(pick);
-      updateMapUi();
-    } else if (selectedMapId !== currentMapId) {
-      loadMap(selectedMapId);
-    }
+  } else if (settings.randomize) {
+    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield');
+    const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
+    selectedMapId = pick;
   }
+  // Always build the match fresh, even when mode and map did not change.
+  loadMap(selectedMapId);
+  updateMapUi();
   if (player.downT > 0) { player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer(); }
   started = true;
   initAudio();
@@ -7510,22 +7678,18 @@ for (const c of mapCards) {
       applySettings();
     }
     const id = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
-    if (id === 'battlefield' && gameMode !== 'multiplayer') {
-      // The Battlefield map always runs the Battlefield mode.
+    if (id === 'battlefield' && gameMode !== 'multiplayer' && !isZombieMode()) {
+      // The Battlefield map runs the Battlefield mode unless a zombie mode is active.
       gameMode = 'battlefield';
       saveGameMode();
       selectedMapId = 'battlefield';
-      if (currentMapId !== 'battlefield') loadMap('battlefield');
+      loadMap('battlefield');
       updateMapUi();
       return;
     }
     if (gameMode === 'battlefield' && id !== 'battlefield') { gameMode = 'classic'; saveGameMode(); }
-    if (isZombieMode() && id === 'compound') {
-      showToast('Sector 7 has no room for a horde. Zombie modes use Sandbox Yard.', 2400);
-      return;
-    }
     selectedMapId = id;
-    if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+    loadMap(selectedMapId);
     updateMapUi();
   });
 }
@@ -7536,9 +7700,8 @@ for (const c of modeCards) {
     gameMode = c.dataset.mode;
     saveGameMode();
     if (gameMode === 'battlefield') selectedMapId = 'battlefield';
-    else if (selectedMapId === 'battlefield') selectedMapId = isZombieMode() ? 'sandbox' : 'compound';
-    if (isZombieMode() && selectedMapId === 'compound') selectedMapId = 'sandbox';
-    if (selectedMapId !== currentMapId) loadMap(selectedMapId);
+    else if (selectedMapId === 'battlefield' && !isZombieMode()) selectedMapId = 'compound';
+    loadMap(selectedMapId);
     updateMapUi();
     c.blur();
   });
@@ -8372,6 +8535,20 @@ window.__nightfall = {
     return true;
   },
   getMode() { return gameMode; },
+  getMatchState() {
+    return {
+      mode: gameMode, map: currentMapId, started, score, wave, waveActive, waveBreak: +waveBreak.toFixed(2), waveTotal, waveSpawned, waveKilled,
+      enemyCount: enemies.length, bots: enemies.filter((e) => !e.zombie).length, zombies: enemies.filter((e) => e.zombie).length,
+      aliveBots: enemies.filter((e) => !e.zombie && !e.dead).length, aliveZombies: enemies.filter((e) => e.zombie && !e.dead).length,
+      spawns: currentMapSpawns.map((s) => ({ x: +s.x.toFixed(2), z: +s.z.toFixed(2) })),
+      effectRoots: { tracers: tracers.filter((t) => t.t > 0).length, decals: decals.filter((d) => d.visible).length, sparks: sparks.filter((s) => s.life > 0).length, shells: shells.filter((s) => s.life > 0).length, puffs: puffs.filter((p) => p.life > 0).length },
+      supplyActive: !!(supply && supply.active), bfActive: bf.active, bfPickups: bf.pickups.length, bfFlags: bf.flags.length,
+      bfObjectsInScene: !!(bf.root && bf.root.parent), ggIdx: gg.idx, ggKills: gg.kills, ggWon: gg.won,
+      endlessT: +endlessT.toFixed(2), zombieKills, weaponIndex: weapon.index, weaponName: weapon.def.name, drawn: weapon.drawn, ammoMag: ammo[weapon.index]?.mag, ammoReserve: ammo[weapon.index]?.reserve,
+      hits, scorePopT: +scorePopT.toFixed(2), medkitT: +medkitT.toFixed(2), downT: +player.downT.toFixed(2), hp: Math.round(player.hp),
+      enemyGroups: scene.children.filter((o) => o.name === 'Enemies').length,
+    };
+  },
   getModeState() {
     return {
       mode: gameMode, zombie: isZombieMode(), map: currentMapId,
