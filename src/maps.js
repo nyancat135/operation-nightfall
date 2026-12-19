@@ -8,7 +8,7 @@ import { applyNamedPbr } from './textures.js';
 /* the same shape as the Dune Outpost (group, collision, grid, lights). */
 /* ------------------------------------------------------------------ */
 
-export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox', 'battlefield', 'mikulandia'];
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'gungame', 'sandbox', 'battlefield', 'mikulandia'];
 
 const CELL = 0.25;
 const X0 = -28;
@@ -2540,6 +2540,197 @@ function buildMikuLandia() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Gun Game Arena: neon colosseum built for the 40-gun ladder.         */
+/* Central score monument, ring of cover, numbered gun gates, tiers   */
+/* and floodlights around an open circular fighting floor.            */
+/* ------------------------------------------------------------------ */
+function buildGunGameArena() {
+  const k = makeKit({
+    floor: new THREE.MeshStandardMaterial({ color: 0x1a222e, roughness: 0.86 }),
+    floorAlt: new THREE.MeshStandardMaterial({ color: 0x263342, roughness: 0.82 }),
+    floorGold: new THREE.MeshStandardMaterial({ color: 0x3d3423, roughness: 0.8 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0x2a3546, roughness: 0.86 }),
+    wallDark: new THREE.MeshStandardMaterial({ color: 0x121821, roughness: 0.88 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x8e9bab, roughness: 0.38, metalness: 0.78 }),
+    metalDark: new THREE.MeshStandardMaterial({ color: 0x222a36, roughness: 0.42, metalness: 0.82 }),
+    accent: new THREE.MeshStandardMaterial({ color: 0xffb65a, roughness: 0.45, metalness: 0.2, emissive: 0xff8a20, emissiveIntensity: 2.2 }),
+    accentCool: new THREE.MeshStandardMaterial({ color: 0x7fe8ff, roughness: 0.45, metalness: 0.2, emissive: 0x2bb8ff, emissiveIntensity: 2.2 }),
+    crate: new THREE.MeshStandardMaterial({ color: 0x43546e, roughness: 0.82 }),
+    crateDark: new THREE.MeshStandardMaterial({ color: 0x222d3e, roughness: 0.86 }),
+    tier: new THREE.MeshStandardMaterial({ color: 0x4a4132, roughness: 0.86 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xfff0d0, roughness: 0.4, emissive: 0xffdca0, emissiveIntensity: 2.8 }),
+    sky: new THREE.MeshStandardMaterial({ color: 0x1b2436, roughness: 1.0 }),
+    skyDark: new THREE.MeshStandardMaterial({ color: 0x0d131d, roughness: 1.0 }),
+  });
+  const { box, boxR, cyl, cone, plane, disk, solid, addSign, crate, barrier, sphere, disc } = k;
+
+  // ---- Open circular floor with gold rings and lane markings ----
+  plane('floor', 0, 0, 0, 60, 60);
+  disc('floorAlt', 0, 0.012, 0, 18, 48);
+  disc('floorGold', 0, 0.02, 0, 13.5, 40);
+  disc('floorAlt', 0, 0.026, 0, 12.6, 40);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    boxR('accent', Math.sin(a) * 16.5, 0.03, Math.cos(a) * 16.5, 0.35, 0.02, 5.2, a, 0, 0);
+  }
+  // Spawn apron.
+  box('floorGold', 0, 0.035, 22, 7.5, 0.02, 3.4);
+  box('accent', -3.9, 0.04, 22, 0.18, 0.03, 3.5);
+  box('accent', 3.9, 0.04, 22, 0.18, 0.03, 3.5);
+
+  // ---- Perimeter walls with neon bands and corner pylons ----
+  const W = 26.2;
+  solid('wall', 0, -W, 53.2, 0.8, 2.8);
+  solid('wall', 0, W, 53.2, 0.8, 2.8);
+  solid('wall', -W, 0, 0.8, 53.2, 2.8);
+  solid('wall', W, 0, 0.8, 53.2, 2.8);
+  for (const s of [-1, 1]) {
+    box('wallDark', 0, 0.45, s * (W - 0.43), 52.6, 0.9, 0.08);
+    box('accent', 0, 1.55, s * (W - 0.43), 52.6, 0.12, 0.06);
+    box('accentCool', 0, 2.2, s * (W - 0.43), 52.6, 0.08, 0.06);
+    box('wallDark', 0, 2.84, s * W, 53.4, 0.16, 0.98);
+    box('wallDark', s * (W - 0.43), 0.45, 0, 0.08, 0.9, 52.6);
+    box('accent', s * (W - 0.43), 1.55, 0, 0.06, 0.12, 52.6);
+    box('accentCool', s * (W - 0.43), 2.2, 0, 0.06, 0.08, 52.6);
+    box('wallDark', s * W, 2.84, 0, 0.98, 0.16, 53.4);
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      solid('wall', sx * 24, sz * 24, 3.0, 3.0, 4.2);
+      box('metalDark', sx * 24, 4.3, sz * 24, 3.4, 0.22, 3.4);
+      box('accent', sx * 24, 4.48, sz * 24, 2.0, 0.16, 2.0);
+      cone('metalDark', sx * 24, 5.1, sz * 24, 1.8, 1.3, 4);
+      box('lamp', sx * 24, 3.4, sz * 23.42, 0.5, 0.9, 0.1);
+    }
+  }
+  // Wall-mounted coloured panels.
+  for (let i = -5; i <= 5; i++) {
+    if (i === 0) continue;
+    const mat = i % 2 ? 'accent' : 'accentCool';
+    box(mat, i * 4.2, 1.1, -W + 0.42, 0.3, 1.0, 0.05);
+    box(mat, i * 4.2, 1.1, W - 0.42, 0.3, 1.0, 0.05);
+    box(mat, -W + 0.42, 1.1, i * 4.2, 0.05, 1.0, 0.3);
+    box(mat, W - 0.42, 1.1, i * 4.2, 0.05, 1.0, 0.3);
+  }
+
+  // ---- Central score monument: "40 GUNS" tower ----
+  solid('wallDark', 0, 0, 3.4, 3.4, 2.2);
+  box('floorGold', 0, 2.26, 0, 3.7, 0.14, 3.7);
+  box('accent', 0, 2.36, 1.65, 3.0, 0.08, 0.08);
+  box('accentCool', 0, 2.36, -1.65, 3.0, 0.08, 0.08);
+  for (const [dx, dz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) cyl('accent', dx, 2.5, dz, 0.16, 0.5, 8);
+  cyl('metalDark', 0, 3.1, 0, 0.16, 1.6, 8);
+  box('accent', 0, 4.0, 0, 1.5, 1.5, 0.3);
+  addSign('40', 0, 4.0, 0.17, 1.2, 1.2, 0, { w: 256, h: 256, bg: '#12161d', fg: '#ffcf7a', border: '#ff9a3a', font: '900 170px Inter, Arial, sans-serif' });
+  addSign('40', 0, 4.0, -0.17, 1.2, 1.2, Math.PI, { w: 256, h: 256, bg: '#12161d', fg: '#ffcf7a', border: '#ff9a3a', font: '900 170px Inter, Arial, sans-serif' });
+
+  // ---- Southern gate and main scoreboard above the spawn ----
+  for (const s of [-1, 1]) {
+    solid('wall', s * 7.4, 25.4, 1.6, 1.6, 5.4);
+    box('accent', s * 7.4, 3.0, 24.56, 0.8, 0.14, 0.06);
+    box('accentCool', s * 7.4, 4.2, 24.56, 0.8, 0.14, 0.06);
+    box('lamp', s * 6.4, 5.9, 24.4, 0.5, 0.16, 0.3);
+  }
+  box('metalDark', 0, 5.35, 25.4, 16.6, 0.22, 0.3);
+  box('wallDark', 0, 4.55, 25.32, 12.6, 1.7, 0.12);
+  addSign('GUN GAME', 0, 4.55, 25.25, 12.0, 1.45, Math.PI, { w: 1024, h: 128, bg: '#10151d', fg: '#ffd27d', border: '#ff9a3a', font: '900 88px Inter, Arial, sans-serif' });
+  addSign('ONE KILL · NEXT GUN · 40 TO WIN', 0, 3.35, 25.19, 11.0, 0.58, Math.PI, { w: 1024, h: 64, bg: '#12161d', fg: '#8fe9ff', border: '#2bb8ff', font: '700 34px Inter, Arial, sans-serif' });
+
+  // ---- Northern gate with the big ladder scoreboard ----
+  for (const s of [-1, 1]) {
+    solid('wall', s * 6.6, -25.4, 1.5, 1.5, 4.4);
+    box('accent', s * 6.6, 2.4, -24.58, 0.7, 0.14, 0.06);
+    box('accentCool', s * 6.6, 3.4, -24.58, 0.7, 0.14, 0.06);
+  }
+  box('metalDark', 0, 4.35, -25.4, 15.0, 0.2, 0.3);
+  addSign('GUN GAME ARENA', 0, 4.3, -25.12, 9.4, 1.05, 0, { w: 1024, h: 112, bg: '#0f141c', fg: '#ffd27d', border: '#ff9a3a', font: '900 76px Inter, Arial, sans-serif' });
+  addSign('PISTOL › SMG › SHOTGUN › RIFLE › SNIPER', 0, 3.42, -25.1, 9.4, 0.52, 0, { w: 1024, h: 58, bg: '#11161f', fg: '#8fe9ff', border: '#2bb8ff', font: '700 30px Inter, Arial, sans-serif' });
+
+  // ---- Side gun gates with numbered signs ----
+  const gateDefs = [
+    { x: -25.3, z: -8, ry: Math.PI / 2, n: '10' }, { x: -25.3, z: 8, ry: Math.PI / 2, n: '20' },
+    { x: 25.3, z: -8, ry: -Math.PI / 2, n: '30' }, { x: 25.3, z: 8, ry: -Math.PI / 2, n: '40' },
+  ];
+  for (const g of gateDefs) {
+    const alongX = Math.abs(g.x) < 20;
+    for (const s of [-1, 1]) {
+      const px = alongX ? g.x + s * 2.0 : g.x, pz = alongX ? g.z : g.z + s * 2.0;
+      box('metalDark', px, 1.7, pz, 0.5, 3.4, 0.5);
+      box('accent', px, 3.3, pz, 0.62, 0.12, 0.62);
+    }
+    box('accent', g.x, 3.25, g.z, alongX ? 4.6 : 0.12, 0.14, alongX ? 0.12 : 4.6);
+    addSign(`GUN ${g.n}`, g.x + Math.sign(g.x) * -0.28, 2.45, g.z, 2.2, 0.95, g.ry, { w: 256, h: 112, bg: '#10151d', fg: '#ffd27d', border: '#ff9a3a', font: '900 58px Inter, Arial, sans-serif' });
+  }
+
+  // ---- Cover: crates, barriers, low walls and raised tier platforms ----
+  const crates = [[-6, 15, 'crate'], [6, 15, 'crate'], [-17, 3, 'crate'], [17, -3, 'crate'], [-5, -9, 'crate'], [5, -9, 'crate'], [-18, -14, 'crate'], [18, 14, 'crate']];
+  for (const [x, z, key] of crates) crate(key, 'crateDark', x, z, 1.35, 0, (x + z) * 0.13);
+  const barriers = [[-9.5, 9.5, 0], [9.5, 9.5, 0], [-9.5, -9.5, 0], [9.5, -9.5, 0], [-14.5, 0, Math.PI / 2], [14.5, 0, Math.PI / 2], [0, -15, 0]];
+  for (const [x, z, ry] of barriers) barrier('wallDark', 'accent', x, z, ry);
+  // Raised platforms at the four gun gates with short ramps (low solids walk over).
+  for (const [x, z, w, d] of [[-21, -8, 5.4, 8], [-21, 8, 5.4, 8], [21, -8, 5.4, 8], [21, 8, 5.4, 8]]) {
+    solid('tier', x, z, w, d, 0.36);
+    box('floorGold', x, 0.39, z, w - 0.6, 0.04, d - 0.6);
+    box('accent', x, 0.44, z + (z > 0 ? -d / 2 + 0.2 : d / 2 - 0.2), w - 0.9, 0.06, 0.12);
+  }
+  // Weapon racks as decorative silhouettes on the platforms.
+  for (const [x, z] of [[-21, -8], [-21, 8], [21, -8], [21, 8]]) {
+    box('metalDark', x, 1.05, z, 0.16, 1.4, 0.16);
+    box('metal', x - 0.45, 1.72, z, 0.95, 0.14, 0.2);
+    box('metal', x + 0.4, 1.6, z, 0.8, 0.12, 0.16);
+    box('accentCool', x, 1.8, z, 0.34, 0.06, 0.3);
+  }
+  // Overhead light rigs (visual only; real lights are listed in k.lights).
+  for (const [x, z] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) {
+    cyl('metalDark', x, 3.2, z, 0.12, 6.4, 8);
+    box('metalDark', x, 6.45, z, 0.16, 0.16, 2.6);
+    box('lamp', x, 6.32, z, 0.72, 0.12, 0.45);
+    k.solids.push({ x, z, w: 0.28, d: 0.28, top: 3.0, base: 0 });
+    k.lights.push({ x, y: 5.9, z, color: 0xffe0b0, intensity: 26, distance: 24 });
+  }
+
+  // ---- Skyline: dark towers with neon strips around the arena ----
+  const skyTowers = [[-38, -30, 12, 22, 12], [38, -30, 13, 28, 13], [-42, 28, 12, 18, 12], [40, 26, 14, 24, 14], [-20, -44, 16, 26, 12], [20, 44, 16, 20, 12], [0, -48, 14, 32, 12]];
+  for (const [x, z, w, h, d] of skyTowers) {
+    box('skyDark', x, h / 2, z, w, h, d, 0, true);
+    for (let i = 0; i < 5; i++) box(i % 2 ? 'accentCool' : 'accent', x, 4 + i * (h * 0.16), z + d / 2 + 0.05, w * 0.72, 0.32, 0.1, 0, true);
+  }
+  for (let i = -4; i <= 4; i++) {
+    box('sky', i * 7, 19 + Math.abs(i) * 1.2, -42, 0.22, 0.22, 54, 0, true);
+    box('accent', i * 7, 19 + Math.abs(i) * 1.2, -41, 0.5, 0.5, 0.5, 0, true);
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 6; i++) box('lamp', s * 41, 8 + i * 3.2, 8 - i * 8, 1.0, 0.9, 1.0, 0, true);
+  }
+  k.lights.push({ x: 0, y: 4.2, z: -4.5, color: 0xffa24a, intensity: 20, distance: 24 });
+  k.lights.push({ x: -18, y: 4.5, z: 15, color: 0x6fdcff, intensity: 18, distance: 22 });
+  k.lights.push({ x: 18, y: 4.5, z: 15, color: 0x6fdcff, intensity: 18, distance: 22 });
+
+  const enemySpawns = [
+    { x: -7, z: 12, patrol: [[-7, 12], [-11, 12], [-8, 6]] },
+    { x: 7, z: 12, patrol: [[7, 12], [11, 12], [8, 6]] },
+    { x: -16, z: 4, patrol: [[-16, 4], [-17, 0], [-12, 2]] },
+    { x: 16, z: -4, patrol: [[16, -4], [17, 0], [12, -2]] },
+    { x: -7, z: -13, patrol: [[-7, -13], [-3, -14], [-8, -8]] },
+    { x: 7, z: -13, patrol: [[7, -13], [3, -14], [8, -8]] },
+    { x: 0, z: -17, patrol: [[0, -17], [-4, -18], [4, -18]] },
+    { x: -18, z: 14, patrol: [[-18, 14], [-14, 15], [-19, 10]] },
+    { x: 18, z: 14, patrol: [[18, 14], [14, 15], [19, 10]] },
+    { x: -18, z: -15, patrol: [[-18, -15], [-14, -16], [-19, -11]] },
+    { x: 18, z: -15, patrol: [[18, -15], [14, -16], [19, -11]] },
+    { x: 3, z: 18, patrol: [[3, 18], [8, 19], [0, 17]] },
+  ];
+
+  return k.finish({
+    id: 'gungame', name: 'Gun Game Arena', spawn: { x: 0, z: 22 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0x162033, density: 0.0046 },
+    sunIntensity: 2.5, sunColor: 0xffe4c4, skyExposure: 1.0, sky: 'night', ambient: 'dust', exposure: 1.1,
+    hemi: { sky: 0x7b96d8, ground: 0x2a2622, intensity: 0.78 }, fill: { color: 0x6fb8ff, intensity: 0.46 },
+  });
+}
+
 const extraCache = new Map();
 
 export function buildExtraMap(id) {
@@ -2549,6 +2740,7 @@ export function buildExtraMap(id) {
   else if (id === 'harbor') m = buildHarbor();
   else if (id === 'neon') m = buildNeon();
   else if (id === 'ruins') m = buildRuins();
+  else if (id === 'gungame') m = buildGunGameArena();
   else if (id === 'battlefield') m = buildBattlefield();
   else if (id === 'sandbox') m = buildSandbox();
   else if (id === 'mikulandia') m = buildMikuLandia();

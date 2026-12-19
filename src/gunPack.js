@@ -73,7 +73,7 @@ const CAT = {
     sound: 'm4', tracer: 0xffd27a, muzzleScale: 1.05,
   },
   sniper: {
-    mode: 'BOLT', magSize: 5, reserve: 15, rpm: 46, damage: 120, pellets: 1, spread: 4.0, adsSpread: 0.02,
+    mode: 'BOLT', magSize: 5, reserve: 15, rpm: 46, damage: 120, pellets: 1, spread: 8.5, adsSpread: 0.02,
     reloadTime: 2.8, range: 260, falloffStart: 80, recoilPitch: 0.045, recoilYaw: 0.007, cycleTime: 0.8, shake: 0.7,
     viewPos: [0.175, -0.185, -0.52], adsZ: -0.46, viewScale: 0.86,
     rightHand: [0.0, -0.115, 0.055], leftHand: [0.0, -0.055, -0.30],

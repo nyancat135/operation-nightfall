@@ -12,6 +12,7 @@ let lastShotKind = null;
 let lastShotCount = 0;
 let lastReloadKind = null;
 let lastReloadCount = 0;
+let explosionCount = 0;
 
 function applyGain() {
   if (master) master.gain.value = muted ? 0 : volume * 0.72;
@@ -29,11 +30,11 @@ export function initAudio() {
     master = ctx.createGain();
     applyGain();
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16;
-    comp.knee.value = 20;
-    comp.ratio.value = 5;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.18;
+    comp.threshold.value = -9;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.22;
     master.connect(comp);
     comp.connect(ctx.destination);
     const len = Math.floor(ctx.sampleRate * 1.5);
@@ -418,6 +419,32 @@ export function playDropLand() {
   tone({ f0: 95, f1: 38, dur: 0.32, gain: 0.5, type: 'sine' });
   noise({ dur: 0.3, freq: 600, q: 0.7, gain: 0.34, type: 'lowpass', sweepTo: 180 });
   noise({ dur: 0.08, freq: 2600, q: 1.2, gain: 0.18, type: 'bandpass', when: 0.05 });
+}
+
+/* Big, loud explosion: sub boom + heavy body blast + sharp crack + rumble tail + debris. */
+export function playExplosion(vol = 1) {
+  explosionCount += 1;
+  if (!ctx || muted) return;
+  const v = Math.max(0.05, vol);
+  // Deep sub boom and a long low rumble tail.
+  tone({ f0: 118, f1: 24, dur: 0.95, gain: 0.95 * v, type: 'sine', attack: 0.0015 });
+  tone({ f0: 74, f1: 21, dur: 1.25, gain: 0.72 * v, type: 'triangle', attack: 0.004 });
+  tone({ f0: 150, f1: 32, dur: 1.4, gain: 0.5 * v, type: 'sine', when: 0.03, attack: 0.01 });
+  // Main blast body sweeping down fast.
+  noise({ dur: 0.78, freq: 2000, q: 0.55, gain: 0.95 * v, type: 'lowpass', sweepTo: 95, attack: 0.001, hold: 0.05 });
+  noise({ dur: 0.24, freq: 950, q: 0.8, gain: 0.68 * v, type: 'bandpass', sweepTo: 240, attack: 0.001 });
+  // Sharp crack on top so it cuts through the mix.
+  noise({ dur: 0.055, freq: 5600, q: 0.5, gain: 0.62 * v, type: 'highpass', attack: 0.0006 });
+  noise({ dur: 0.11, freq: 3200, q: 1.1, gain: 0.42 * v, type: 'bandpass', when: 0.012, sweepTo: 900 });
+  // Rolling echo tail and flying debris crackle.
+  noise({ dur: 1.55, freq: 430, q: 1.2, gain: 0.36 * v, type: 'lowpass', when: 0.08, sweepTo: 90, attack: 0.03 });
+  noise({ dur: 0.08, freq: 2700, q: 3.4, gain: 0.24 * v, type: 'bandpass', when: 0.14 });
+  noise({ dur: 0.09, freq: 1900, q: 3.2, gain: 0.2 * v, type: 'bandpass', when: 0.25 });
+  noise({ dur: 0.07, freq: 3400, q: 3.5, gain: 0.14 * v, type: 'bandpass', when: 0.36 });
+}
+
+export function getExplosionState() {
+  return { count: explosionCount, hasContext: !!ctx, muted };
 }
 
 export function playSupplyOpen() {

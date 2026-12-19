@@ -20,6 +20,7 @@ import { Net, makeRoomCode, normalizeCode } from './multiplayer.js';
 import {
   initAudio, toggleMute, setMuted, setVolume, playShot, playKnife, playHit, playEmpty, playReload, playDraw, playHolster, playHurt,
   playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup, playFanfare, getGunSoundState,
+  playExplosion, getExplosionState,
 } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -186,6 +187,10 @@ const mapPickerEl = $('.map-picker');
 const mapRandomNote = $('#mapRandomNote');
 const modeCards = [...document.querySelectorAll('.mode-card')];
 const modeNote = $('#modeNote');
+const modeTitleEl = $('#modeTitle');
+const spRecordLine = $('#spRecordLine');
+const spModeMapName = $('#spModeMapName');
+const spChangeMap = $('#spChangeMap');
 const overlayBg = $('.overlay-bg');
 const ledeEl = $('.lede');
 const appEl = $('#app');
@@ -651,6 +656,7 @@ let ambientMode = 'dust';
 let activeFlash = null;
 let flashT = 0;
 let dbgOrbit = 0;
+let dbgAdsHold = null;
 const viewModels = [];
 const thirdModels = [];
 const targets = [];
@@ -1619,6 +1625,19 @@ function triggerMuzzleFlash(def) {
   }
 }
 
+function getSpreadDeg() {
+  const def = weapon.def;
+  const speed = Math.hypot(player.vel.x, player.vel.z);
+  const isSniper = def.id === 'sniper' || def.mode === 'BOLT' || def.cat === 'sniper';
+  const scoped = weapon.ads > 0.5;
+  if (isSniper) {
+    // Sniper rifles are laser-accurate through the scope, but very loose from the hip.
+    if (scoped) return 0.02 + (speed / SPRINT_SPEED) * 0.12 + (player.grounded ? 0 : 0.25);
+    return 8.5 + (speed / SPRINT_SPEED) * 2.4 + (player.grounded ? 0 : 3.0);
+  }
+  return (scoped ? def.adsSpread : def.spread) + (speed / SPRINT_SPEED) * (scoped ? 0.32 : 0.7) + (player.grounded ? 0 : (scoped ? 0.6 : 1.2));
+}
+
 function tryFire() {
   const def = weapon.def;
   const a = ammo[weapon.index];
@@ -1668,8 +1687,7 @@ function tryFire() {
   playShot(isMikuGun(def) ? mikuGunSound(def) : def.sound);
   alertBotsByGunshot();
   spawnShell(def);
-  const speed = Math.hypot(player.vel.x, player.vel.z);
-  const spreadDeg = (weapon.ads > 0.5 ? def.adsSpread : def.spread) + (speed / SPRINT_SPEED) * (weapon.ads > 0.5 ? 0.32 : 0.7) + (player.grounded ? 0 : (weapon.ads > 0.5 ? 0.6 : 1.2));
+  const spreadDeg = getSpreadDeg();
   const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
   const pellets = def.pellets || 1;
   for (let p = 0; p < pellets; p++) fireBullet(def, spreadRad);
@@ -1930,8 +1948,8 @@ function updateWeapons(dt) {
   const portraitBlocked = isPortraitPhone();
   const down = player.downT > 0;
   const padAds = pad.active && !!pad.down[6];
-  const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && medkitT <= 0 && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds);
-  weapon.ads = THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 12, dt);
+  const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && medkitT <= 0 && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds || dbgAdsHold === true);
+  weapon.ads = dbgAdsHold != null ? dbgAdsHold : THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 12, dt);
   if (weapon.ads < 0.002) weapon.ads = 0;
 
   const padFire = pad.active && !!pad.down[7];
@@ -2680,6 +2698,75 @@ function setupTargets() {
 /* ------------------------------------------------------------------ */
 /* Maps, shooting range, enemies, player health                        */
 /* ------------------------------------------------------------------ */
+/* Highscores: best round and best score, saved for each map + mode. */
+const HIGHSCORE_KEY = 'nightfall_highscores_v1';
+let highscoreData = null;
+function loadHighscores() {
+  if (highscoreData) return highscoreData;
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIGHSCORE_KEY) || '{}');
+    highscoreData = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch (e) { highscoreData = {}; }
+  return highscoreData;
+}
+function saveHighscores() {
+  try { localStorage.setItem(HIGHSCORE_KEY, JSON.stringify(loadHighscores())); } catch (e) { /* storage can be blocked */ }
+}
+function getHighscore(mapId, mode) {
+  const all = loadHighscores();
+  const m = all && all[mapId];
+  const r = m && typeof m === 'object' ? m[mode] : null;
+  return r && typeof r === 'object'
+    ? { round: Math.max(0, Math.floor(Number(r.round) || 0)), score: Math.max(0, Math.floor(Number(r.score) || 0)) }
+    : { round: 0, score: 0 };
+}
+function modeLabel(mode) {
+  if (mode === 'endless') return 'ZOMBIE ENDLESS';
+  if (mode === 'waves') return 'ZOMBIE WAVES';
+  if (mode === 'nightmare') return 'NIGHTMARE';
+  if (mode === 'gungame') return 'GUN GAME';
+  if (mode === 'sandbox') return 'SANDBOX';
+  if (mode === 'battlefield') return 'BATTLEFIELD';
+  if (mode === 'multiplayer') return 'MULTIPLAYER';
+  return 'CLASSIC';
+}
+function currentRoundReached() {
+  if (gameMode === 'waves' || gameMode === 'nightmare') return Math.max(1, wave);
+  if (gameMode === 'gungame') return Math.max(1, (gg.idx | 0) + 1);
+  if (gameMode === 'endless') return Math.max(1, Math.floor(Math.max(0, endlessT) / 45) + 1);
+  if (gameMode === 'battlefield') return Math.max(1, bf.blue | 0);
+  if (gameMode === 'multiplayer') return Math.max(1, mp.myScore | 0);
+  return 1;
+}
+function recordHighscore(mapId = currentMapId, mode = gameMode, round = currentRoundReached(), pts = score) {
+  const safeMap = isMapId(mapId) ? mapId : 'compound';
+  const safeMode = GAME_MODES[mode] ? mode : 'classic';
+  const cur = getHighscore(safeMap, safeMode);
+  const nr = Math.max(cur.round, Math.max(0, Math.floor(Number(round) || 0)));
+  const ns = Math.max(cur.score, Math.max(0, Math.floor(Number(pts) || 0)));
+  const changed = nr > cur.round || ns > cur.score;
+  if (changed) {
+    const all = loadHighscores();
+    if (!all[safeMap] || typeof all[safeMap] !== 'object') all[safeMap] = {};
+    all[safeMap][safeMode] = { round: nr, score: ns };
+    saveHighscores();
+  }
+  return { round: nr, score: ns, isNew: changed, prevRound: cur.round, prevScore: cur.score };
+}
+function refreshLiveHighscore() {
+  if (!started) return { round: 0, score: 0, isNew: false };
+  return recordHighscore(currentMapId, gameMode, currentRoundReached(), score);
+}
+function getMapBestScore(mapId) {
+  let best = { round: 0, score: 0, mode: 'classic' };
+  for (const mode of ['classic', 'endless', 'waves', 'nightmare', 'gungame', 'sandbox']) {
+    const r = getHighscore(mapId, mode);
+    if (r.round > best.round) best.round = r.round;
+    if (r.score > best.score) { best.score = r.score; best.mode = mode; }
+  }
+  return best;
+}
+
 const MAP_IDS = ['compound', 'outpost', ...EXTRA_MAP_IDS];
 const MAP_INFO = {
   compound: {
@@ -2712,9 +2799,14 @@ const MAP_INFO = {
     lede: 'Push into the Jungle Ruins. Hostiles guard the stepped temple, the old pillars and the overgrown shrines.',
     toast: 'Hostiles guard the ruins. Fight past the pillars and press P for the map menu.',
   },
+  gungame: {
+    name: 'Gun Game Arena', sub: 'GUN GAME ARENA', hostile: true,
+    lede: 'Gun Game Arena: a neon colosseum built for the 40-gun ladder. Open circular floor, ring cover, gun gates, floodlights and a central 40-gun score monument. Every kill gives you the next gun.',
+    toast: 'GUN GAME ARENA · Every kill gives you the next gun. Clear all 40 guns to win. You have one life — no respawn.',
+  },
   sandbox: {
     name: 'Sandbox Yard', sub: 'SANDBOX YARD', hostile: true,
-    lede: 'Build your own match in the Sandbox Yard. Choose bots, difficulty, behaviour, weapons, speed, health, respawn, time of day, weather and training dummies right here, then deploy.',
+    lede: 'Build your own match in the Sandbox Yard. Choose bots, difficulty, behaviour, weapons, speed, health, time of day, weather and training dummies right here, then deploy.',
     toast: 'Sandbox active. Press P for the map menu to change the setup.',
   },
   battlefield: {
@@ -2740,7 +2832,7 @@ const COMPOUND_ATMOSPHERE = {
 /* ------------------------------------------------------------------ */
 const SANDBOX_DEFAULTS = {
   bots: 6, difficulty: 'normal', behaviour: 'patrol', botWeapon: 'mixed',
-  loadout: 'all', speed: 100, health: 100, respawn: true, botsRespawn: true,
+  loadout: 'all', speed: 100, health: 100, botsRespawn: true,
   timeOfDay: 'day', weather: 'clear', dummies: 4, lowGravity: false, infiniteAmmo: false,
 };
 const SANDBOX_DIFF = {
@@ -2798,7 +2890,6 @@ function normalizeSandbox(raw) {
   s.loadout = SANDBOX_LOADOUTS[s.loadout] ? s.loadout : 'all';
   s.speed = THREE.MathUtils.clamp(Math.round(Number(s.speed) || 100), 50, 200);
   s.health = THREE.MathUtils.clamp(Math.round(Number(s.health) || 100), 25, 300);
-  s.respawn = s.respawn !== false;
   s.botsRespawn = s.botsRespawn !== false;
   s.timeOfDay = SANDBOX_TIMES[s.timeOfDay] ? s.timeOfDay : 'day';
   s.weather = ['clear', 'rain', 'snow', 'fog'].includes(s.weather) ? s.weather : 'clear';
@@ -2827,11 +2918,11 @@ let gameMode = 'classic';
 let lastSpMode = 'classic';
 try {
   const savedMode = localStorage.getItem(MODE_KEY);
-  // Multiplayer is not a saved single-player mode: the Singleplayer and Multiplayer buttons choose it.
-  if (savedMode && GAME_MODES[savedMode] && savedMode !== 'multiplayer') { gameMode = savedMode; lastSpMode = savedMode; }
+  // Multiplayer and Battlefield are separate menu entries, not saved single-player modes.
+  if (savedMode && GAME_MODES[savedMode] && savedMode !== 'multiplayer' && savedMode !== 'battlefield') { gameMode = savedMode; lastSpMode = savedMode; }
 } catch (e) { /* ignore */ }
 function saveGameMode() {
-  if (gameMode !== 'multiplayer') lastSpMode = gameMode;
+  if (gameMode !== 'multiplayer' && gameMode !== 'battlefield') lastSpMode = gameMode;
   try { localStorage.setItem(MODE_KEY, lastSpMode); } catch (e) { /* ignore */ }
 }
 function isZombieMode() { return gameMode === 'endless' || gameMode === 'waves' || gameMode === 'nightmare' || gameMode === 'gungame'; }
@@ -2846,8 +2937,8 @@ let endlessT = 0, endlessNext = 0;
 function modeNoteText() {
   if (gameMode === 'classic') return '';
   if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
-  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only, first to 5 kills wins. Works on every map.';
-  if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and on Sandbox Yard your sandbox bots and settings apply. Works on every map.';
+  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only. One life each — no respawn — and the first kill wins.';
+  if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. This mode uses its own Gun Game Arena map. Zombies keep coming — and you have one life, so a single death ends the run.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
   if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
@@ -2856,8 +2947,22 @@ function modeNoteText() {
   return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Monsters: the big yellow one is slow but deals 2x damage; the purple one moves at normal speed and explodes on touch or death (40 damage, or 30 if you are under 40 HP); the small orange-red one is fast with normal damage. Zombie modes work on every map.`;
 }
 function updateModeUi() {
-  for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
-  if (modeNote) modeNote.textContent = modeNoteText();
+  const onGgMap = selectedMapId === 'gungame' && !isMultiplayer();
+  for (const c of modeCards) {
+    const m = c.dataset.mode;
+    const show = onGgMap ? m === 'gungame' : m !== 'gungame';
+    c.classList.toggle('hidden', !show);
+    c.classList.toggle('active', show && m === gameMode);
+  }
+  if (modeTitleEl) modeTitleEl.textContent = onGgMap ? 'GUN GAME ARENA MODE' : 'CHOOSE A GAME MODE';
+  if (modeNote) {
+    const base = modeNoteText();
+    const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
+    const rec = getHighscore(safeMap, gameMode);
+    const mapName = (MAP_INFO[safeMap] || MAP_INFO.compound).name.toUpperCase();
+    const recLine = `HIGHSCORE · ${mapName} · ${modeLabel(gameMode)} — BEST ROUND ${rec.round} · BEST SCORE ${rec.score}`;
+    modeNote.textContent = base ? `${base} ${recLine}` : recLine;
+  }
   document.body.classList.toggle('mode-zombie', isZombieMode());
   document.body.classList.toggle('gungame', gameMode === 'gungame');
   document.body.classList.toggle('mode-battlefield', gameMode === 'battlefield');
@@ -3035,6 +3140,18 @@ function applyMapRandomUi() {
 }
 function updateMapUi() {
   updateMikuMapUi();
+  const ggCard = mapCards.find((c) => c.dataset.map === 'gungame');
+  const mpNow = gameMode === 'multiplayer';
+  if (ggCard) ggCard.hidden = mpNow;
+  if (mpNow && selectedMapId === 'gungame') selectedMapId = 'compound';
+  if (spRecordLine) {
+    const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
+    const best = getMapBestScore(safeMap);
+    const nm = (MAP_INFO[safeMap] || MAP_INFO.compound).name.toUpperCase();
+    spRecordLine.textContent = (best.round > 0 || best.score > 0)
+      ? `BEST ON ${nm} · ROUND ${best.round} · SCORE ${best.score} (${modeLabel(best.mode)})`
+      : `BEST ON ${nm} · NO RECORD YET — SET THE FIRST HIGHSCORE`;
+  }
   if (overlayBg) {
     for (const id of MAP_IDS) if (id !== 'compound') overlayBg.classList.remove(`map-${id}`);
     if (selectedMapId !== 'compound') overlayBg.classList.add(`map-${selectedMapId}`);
@@ -3197,6 +3314,7 @@ function clearMapContent() {
 
 function loadMap(id) {
   if (gameMode === 'battlefield') { id = 'battlefield'; selectedMapId = 'battlefield'; }
+  if (gameMode === 'gungame') { id = 'gungame'; selectedMapId = 'gungame'; }
   if (!isMapId(id)) id = 'compound';
   // Fully clear the old match first: enemies, pickups, effects, score, waves and timers.
   resetMatchState();
@@ -3779,8 +3897,9 @@ function applyEnemyHit(e, dmg, isHead, point, silent = false) {
     e.bar.group.visible = false;
     e.flashSprite.visible = false;
     playEnemyAction(e, 'Death', 0.1, true);
-    // Small death burst: a few sparks, a puff of dust, and a short flash.
+    // Death burst: sparks, dust and a short flash. Zombies get a bigger coloured goo burst + shock ring.
     spawnDeathBurst(e.x, e.y, e.z, e.zombie ? ((ZOMBIE_KINDS[e.zType] || {}).fx || 0xa8e66a) : 0xff8a4a);
+    if (e.zombie) spawnZombieDeathFx(e);
     const left = enemies.filter((x) => !x.dead).length;
     if (e.team) {
       e.respawn = 5;
@@ -3894,36 +4013,73 @@ function explodeBomber(e) {
     }
   }
   spawnExplosionFx(bx, by, bz, BOMBER_BLAST_RADIUS);
-  playDropLand();
+  playExplosion(1);
   return dmg;
 }
 
 function spawnExplosionFx(x, y, z, radius = BOMBER_BLAST_RADIUS) {
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 32; i++) {
     if (!sparks.length) break;
     const s = sparks[sparkIdx++ % sparks.length];
     const a = Math.random() * Math.PI * 2;
-    const sp = 3.0 + Math.random() * 4.5;
-    s.mesh.position.set(x + Math.cos(a) * 0.35, y + (Math.random() - 0.3) * 0.5, z + Math.sin(a) * 0.35);
-    s.vel.set(Math.cos(a) * sp, 1.2 + Math.random() * 4.2, Math.sin(a) * sp);
-    s.life = s.max = 0.28 + Math.random() * 0.22;
+    const sp = 3.2 + Math.random() * 5.8;
+    s.mesh.position.set(x + Math.cos(a) * 0.35, y + (Math.random() - 0.3) * 0.6, z + Math.sin(a) * 0.35);
+    s.vel.set(Math.cos(a) * sp, 1.6 + Math.random() * 5.4, Math.sin(a) * sp);
+    s.life = s.max = 0.3 + Math.random() * 0.32;
     s.mesh.material.opacity = 1;
-    s.mesh.material.color.setHex(i % 3 === 0 ? 0xf0c8ff : 0xb45cff);
+    s.mesh.material.color.setHex(i % 4 === 0 ? 0xffffff : i % 3 === 0 ? 0xf0c8ff : 0xb45cff);
     s.mesh.visible = true;
     s.mesh.lookAt(eV1.copy(s.mesh.position).add(s.vel));
   }
-  for (let i = 0; i < 8; i++) {
-    spawnPuff(eV1.set(x + (Math.random() - 0.5) * 1.4, y + (Math.random() - 0.3) * 0.8, z + (Math.random() - 0.5) * 1.4), 0.75 + Math.random() * 0.6, 0.55 + Math.random() * 0.25, 0.55, 0x9c5cff);
+  for (let i = 0; i < 12; i++) {
+    spawnPuff(eV1.set(x + (Math.random() - 0.5) * 1.8, y + (Math.random() - 0.3) * 0.9, z + (Math.random() - 0.5) * 1.8), 0.85 + Math.random() * 0.8, 0.6 + Math.random() * 0.3, 0.6, i % 3 === 0 ? 0x7a3cd6 : 0x9c5cff);
   }
-  if (blasts.length) {
+  // Inner hot core + wide shock sphere.
+  for (let n = 0; n < 2; n++) {
+    if (!blasts.length) break;
     const b = blasts[blastIdx++ % blasts.length];
     b.mesh.position.set(x, y, z);
     b.mesh.scale.setScalar(0.35);
     b.mesh.material.opacity = 0.62;
-    b.mesh.material.color.setHex(0xb45cff);
+    b.mesh.material.color.setHex(n === 0 ? 0xd9a8ff : 0x8a3cff);
     b.mesh.visible = true;
-    b.life = b.max;
-    b.radius = radius;
+    b.life = b.max = n === 0 ? 0.38 : 0.55;
+    b.radius = n === 0 ? radius * 0.62 : radius * 1.12;
+  }
+}
+
+// Zombie death burst: coloured goo sparks, smoke puffs and an expanding ground shock ring.
+function spawnZombieDeathFx(e) {
+  const kind = ZOMBIE_KINDS[e.zType] || {};
+  const tint = kind.fx || 0xa8e66a;
+  const ringCol = kind.ring || tint;
+  const sc = e.zScale || 1;
+  const x = e.x, z = e.z, y = (e.y || 0) + 0.7 * sc;
+  for (let i = 0; i < 16; i++) {
+    if (!sparks.length) break;
+    const s = sparks[sparkIdx++ % sparks.length];
+    const a = Math.random() * Math.PI * 2;
+    const sp = 2.0 + Math.random() * 4.0;
+    s.mesh.position.set(x + Math.cos(a) * 0.25, y + (Math.random() - 0.35) * 0.8, z + Math.sin(a) * 0.25);
+    s.vel.set(Math.cos(a) * sp, 1.7 + Math.random() * 3.8, Math.sin(a) * sp);
+    s.life = s.max = 0.34 + Math.random() * 0.32;
+    s.mesh.material.opacity = 1;
+    s.mesh.material.color.setHex(i % 4 === 0 ? 0xffffff : i % 2 === 0 ? tint : ringCol);
+    s.mesh.visible = true;
+    s.mesh.lookAt(eV1.copy(s.mesh.position).add(s.vel));
+  }
+  for (let i = 0; i < 7; i++) {
+    spawnPuff(eV1.set(x + (Math.random() - 0.5) * 1.1 * sc, 0.3 + Math.random() * 1.1 * sc, z + (Math.random() - 0.5) * 1.1 * sc), (0.5 + Math.random() * 0.45) * sc, 0.55, 0.42, i % 2 ? tint : ringCol);
+  }
+  if (blasts.length) {
+    const b = blasts[blastIdx++ % blasts.length];
+    b.mesh.position.set(x, 0.28, z);
+    b.mesh.scale.setScalar(0.35);
+    b.mesh.material.opacity = 0.5;
+    b.mesh.material.color.setHex(ringCol);
+    b.mesh.visible = true;
+    b.life = b.max = 0.36;
+    b.radius = 1.75 * sc;
   }
 }
 
@@ -4107,6 +4263,7 @@ function startWave(n) {
   const p = waveParams(n);
   wave = n; waveTotal = p.count; waveHp = p.hp; waveDmg = p.dmg; waveSpeed = p.speed; waveMaxAlive = p.maxAlive;
   waveSpawned = 0; waveKilled = 0; waveSpawnT = 0; waveBreak = 0; waveActive = true;
+  if (started) refreshLiveHighscore();
   const tag = gameMode === 'nightmare' ? 'NIGHTMARE' : 'WAVE';
   showToast(`${tag} ${n} · ${p.count} ZOMBIES INCOMING`, 2400);
   // Spawn the full set of zombies for this wave at the start of the wave.
@@ -4125,6 +4282,7 @@ function updateGameModes(dt) {
   if (gameMode === 'endless' || gameMode === 'gungame') {
     endlessT += dt;
     const tier = Math.max(0, Math.floor(endlessT / 45));
+    if (started && getHighscore(currentMapId, gameMode).round < tier + 1) refreshLiveHighscore();
     const cap = Math.min(16, 4 + tier);
     const alive = enemies.filter((e) => e.zombie && !e.dead).length;
     endlessNext -= dt;
@@ -4173,22 +4331,43 @@ function updateEnemies(dt) {
       if (e.deathT > 0) {
         if (e.mixer) e.mixer.update(dt);
         e.deathT -= dt;
-        const k = Math.min(1, e.deathFall + dt / 0.5);
+        const isZ = !!e.zombie;
+        const k = Math.min(1, e.deathFall + dt / (isZ ? 0.38 : 0.5));
         e.deathFall = k;
         const ease = 1 - Math.pow(1 - k, 3);
-        e.root.rotation.x = -ease * 1.42;
-        let py = ease * 0.22;
-        if (e.deathT < 0.75) {
-          e.deathSink = Math.min(1, e.deathSink + dt / 0.7);
-          py -= e.deathSink * 1.1;
-          if (e.deathT <= 0 || e.deathSink >= 1) {
-            e.deathT = 0;
-            e.root.visible = false;
-            e.deathSink = 1;
-            py = 0;
+        if (isZ) {
+          // Zombie death: kick up, spin as it falls, twitch, then sink into the ground.
+          e.root.rotation.x = -ease * 1.5;
+          e.root.rotation.z = Math.sin(k * Math.PI) * 0.42 * (e.zSide || 1) * (1 - e.deathSink * 0.4);
+          let py = Math.sin(k * Math.PI) * 0.34 + ease * 0.24;
+          if (e.deathT < 1.35) {
+            e.deathSink = Math.min(1, e.deathSink + dt / 0.85);
+            const sinkK = e.deathSink * e.deathSink;
+            py = ease * 0.24 - sinkK * (1.5 * (e.zScale || 1));
+            if (e.deathT <= 0 || e.deathSink >= 1) {
+              e.deathT = 0;
+              e.root.visible = false;
+              e.deathSink = 1;
+              e.root.scale.setScalar(1);
+              py = 0;
+            }
           }
+          e.root.position.y = py;
+        } else {
+          e.root.rotation.x = -ease * 1.42;
+          let py = ease * 0.22;
+          if (e.deathT < 0.75) {
+            e.deathSink = Math.min(1, e.deathSink + dt / 0.7);
+            py -= e.deathSink * 1.1;
+            if (e.deathT <= 0 || e.deathSink >= 1) {
+              e.deathT = 0;
+              e.root.visible = false;
+              e.deathSink = 1;
+              py = 0;
+            }
+          }
+          e.root.position.y = py;
         }
-        e.root.position.y = py;
       }
       e.bar.group.visible = false;
       if (e.waveMob && e.deathT <= 0 && !e.root.visible && !e.gone) {
@@ -4346,30 +4525,65 @@ function updateEnemies(dt) {
   }
 }
 
+let lastResultWasLoss = false;
+
+// When the player dies the run is over: no respawn, show YOU LOSE and the saved highscore.
+function showGameOver() {
+  if (ggWinOpen) return;
+  ggWinOpen = true;
+  lastResultWasLoss = true;
+  mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
+  releaseTouchControls();
+  for (const k of Object.keys(keys)) keys[k] = false;
+  if (emoteMenuOpen) closeEmoteMenu(false);
+  if (document.pointerLockElement === canvas) document.exitPointerLock?.();
+  const mode = gameMode;
+  const mapId = currentMapId;
+  const mi = mapInfo(mapId);
+  const round = currentRoundReached();
+  const recRound = mode === 'battlefield' ? Math.max(1, bf.blue | 0) : round;
+  const recScore = mode === 'battlefield' ? Math.max(0, bf.kills | 0) : score;
+  const rec = recordHighscore(mapId, mode, recRound, recScore);
+  const newRecord = (recRound > 0 && recRound >= rec.round) || (recScore > 0 && recScore >= rec.score);
+  if (winKickerEl) winKickerEl.textContent = `GAME OVER · ${mi.name.toUpperCase()} · ${modeLabel(mode)}`;
+  if (winTitleEl) winTitleEl.textContent = 'YOU LOSE';
+  if (winSubEl) winSubEl.textContent = 'You died. There is no respawn — this run is over. Try again to beat your highscore.';
+  if (winStatL1El) winStatL1El.textContent = mode === 'battlefield' ? 'BLUE SCORE' : 'ROUND REACHED';
+  if (winStatL2El) winStatL2El.textContent = mode === 'battlefield' ? 'YOUR KILLS' : 'FINAL SCORE';
+  if (ggWinScoreEl) ggWinScoreEl.textContent = String(mode === 'battlefield' ? bf.blue : round);
+  if (ggWinKillsEl) ggWinKillsEl.textContent = String(mode === 'battlefield' ? bf.kills : score);
+  if (winRecordsEl) {
+    winRecordsEl.innerHTML = `BEST ON ${mi.name.toUpperCase()} · ${modeLabel(mode)}<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>${newRecord ? ' · <span class="new-record">NEW RECORD!</span>' : ''}`;
+  }
+  if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'TRY AGAIN';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = mode === 'battlefield' ? 'MAIN MENU' : 'CHANGE MAP / MODE';
+  if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.classList.add('lose'); ggWinEl.setAttribute('aria-hidden', 'false'); }
+  document.body.classList.add('gg-won');
+  updateGunGameHud();
+}
+
 function applyPlayerDamage(dmg) {
-  if (!started || player.downT > 0 || (!mapInfo(currentMapId).hostile && !isZombieMode())) return;
+  if (!started || player.downT > 0 || ggWinOpen || gameMode === 'multiplayer' || (!mapInfo(currentMapId).hostile && !isZombieMode())) return;
   player.hp = Math.max(0, player.hp - dmg);
   player.lastDamage = elapsed;
   damageFlash = 1;
   view.shake = Math.min(1, view.shake + 0.45);
   playHurt();
   if (player.hp <= 0) {
-    player.downT = 2.4;
-    if (gameMode === 'battlefield') {
-      player.downT = 3.0;
-      bf.deaths += 1;
-      bfAddScore('red', 1, 'YOU ARE DOWN');
-    }
-    if (currentMapId === 'sandbox') {
-      sandboxDeaths += 1;
-      if (!sandbox.respawn) player.downT = 99999;
-    }
+    player.hp = 0;
+    player.downT = 99999;
     document.body.classList.add('down');
     releaseTouchControls();
     mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false;
     for (const k of Object.keys(keys)) keys[k] = false;
     if (emoteMenuOpen) closeEmoteMenu(false);
-    if (currentMapId === 'sandbox' && !sandbox.respawn) showToast('You are down. Press T to respawn.', 4000);
+    if (gameMode === 'battlefield') {
+      bf.deaths += 1;
+      bf.won = 'red';
+      bf.wonOpen = true;
+    }
+    if (currentMapId === 'sandbox') sandboxDeaths += 1;
+    showGameOver();
   }
 }
 
@@ -4400,6 +4614,7 @@ const winTitleEl = $('#winTitle');
 const winSubEl = $('#winSub');
 const winStatL1El = $('#winStatL1');
 const winStatL2El = $('#winStatL2');
+const winRecordsEl = $('#winRecords');
 
 function bfState() {
   return {
@@ -4547,10 +4762,12 @@ function bfWin(team) {
   bf.won = team;
   bf.wonOpen = true;
   ggWinOpen = true;
+  lastResultWasLoss = false;
   mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
   for (const k of Object.keys(keys)) keys[k] = false;
   if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   const win = team === 'blue';
+  const rec = recordHighscore('battlefield', 'battlefield', Math.max(1, bf.blue), bf.kills);
   if (winKickerEl) winKickerEl.textContent = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED`;
   if (winTitleEl) winTitleEl.textContent = win ? 'VICTORY!' : 'DEFEAT';
   if (winSubEl) winSubEl.textContent = win ? 'Blue team reached the score goal first. Good fight, soldier.' : 'Red team reached the score goal first. Try again and hold the flags.';
@@ -4558,7 +4775,10 @@ function bfWin(team) {
   if (winStatL2El) winStatL2El.textContent = 'YOUR KILLS';
   if (ggWinScoreEl) ggWinScoreEl.textContent = String(bf.blue);
   if (ggWinKillsEl) ggWinKillsEl.textContent = String(bf.kills);
-  if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.setAttribute('aria-hidden', 'false'); }
+  if (winRecordsEl) winRecordsEl.innerHTML = `BEST ON BATTLEFIELD · BATTLEFIELD<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>`;
+  if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'MAIN MENU';
+  if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.classList.remove('lose'); ggWinEl.setAttribute('aria-hidden', 'false'); }
   document.body.classList.add('gg-won');
   playFanfare();
   updateBattlefieldHud();
@@ -4585,6 +4805,7 @@ function bfRestart() {
   }
   bfEquip(BF_PISTOL, true);
   updateWeaponLockUi();
+  lastResultWasLoss = false;
   player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer();
   updateBattlefieldHud();
   showToast('BATTLEFIELD · New match. You start with a pistol. First team to 30 wins!', 3000);
@@ -4915,8 +5136,8 @@ function updateBattlefieldBot(e, dt) {
 /* ------------------------------------------------------------------ */
 /* Multiplayer 1v1: rooms, sync, hit feedback, rematch, reconnect      */
 /* ------------------------------------------------------------------ */
-const MP_GOAL = 5;
-const MP_DEFAULT_STATUS = 'Create a room and share the 5-letter code. Your friend types the code and joins. No bots, first person only, first to 5 kills wins.';
+const MP_GOAL = 1;
+const MP_DEFAULT_STATUS = 'Create a room and share the 5-letter code. Your friend types the code and joins. No bots, first person only. One life each, no respawn — the first kill wins.';
 const mp = {
   net: null, role: null, method: 'cloud', code: '', active: false, linked: false, linkLost: false, weak: false,
   myScore: 0, theirScore: 0, won: null, wonOpen: false, rematchAsked: false, rematchGot: false,
@@ -5342,9 +5563,9 @@ function mpBeginMatch() {
   mp.pellets.length = 0; mp.lastStateT = 0; mp.lastRecvT = performance.now(); mp.rtt = 0; mp.pingT = 0;
   mpSetupRemote();
   mpUpdateRemote(0, true);
-  mpPushFeed('MATCH STARTED · FIRST TO 5 KILLS', false);
+  mpPushFeed('MATCH STARTED · ONE LIFE · FIRST KILL WINS', false);
   updateMpHud();
-  showToast('MULTIPLAYER 1 VS 1 · First to 5 kills wins. No bots. Good luck!', 4000);
+  showToast('MULTIPLAYER 1 VS 1 · One life each, no respawn. First kill wins. No bots. Good luck!', 4000);
   requestLock();
   canvas.focus({ preventScroll: true });
 }
@@ -5466,7 +5687,7 @@ function updateMpHud() {
   if (mpEls.theirScore && mpEls.theirScore.textContent !== String(mp.theirScore)) mpEls.theirScore.textContent = String(mp.theirScore);
   if (mpEls.myFill) mpEls.myFill.style.width = `${Math.min(100, Math.round((mp.myScore / MP_GOAL) * 100))}%`;
   if (mpEls.theirFill) mpEls.theirFill.style.width = `${Math.min(100, Math.round((mp.theirScore / MP_GOAL) * 100))}%`;
-  if (mpEls.goal) mpEls.goal.textContent = `FIRST TO ${MP_GOAL} KILLS · 1 VS 1`;
+  if (mpEls.goal) mpEls.goal.textContent = 'ONE LIFE · FIRST KILL WINS · 1 VS 1';
   if (mpEls.meta) {
     const role = mp.role === 'host' ? 'HOST' : 'GUEST';
     let link;
@@ -5761,7 +5982,7 @@ function mpApplyLocalDamage(dmg, head, def) {
   playHurt();
   if (player.hp <= 0) {
     player.hp = 0;
-    player.downT = 3.0;
+    player.downT = 99999;
     document.body.classList.add('down');
     releaseTouchControls();
     mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false;
@@ -5770,6 +5991,8 @@ function mpApplyLocalDamage(dmg, head, def) {
     mpSend({ t: 'hit', head: !!head, kill: true });
     mpPushFeed(head ? 'YOU WERE KILLED · HEADSHOT' : 'YOU WERE KILLED', true);
     mpSendState();
+    // No respawn in multiplayer: the first death loses the match.
+    if (!mp.wonOpen) mpWin(false);
   } else {
     mpSend({ t: 'hit', head: !!head, kill: false });
   }
@@ -5792,7 +6015,7 @@ function mpOnHitAck(msg) {
     mpPushFeed(msg.head ? 'HEADSHOT KILL · +1' : 'KILL · +1', false);
     mpSendState();
     updateMpHud();
-    if (mp.myScore >= MP_GOAL) mpWin(true);
+    if (!mp.wonOpen) mpWin(true);
   }
 }
 
@@ -5820,6 +6043,7 @@ function mpWin(iWon) {
   if (mp.wonOpen) return;
   mp.won = iWon ? 'me' : 'them';
   mp.wonOpen = true;
+  lastResultWasLoss = !iWon;
   ggWinOpen = true;
   mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false; drag = null; dragRight = null;
   for (const k of Object.keys(keys)) keys[k] = false;
@@ -5835,13 +6059,14 @@ function mpWin(iWon) {
 function mpRefreshWinText() {
   const iWon = mp.won === 'me';
   const mapName = (MAP_INFO[currentMapId] || MAP_INFO.compound).name.toUpperCase();
-  if (winKickerEl) winKickerEl.textContent = `MULTIPLAYER 1 VS 1 · ${mapName}`;
+  if (winKickerEl) winKickerEl.textContent = `MULTIPLAYER 1 VS 1 · ${mapName} · NO RESPAWN`;
   if (winTitleEl) winTitleEl.textContent = iWon ? 'YOU WIN!' : 'YOU LOSE';
-  if (winSubEl) winSubEl.textContent = iWon ? `You reached ${MP_GOAL} kills first. Final score ${mp.myScore} — ${mp.theirScore}.` : `Your rival reached ${MP_GOAL} kills first. Final score ${mp.myScore} — ${mp.theirScore}.`;
+  if (winSubEl) winSubEl.textContent = iWon ? `You got the first kill. One life each, no respawn. Final score ${mp.myScore} — ${mp.theirScore}.` : `Your rival got the first kill. One life each, no respawn. Final score ${mp.myScore} — ${mp.theirScore}.`;
   if (winStatL1El) winStatL1El.textContent = 'YOUR KILLS';
   if (winStatL2El) winStatL2El.textContent = 'RIVAL KILLS';
   if (ggWinScoreEl) ggWinScoreEl.textContent = String(mp.myScore);
   if (ggWinKillsEl) ggWinKillsEl.textContent = String(mp.theirScore);
+  if (winRecordsEl) winRecordsEl.innerHTML = '';
   if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
   if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'BACK TO MENU';
 }
@@ -5861,6 +6086,7 @@ mpEls.leave?.addEventListener('click', () => mpLeaveToMenu());
 
 function openMapMenu() {
   if (!started || settingsOpen || uiEditMode) return;
+  const toMain = gameMode === 'battlefield';
   started = false;
   window.__nightfall.started = false;
   releaseTouchControls();
@@ -5872,12 +6098,21 @@ function openMapMenu() {
   hud.setAttribute('aria-hidden', 'true');
   touchUI.classList.add('hidden');
   touchUI.setAttribute('aria-hidden', 'true');
+  if (toMain) {
+    hideGunGameWin(); bf.wonOpen = false; bf.won = null;
+    gameMode = lastSpMode && lastSpMode !== 'battlefield' && lastSpMode !== 'multiplayer' ? lastSpMode : 'classic';
+    overlay.classList.remove('gone');
+    showMenuScreen('main');
+    updateEnterLabel();
+    return;
+  }
   overlay.classList.remove('gone');
   selectedMapId = currentMapId;
   const mpMenu = gameMode === 'multiplayer';
+  if (!mpMenu) spStep = 'maps';
   showMenuScreen(mpMenu ? 'mp' : 'game');
   updateMapUi();
-  loadText.textContent = mpMenu ? 'Pick a map, then create or join a room.' : 'Pick a map and a mode, then Deploy.';
+  loadText.textContent = mpMenu ? 'Pick a map, then create or join a room.' : 'Pick a map first, then pick a game mode.';
   updateEnterLabel();
 }
 
@@ -6049,8 +6284,30 @@ function updateEnterLabel() {
   enterLabel.textContent = pad.active ? 'Press A or tap to enter' : (isTouch ? 'Tap to enter' : `Enter ${name}`);
 }
 
-// Main menu screens: Main -> Singleplayer (map + mode + Deploy) or Multiplayer (map + room), Characters, Settings, Credits.
-// Both Singleplayer and Multiplayer use #menuGame. CSS classes on #overlay show only the parts for each screen.
+// Singleplayer uses two steps: choose a map first, then choose a mode for that map.
+let spStep = 'maps';
+function applySpStepUi() {
+  const onSp = menuScreen === 'game' && overlay && overlay.classList.contains('on-sp');
+  if (overlay) {
+    overlay.classList.toggle('sp-step-maps', onSp && spStep === 'maps');
+    overlay.classList.toggle('sp-step-modes', onSp && spStep === 'modes');
+  }
+  const nm = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name.toUpperCase();
+  if (spModeMapName) spModeMapName.textContent = nm;
+  if (gameTitle && menuScreen === 'game') {
+    gameTitle.textContent = spStep === 'modes' ? `SINGLEPLAYER · CHOOSE A MODE ON ${nm}` : 'SINGLEPLAYER · CHOOSE A MAP';
+  }
+  if (onSp && loadText) {
+    loadText.textContent = spStep === 'modes' ? 'Pick a game mode, then press Deploy.' : 'Pick a map first, then pick a game mode.';
+  }
+}
+function setSpStep(step) {
+  spStep = step === 'modes' ? 'modes' : 'maps';
+  applySpStepUi();
+  window.__nightfall.spStep = spStep;
+}
+
+// Main menu screens: Main -> Singleplayer (map step -> mode step -> Deploy) or Multiplayer (map + room), Characters, Settings, Credits.
 function showMenuScreen(name) {
   const n = (name === 'mp' || menuScreens[name]) ? name : 'main';
   if (n === 'main' && gameMode === 'multiplayer') {
@@ -6075,30 +6332,39 @@ function showMenuScreen(name) {
     overlay.classList.toggle('on-mp', n === 'mp');
     overlay.classList.toggle('on-chars', n === 'chars');
   }
-  if (gameTitle) gameTitle.textContent = n === 'mp' ? 'MULTIPLAYER · 1 VS 1 · CHOOSE MAP' : 'SINGLEPLAYER · CHOOSE MAP AND MODE';
+  if (gameTitle) {
+    gameTitle.textContent = n === 'mp' ? 'MULTIPLAYER · 1 VS 1 · CHOOSE MAP' : 'SINGLEPLAYER · CHOOSE A MAP';
+  }
+  applySpStepUi();
   if (n === 'game' || n === 'mp') updateMapUi();
   if (n === 'chars') updateCharUi();
   window.__nightfall.menuScreen = n;
   return n;
 }
 
-// Singleplayer screen: show the single-player map + mode picker with a valid mode and map pair.
+// Singleplayer screen: always start on the map step with a valid map, then pick the mode.
 function prepareSingleplayerMenu() {
-  if (gameMode === 'multiplayer' || !GAME_MODES[gameMode]) gameMode = lastSpMode || 'classic';
-  if (gameMode === 'multiplayer') gameMode = 'classic';
-  if (gameMode === 'battlefield') selectedMapId = 'battlefield';
-  else if (selectedMapId === 'battlefield' && !isZombieMode()) selectedMapId = 'compound';
+  let mode = gameMode;
+  if (mode === 'multiplayer' || mode === 'battlefield' || !GAME_MODES[mode]) mode = lastSpMode || 'classic';
+  if (mode === 'multiplayer' || mode === 'battlefield' || !GAME_MODES[mode]) mode = 'classic';
+  gameMode = mode;
+  if (selectedMapId === 'battlefield') selectedMapId = 'compound';
+  if (gameMode === 'gungame') selectedMapId = 'gungame';
+  else if (selectedMapId === 'gungame') { gameMode = 'gungame'; }
   updateMikuMapUi();
   if (!isMapId(selectedMapId)) selectedMapId = 'compound';
+  spStep = 'maps';
   if (assetsReady) loadMap(selectedMapId);
+  updateMapUi();
 }
 
 // Multiplayer screen: pick a map, then create or join a room. No bots and no mode picker.
 function prepareMultiplayerMenu() {
   gameMode = 'multiplayer';
   updateMikuMapUi();
-  if (!isMapId(selectedMapId)) selectedMapId = 'compound';
+  if (selectedMapId === 'gungame' || selectedMapId === 'battlefield' || !isMapId(selectedMapId)) selectedMapId = 'compound';
   if (assetsReady) loadMap(selectedMapId);
+  updateMapUi();
 }
 
 function updateCharUi() {
@@ -6270,7 +6536,6 @@ function handlePadInput() {
   if (just[4]) cycleWeapon(-1);
   if (just[5]) cycleWeapon(1);
   if (just[8]) setFirstPerson(!view.first);
-  if (just[9]) resetPlayer();
   if (just[10]) pad.sprintLatch = !pad.sprintLatch;
   if (just[12]) triggerEmote('Wave', false);
   if (just[15]) triggerEmote('Salute', false);
@@ -6410,7 +6675,7 @@ function stopMedkit() {
 function useMedkit() {
   if (!started || player.downT > 0 || !player.grounded) return;
   if (medkitT > 0) return;
-  if (medkitUses <= 0) { showToast('No medkits left. Find a supply drop or respawn.', 1800); return; }
+  if (medkitUses <= 0) { showToast('No medkits left. Find a supply drop or start a new match.', 1800); return; }
   if (medkitCd > 0) { showToast('Medkit is not ready yet.', 1200); return; }
   if (player.hp >= player.maxHp) { showToast('Health is already full.', 1400); return; }
   if (emoteMenuOpen) closeEmoteMenu(false);
@@ -6562,6 +6827,7 @@ function addScore(points, label = '') {
     scoreChip.classList.add('pop');
   }
   scorePopT = 1.5;
+  if (started) refreshLiveHighscore();
 }
 function resetScore() {
   score = 0;
@@ -6621,6 +6887,7 @@ function gunGameOnKill() {
   gg.kills += 1;
   if (gg.idx >= GG_DEFS.length - 1) { gunGameWin(); return; }
   ggEquip(gg.idx + 1);
+  refreshLiveHighscore();
   const d = ALL_WEAPON_DEFS[weapon.index];
   const last = gg.idx === GG_DEFS.length - 1;
   showToast(last ? `GUN ${gg.idx + 1}/${GG_DEFS.length} · ${d.name} · LAST GUN — one more kill wins!` : `GUN ${gg.idx + 1}/${GG_DEFS.length} · ${d.name}`, 1700);
@@ -6629,8 +6896,10 @@ function gunGameOnKill() {
 
 function gunGameWin() {
   gg.won = true;
+  lastResultWasLoss = false;
   addScore(1000, 'GUN GAME WIN');
   ggWinOpen = true;
+  const rec = refreshLiveHighscore();
   if (winKickerEl) winKickerEl.textContent = 'GUN GAME COMPLETE · ALL 40 GUNS';
   if (winTitleEl) winTitleEl.textContent = 'YOU WIN!';
   if (winSubEl) winSubEl.textContent = 'You worked through every gun, from the first pistol to the last sniper rifle.';
@@ -6646,8 +6915,12 @@ function gunGameWin() {
   if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   if (ggWinScoreEl) ggWinScoreEl.textContent = String(score);
   if (ggWinKillsEl) ggWinKillsEl.textContent = String(gg.kills);
+  if (winRecordsEl) winRecordsEl.innerHTML = `BEST ON GUN GAME ARENA · GUN GAME<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>`;
+  if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MAP / MODE';
   if (ggWinEl) {
     ggWinEl.classList.remove('hidden');
+    ggWinEl.classList.remove('lose');
     ggWinEl.setAttribute('aria-hidden', 'false');
   }
   document.body.classList.add('gg-won');
@@ -6659,8 +6932,10 @@ function hideGunGameWin() {
   ggWinOpen = false;
   if (ggWinEl) {
     ggWinEl.classList.add('hidden');
+    ggWinEl.classList.remove('lose');
     ggWinEl.setAttribute('aria-hidden', 'true');
   }
+  if (winRecordsEl) winRecordsEl.innerHTML = '';
   document.body.classList.remove('gg-won');
 }
 
@@ -7001,7 +7276,6 @@ const KEY_ACTIONS = [
   { id: 'emotes', label: 'Emote menu', key: 'KeyB' },
   { id: 'medkit', label: 'Medkit', key: 'KeyK' },
   { id: 'maps', label: 'Map menu', key: 'KeyP' },
-  { id: 'respawn', label: 'Respawn', key: 'KeyT' },
   { id: 'hud', label: 'Show / hide HUD', key: 'KeyH' },
   { id: 'mute', label: 'Mute sound', key: 'KeyM' },
   { id: 'settings', label: 'Settings', key: 'KeyO' },
@@ -7461,6 +7735,7 @@ for (const b of menuBtns) {
   b.addEventListener('click', () => {
     const target = b.dataset.menu;
     if (target === 'singleplayer') { prepareSingleplayerMenu(); showMenuScreen('game'); }
+    else if (target === 'battlefield') { startBattlefieldFromMenu(); }
     else if (target === 'multiplayer') { prepareMultiplayerMenu(); showMenuScreen('mp'); }
     else if (target === 'characters') showMenuScreen('chars');
     else if (target === 'settings') openSettings('controls');
@@ -7588,8 +7863,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (ggWinOpen) {
-    if (e.code === 'Enter') { e.preventDefault(); if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); }
-    else if (e.code === 'Escape') { e.preventDefault(); if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); }
+    if (e.code === 'Enter') { e.preventDefault(); ggWinAgainBtn?.click(); }
+    else if (e.code === 'Escape') { e.preventDefault(); ggWinMenuBtn?.click(); }
     return;
   }
   if (!started) {
@@ -7598,17 +7873,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (isPortraitPhone()) return;
-  if (player.downT > 0) {
-    if (currentMapId === 'sandbox' && !sandbox.respawn && e.code === b.respawn && !e.repeat) {
-      e.preventDefault();
-      player.downT = 0;
-      player.hp = player.maxHp;
-      document.body.classList.remove('down');
-      resetPlayer();
-      showToast('Back in the fight.', 1800);
-    }
-    return;
-  }
+  if (player.downT > 0) return;
   if (isMoveKey(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === b.maps) { openMapMenu(); return; }
@@ -7648,7 +7913,6 @@ window.addEventListener('keydown', (e) => {
 
   keys[e.code] = true;
   if (e.code === b.jump) queueJump();
-  if (e.code === b.respawn && gameMode !== 'multiplayer') resetPlayer();
   if (e.code === b.medkit) useMedkit();
   if (e.code === b.hud) hud.classList.toggle('hidden');
   if (e.code === b.mute) {
@@ -8018,20 +8282,27 @@ touchAdsBtn.addEventListener('pointerdown', (e) => {
   touchAdsBtn.classList.toggle('active', adsTouch);
 });
 
-enterBtn.addEventListener('click', () => {
-  if (!assetsReady || started || gameMode === 'multiplayer') return;
+function showStartToast() {
   if (gameMode === 'battlefield') {
-    selectedMapId = 'battlefield';
-  } else if (settings.randomize) {
-    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && isMapId(m));
-    const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
-    selectedMapId = pick;
+    showToast('BATTLEFIELD · You start with a pistol. Find guns on crates and tables, capture flags A, B and C. First team to 30 wins!', 7000);
+  } else if (isZombieMode()) {
+    const modeToast = gameMode === 'gungame' ? 'GUN GAME ARENA · Every kill gives you the next gun. Clear all 40 guns to win. One life — no respawn!' : gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. One life — no respawn. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. One life — no respawn. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher. One life — no respawn.';
+    showToast(modeToast, 6000);
+  } else {
+    showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. One life — no respawn. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
   }
+}
+
+function startMatchFromMenu() {
+  if (!assetsReady || started) return;
+  if (gameMode === 'gungame') selectedMapId = 'gungame';
   // Always build the match fresh, even when mode and map did not change.
   loadMap(selectedMapId);
   updateMapUi();
-  if (player.downT > 0) { player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer(); }
+  player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer();
+  hideGunGameWin();
   started = true;
+  window.__nightfall.started = true;
   initAudio();
   enterBtn.blur();
   overlay.classList.add('gone');
@@ -8045,15 +8316,55 @@ enterBtn.addEventListener('click', () => {
   requestLock();
   canvas.focus({ preventScroll: true });
   if (mixer) playAction('Idle', { fade: 0.1 });
-  if (isZombieMode()) {
-    const modeToast = gameMode === 'gungame' ? 'GUN GAME · Every kill gives you the next gun. Clear all 40 guns to win!' : gameMode === 'endless' ? 'ZOMBIE ENDLESS · They keep coming. Survive as long as you can.' : gameMode === 'nightmare' ? 'NIGHTMARE · Strong zombies in growing waves. Keep moving and aim for the head.' : 'ZOMBIE WAVES · Easy start, then each wave gets bigger and tougher.';
-    showToast(modeToast, 6000);
-  } else if (gameMode === 'battlefield') {
-    showToast('BATTLEFIELD · You start with a pistol. Find guns on crates and tables, capture flags A, B and C. First team to 30 wins!', 7000);
-  } else {
-    showToast(currentMapId === 'sandbox' ? `SANDBOX READY · ${sandboxSummaryText()}. Press P for the map menu to change the setup.` : mapInfo(currentMapId).toast, 9000);
-  }
+  showStartToast();
+}
+
+// Battlefield is its own game: the main menu button starts it directly.
+function startBattlefieldFromMenu() {
+  if (!assetsReady || started) return;
+  if (gameMode === 'multiplayer') mpCloseAll();
+  gameMode = 'battlefield';
+  selectedMapId = 'battlefield';
+  startMatchFromMenu();
+}
+
+// Start a fresh match after a loss (new run, not a respawn in the old run).
+function restartAfterGameOver() {
+  if (!assetsReady) return;
+  lastResultWasLoss = false;
+  hideGunGameWin();
+  resetScore();
+  const keepMap = currentMapId === 'battlefield' ? 'battlefield' : (isMapId(selectedMapId) ? selectedMapId : currentMapId);
+  if (gameMode === 'gungame') selectedMapId = 'gungame';
+  loadMap(keepMap);
+  player.downT = 0; player.hp = player.maxHp; document.body.classList.remove('down'); resetPlayer();
+  started = true;
   window.__nightfall.started = true;
+  initAudio();
+  overlay.classList.add('gone');
+  hud.classList.remove('hidden');
+  hud.setAttribute('aria-hidden', 'false');
+  if (isTouch) {
+    lockLandscape();
+    touchUI.classList.remove('hidden');
+    touchUI.setAttribute('aria-hidden', 'false');
+  }
+  requestLock();
+  canvas.focus({ preventScroll: true });
+  if (mixer) playAction('Idle', { fade: 0.1 });
+  showToast(`TRY AGAIN · ${mapInfo(currentMapId).name.toUpperCase()} · ${modeLabel(gameMode)} · one life, no respawn`, 3200);
+}
+
+enterBtn.addEventListener('click', () => {
+  if (!assetsReady || started || gameMode === 'multiplayer') return;
+  if (gameMode === 'gungame') {
+    selectedMapId = 'gungame';
+  } else if (settings.randomize) {
+    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && m !== 'gungame' && m !== 'gungame' && isMapId(m));
+    const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
+    selectedMapId = pick;
+  }
+  startMatchFromMenu();
 });
 
 for (const c of mapCards) {
@@ -8064,36 +8375,61 @@ for (const c of mapCards) {
       applySettings();
     }
     const id = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
-    if (id === 'battlefield' && gameMode !== 'multiplayer' && !isZombieMode()) {
-      // The Battlefield map runs the Battlefield mode unless a zombie mode is active.
-      gameMode = 'battlefield';
-      saveGameMode();
-      selectedMapId = 'battlefield';
-      loadMap('battlefield');
+    if (gameMode === 'multiplayer') {
+      // Multiplayer: pick a map and stay on the room panel; Gun Game Arena is single-player only.
+      selectedMapId = id === 'gungame' || id === 'battlefield' ? 'compound' : id;
+      loadMap(selectedMapId);
       updateMapUi();
+      c.blur();
       return;
     }
-    if (gameMode === 'battlefield' && id !== 'battlefield') { gameMode = 'classic'; saveGameMode(); }
     selectedMapId = id;
+    if (id === 'gungame') {
+      gameMode = 'gungame';
+    } else if (gameMode === 'gungame' || gameMode === 'battlefield' || gameMode === 'multiplayer') {
+      gameMode = (lastSpMode && lastSpMode !== 'gungame' && lastSpMode !== 'battlefield' && lastSpMode !== 'multiplayer') ? lastSpMode : 'classic';
+    }
+    saveGameMode();
     loadMap(selectedMapId);
     updateMapUi();
+    // Map first, then mode: choosing a map moves to the mode step for that map.
+    if (menuScreen === 'game') setSpStep('modes');
+    c.blur();
   });
 }
 for (const c of modeCards) {
   c.addEventListener('click', () => {
-    if (!GAME_MODES[c.dataset.mode]) return;
-    if (gameMode === 'multiplayer' && c.dataset.mode !== 'multiplayer') mpCloseAll();
-    gameMode = c.dataset.mode;
+    const mode = c.dataset.mode;
+    if (!GAME_MODES[mode] || mode === 'battlefield' || mode === 'multiplayer') return;
+    if (selectedMapId === 'gungame' && mode !== 'gungame') return;
+    if (mode === 'gungame') selectedMapId = 'gungame';
+    if (gameMode === 'multiplayer') mpCloseAll();
+    gameMode = mode;
     saveGameMode();
-    if (gameMode === 'battlefield') selectedMapId = 'battlefield';
-    else if (selectedMapId === 'battlefield' && !isZombieMode()) selectedMapId = 'compound';
     loadMap(selectedMapId);
     updateMapUi();
     c.blur();
   });
 }
-ggWinAgainBtn?.addEventListener('click', () => { if (gameMode === 'multiplayer') mpRematchRequest(); else if (gameMode === 'battlefield') bfRestart(); else gunGameRestart(); ggWinAgainBtn.blur(); });
-ggWinMenuBtn?.addEventListener('click', () => { if (gameMode === 'multiplayer') mpLeaveToMenu(); else if (gameMode === 'battlefield') { hideGunGameWin(); bf.wonOpen = false; openMapMenu(); } else gunGameMenu(); ggWinMenuBtn.blur(); });
+spChangeMap?.addEventListener('click', () => { setSpStep('maps'); spChangeMap.blur(); });
+ggWinAgainBtn?.addEventListener('click', () => {
+  if (gameMode === 'multiplayer') mpRematchRequest();
+  else if (gameMode === 'battlefield') bfRestart();
+  else if (lastResultWasLoss) restartAfterGameOver();
+  else gunGameRestart();
+  ggWinAgainBtn.blur();
+});
+ggWinMenuBtn?.addEventListener('click', () => {
+  if (gameMode === 'multiplayer') mpLeaveToMenu();
+  else {
+    const wasBf = gameMode === 'battlefield';
+    hideGunGameWin();
+    lastResultWasLoss = false;
+    if (wasBf) bf.wonOpen = false;
+    openMapMenu();
+  }
+  ggWinMenuBtn.blur();
+});
 if (btnMap) {
   btnMap.addEventListener('click', (e) => {
     e.preventDefault();
@@ -8114,7 +8450,7 @@ const sbEls = {
   health: document.getElementById('sbHealth'), healthVal: document.getElementById('sbHealthVal'),
   dummies: document.getElementById('sbDummies'), dummiesVal: document.getElementById('sbDummiesVal'),
   timeOfDay: document.getElementById('sbTime'), weather: document.getElementById('sbWeather'),
-  respawn: document.getElementById('sbRespawn'), botsRespawn: document.getElementById('sbBotsRespawn'),
+  botsRespawn: document.getElementById('sbBotsRespawn'),
   lowGravity: document.getElementById('sbLowGrav'), infiniteAmmo: document.getElementById('sbInfAmmo'),
   reset: document.getElementById('sbReset'), summary: document.getElementById('sbSummary'),
 };
@@ -8130,7 +8466,6 @@ function updateSandboxPanel() {
   sbEls.dummies.value = sandbox.dummies; sbEls.dummiesVal.textContent = sandbox.dummies;
   sbEls.timeOfDay.value = sandbox.timeOfDay;
   sbEls.weather.value = sandbox.weather;
-  sbEls.respawn.checked = sandbox.respawn;
   sbEls.botsRespawn.checked = sandbox.botsRespawn;
   sbEls.lowGravity.checked = sandbox.lowGravity;
   sbEls.infiniteAmmo.checked = sandbox.infiniteAmmo;
@@ -8142,7 +8477,7 @@ function applySandboxPanel(reload) {
     bots: sbEls.bots.value, difficulty: sbEls.difficulty.value, behaviour: sbEls.behaviour.value,
     botWeapon: sbEls.botWeapon.value, loadout: sbEls.loadout.value, speed: sbEls.speed.value,
     health: sbEls.health.value, dummies: sbEls.dummies.value, timeOfDay: sbEls.timeOfDay.value,
-    weather: sbEls.weather.value, respawn: sbEls.respawn.checked, botsRespawn: sbEls.botsRespawn.checked,
+    weather: sbEls.weather.value, botsRespawn: sbEls.botsRespawn.checked,
     lowGravity: sbEls.lowGravity.checked, infiniteAmmo: sbEls.infiniteAmmo.checked,
   });
   saveSandboxConfig();
@@ -8155,7 +8490,7 @@ if (sbEls.bots) {
     sbEls[key].addEventListener('input', () => applySandboxPanel(false));
     sbEls[key].addEventListener('change', () => applySandboxPanel(true));
   }
-  for (const key of ['difficulty', 'behaviour', 'botWeapon', 'loadout', 'timeOfDay', 'weather', 'respawn', 'botsRespawn', 'lowGravity', 'infiniteAmmo']) {
+  for (const key of ['difficulty', 'behaviour', 'botWeapon', 'loadout', 'timeOfDay', 'weather', 'botsRespawn', 'lowGravity', 'infiniteAmmo']) {
     sbEls[key].addEventListener('change', () => applySandboxPanel(true));
   }
   sbEls.reset.addEventListener('click', () => {
@@ -8441,7 +8776,7 @@ function updateHud(dt, moving, sprinting) {
     } else if (gameMode === 'battlefield') {
       txt = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED · FIRST TO ${BF_GOAL}`;
     } else if (gameMode === 'multiplayer') {
-      txt = `MULTIPLAYER 1 VS 1 · YOU ${mp.myScore} — ${mp.theirScore} RIVAL · FIRST TO ${MP_GOAL}`;
+      txt = `MULTIPLAYER 1 VS 1 · YOU ${mp.myScore} — ${mp.theirScore} RIVAL · ONE LIFE · FIRST KILL WINS`;
     } else if (isZombieMode()) {
       const alive = enemies.filter((e) => e.zombie && !e.dead).length;
       if (gameMode === 'endless') {
@@ -8529,7 +8864,9 @@ function updateHud(dt, moving, sprinting) {
   const showCross = weapon.drawn && !scoped && !emote && !emoteMenuOpen && medkitT <= 0;
   crosshairEl.classList.toggle('on', showCross);
   if (showCross) {
-    const spread = 5 + weapon.bloom * 14 + (speed / SPRINT_SPEED) * 8 + (player.grounded ? 0 : 10) - weapon.ads * 3;
+    let spread = 5 + weapon.bloom * 14 + (speed / SPRINT_SPEED) * 8 + (player.grounded ? 0 : 10) - weapon.ads * 3;
+    const isSniper = def.id === 'sniper' || def.mode === 'BOLT' || def.cat === 'sniper';
+    if (isSniper && weapon.ads <= 0.5) spread = Math.max(spread, 36);
     crosshairEl.style.setProperty('--spread', `${Math.max(2, spread).toFixed(1)}px`);
   }
   if (hitMarkerT > 0) {
@@ -8583,19 +8920,8 @@ function renderFrame(dt) {
     return;
   }
 
-  if (player.downT > 0) {
-    player.downT -= dt;
-    if (player.downT <= 0) {
-      player.downT = 0;
-      document.body.classList.remove('down');
-      player.hp = player.maxHp;
-      player.lastDamage = -10;
-      damageFlash = 0;
-      resetPlayer();
-      if (gameMode === 'multiplayer' && mp.active) mpOnLocalRespawn();
-      showToast('Back in the fight.', 1800);
-    }
-  } else if (player.hp > 0 && player.hp < player.maxHp && elapsed - player.lastDamage > 4) {
+  // No respawn: death opens the YOU LOSE / game over screen (ggWinOpen pauses the match).
+  if (player.hp > 0 && player.hp < player.maxHp && elapsed - player.lastDamage > 4) {
     player.hp = Math.min(player.maxHp, player.hp + 9 * dt);
   }
 
@@ -8904,13 +9230,58 @@ window.__nightfall = {
   setPlayerHp(n) {
     player.hp = THREE.MathUtils.clamp(n, 0, player.maxHp);
   },
+  getSpreadDeg,
+  getSpreadInfo() {
+    return {
+      id: weapon.def.id, name: weapon.def.name, mode: weapon.def.mode, cat: weapon.def.cat || null,
+      ads: +weapon.ads.toFixed(3), scoped: document.body.classList.contains('scoped'), spreadDeg: +getSpreadDeg().toFixed(3),
+    };
+  },
+  setAds(v) {
+    if (v === null || typeof v === 'undefined') { dbgAdsHold = null; return 0; }
+    dbgAdsHold = THREE.MathUtils.clamp(Number(v) || 0, 0, 1);
+    weapon.ads = dbgAdsHold;
+    return dbgAdsHold;
+  },
+  getHighscore(mapId, mode) { return getHighscore(mapId, mode); },
+  getAllHighscores() { return JSON.parse(JSON.stringify(loadHighscores())); },
+  clearHighscores() { highscoreData = {}; saveHighscores(); updateMapUi(); return true; },
+  recordHighscore(mapId, mode, round, pts) { const r = recordHighscore(mapId, mode, round, pts); updateMapUi(); return r; },
+  getGameOverState() {
+    return {
+      open: !!(ggWinEl && !ggWinEl.classList.contains('hidden')), isLoss: lastResultWasLoss,
+      title: winTitleEl ? winTitleEl.textContent : '', sub: winSubEl ? winSubEl.textContent : '', kicker: winKickerEl ? winKickerEl.textContent : '',
+      records: winRecordsEl ? winRecordsEl.textContent : '', stat1Label: winStatL1El ? winStatL1El.textContent : '', stat1: ggWinScoreEl ? ggWinScoreEl.textContent : '',
+      stat2Label: winStatL2El ? winStatL2El.textContent : '', stat2: ggWinKillsEl ? ggWinKillsEl.textContent : '',
+      again: ggWinAgainBtn ? ggWinAgainBtn.textContent : '', menu: ggWinMenuBtn ? ggWinMenuBtn.textContent : '',
+      hp: Math.round(player.hp), downT: player.downT, started, mode: gameMode, map: currentMapId,
+    };
+  },
+  triggerGameOver() { applyPlayerDamage(99999); return this.getGameOverState(); },
+  restartAfterGameOver,
+  startBattlefield() { startBattlefieldFromMenu(); return true; },
+  getExplosionState,
+  getMenuState() {
+    return {
+      screen: menuScreen, spStep, mode: gameMode, selectedMap: selectedMapId, currentMap: currentMapId, title: gameTitle ? gameTitle.textContent : '',
+      overlayOnSp: overlay.classList.contains('on-sp'), overlayOnMp: overlay.classList.contains('on-mp'),
+      stepMaps: overlay.classList.contains('sp-step-maps'), stepModes: overlay.classList.contains('sp-step-modes'),
+      mapCards: mapCards.map((c) => ({ id: c.dataset.map, active: c.classList.contains('active'), hidden: !!c.hidden, visible: !!(c.offsetWidth || c.offsetHeight) })),
+      modeCards: modeCards.map((c) => ({ mode: c.dataset.mode, active: c.classList.contains('active'), hidden: c.classList.contains('hidden'), visible: !!(c.offsetWidth || c.offsetHeight) })),
+      modeNote: modeNote ? modeNote.textContent : '', modeTitle: modeTitleEl ? modeTitleEl.textContent : '',
+      recordLine: spRecordLine ? spRecordLine.textContent : '', spModeMap: spModeMapName ? spModeMapName.textContent : '',
+      enterVisible: !!(enterBtn && enterBtn.offsetParent !== null), enterLabel: enterLabel ? enterLabel.textContent : '',
+      mapBarVisible: !!(spModeBar && spModeBar.offsetParent !== null),
+    };
+  },
   setMode(m) {
     if (!GAME_MODES[m]) return false;
     gameMode = m;
     saveGameMode();
     let target = currentMapId;
     if (m === 'battlefield') target = 'battlefield';
-    else if (target === 'battlefield') target = isZombieMode() ? 'sandbox' : 'compound';
+    else if (m === 'gungame') target = 'gungame';
+    else if (target === 'battlefield' || target === 'gungame') target = isZombieMode() ? 'sandbox' : 'compound';
     if (isZombieMode() && target === 'compound') target = 'sandbox';
     selectedMapId = target;
     loadMap(target);
@@ -8941,7 +9312,7 @@ window.__nightfall = {
       enemyCount: enemies.length, bots: enemies.filter((e) => !e.zombie).length, zombies: enemies.filter((e) => e.zombie).length,
       aliveBots: enemies.filter((e) => !e.zombie && !e.dead).length, aliveZombies: enemies.filter((e) => e.zombie && !e.dead).length,
       spawns: currentMapSpawns.map((s) => ({ x: +s.x.toFixed(2), z: +s.z.toFixed(2) })),
-      effectRoots: { tracers: tracers.filter((t) => t.t > 0).length, decals: decals.filter((d) => d.visible).length, sparks: sparks.filter((s) => s.life > 0).length, shells: shells.filter((s) => s.life > 0).length, puffs: puffs.filter((p) => p.life > 0).length },
+      effectRoots: { tracers: tracers.filter((t) => t.t > 0).length, decals: decals.filter((d) => d.visible).length, sparks: sparks.filter((s) => s.life > 0).length, shells: shells.filter((s) => s.life > 0).length, puffs: puffs.filter((p) => p.life > 0).length, blasts: blasts.filter((b) => b.life > 0).length },
       supplyActive: !!(supply && supply.active), bfActive: bf.active, bfPickups: bf.pickups.length, bfFlags: bf.flags.length,
       bfObjectsInScene: !!(bf.root && bf.root.parent), ggIdx: gg.idx, ggKills: gg.kills, ggWon: gg.won,
       endlessT: +endlessT.toFixed(2), zombieKills, weaponIndex: weapon.index, weaponName: weapon.def.name, drawn: weapon.drawn, ammoMag: ammo[weapon.index]?.mag, ammoReserve: ammo[weapon.index]?.reserve,
@@ -8959,6 +9330,7 @@ window.__nightfall = {
       zombies: enemies.filter((e) => e.zombie).map((e) => ({
         model: e.modelName, type: e.zType, label: e.zLabel || '', hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead,
         x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible,
+        tiltX: +e.root.rotation.x.toFixed(2), tiltZ: +e.root.rotation.z.toFixed(2), y: +e.root.position.y.toFixed(2), rootScale: +e.root.scale.x.toFixed(2),
         dmg: e.zDmg, speed: +e.zSpeed.toFixed(2), scale: +(e.zScale || 1).toFixed(2), exploded: !!e.exploded,
         touch: e.zType === 'bomber' ? +(BOMBER_TOUCH_RADIUS * (e.zScale || 1)).toFixed(2) : 0,
       })),

@@ -1,4 +1,3 @@
-tools/bake_chars.py
 tools/quaternius_chars/men_license.txt
 tools/quaternius_chars/men_swat.gltf
 tools/quaternius_chars/women_license.txt

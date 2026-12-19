@@ -58,7 +58,7 @@ export const WEAPON_DEFS = [
   {
     id: 'sniper', name: 'INTERVENTION SNIPER', short: 'SNIPER', type: 'gun', mode: 'BOLT', key: '5',
     magSize: 5, reserve: 30, rpm: 46, damage: 120, pellets: 1,
-    spread: 4.2, adsSpread: 0.02, reloadTime: 2.9, range: 260, falloffStart: 80,
+    spread: 8.5, adsSpread: 0.02, reloadTime: 2.9, range: 260, falloffStart: 80,
     recoilPitch: 0.045, recoilYaw: 0.007, adsFov: 17, cycleTime: 0.8, shake: 0.7,
     viewPos: [0.18, -0.185, -0.52], adsPos: [0.0, -0.06, -0.44], viewScale: 0.88,
     rightHand: [0.0, -0.115, 0.06], leftHand: [0.0, -0.055, -0.30],
