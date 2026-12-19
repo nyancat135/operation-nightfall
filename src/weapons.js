@@ -23,7 +23,7 @@ export const WEAPON_DEFS = [
     viewPos: [0.165, -0.175, -0.47], adsPos: [0.0, -0.09, -0.40], viewScale: 0.92,
     rightHand: [0.0, -0.12, 0.05], leftHand: [0.0, -0.07, -0.27],
     sound: 'm4', tracer: 0xffd27a, muzzleScale: 1.0, scope: 'acog', scopeName: '2.5× PRISM',
-    model: 'assaultrifle2-2', scopeModel: 'scope-1', icon: '/assets/guns/icons/assaultrifle2-2.webp',
+    model: 'assaultrifle2-2', wpModel: 'ThirdPersonM4A1', scopeModel: 'scope-1', icon: '/assets/guns/icons/assaultrifle2-2.webp',
   },
   {
     id: 'ak', name: 'AK-47', short: 'AK-47', type: 'gun', mode: 'AUTO', key: '2',
@@ -33,7 +33,7 @@ export const WEAPON_DEFS = [
     viewPos: [0.17, -0.18, -0.49], adsPos: [0.0, -0.10, -0.42], viewScale: 0.92,
     rightHand: [0.0, -0.12, 0.055], leftHand: [0.0, -0.065, -0.26],
     sound: 'ak', tracer: 0xffc46a, muzzleScale: 1.1,
-    model: 'assaultrifle-2', icon: '/assets/guns/icons/assaultrifle-2.webp',
+    model: 'assaultrifle-2', wpModel: 'ThirdPersonAK47', icon: '/assets/guns/icons/assaultrifle-2.webp',
   },
   {
     id: 'mp5', name: 'MP5 SMG', short: 'MP5', type: 'gun', mode: 'AUTO', key: '3',
@@ -43,7 +43,7 @@ export const WEAPON_DEFS = [
     viewPos: [0.16, -0.165, -0.43], adsPos: [0.0, -0.075, -0.36], viewScale: 0.95,
     rightHand: [0.0, -0.12, 0.045], leftHand: [0.0, -0.06, -0.20],
     sound: 'mp5', tracer: 0xffe09a, muzzleScale: 0.85,
-    model: 'submachinegun-1', icon: '/assets/guns/icons/submachinegun-1.webp',
+    model: 'submachinegun-1', wpModel: 'ThirdPersonMiniUzi', icon: '/assets/guns/icons/submachinegun-1.webp',
   },
   {
     id: 'spas', name: 'SPAS-12 SHOTGUN', short: 'SPAS', type: 'gun', mode: 'PUMP', key: '4',
@@ -53,7 +53,7 @@ export const WEAPON_DEFS = [
     viewPos: [0.18, -0.185, -0.50], adsPos: [0.0, -0.045, -0.42], viewScale: 0.90,
     rightHand: [0.0, -0.115, 0.06], leftHand: [0.0, -0.055, -0.34],
     sound: 'spas', tracer: 0xffd9a0, muzzleScale: 1.5,
-    model: 'shotgun-2', icon: '/assets/guns/icons/shotgun-2.webp',
+    model: 'shotgun-2', wpModel: 'ThirdPersonM1014', icon: '/assets/guns/icons/shotgun-2.webp',
   },
   {
     id: 'sniper', name: 'INTERVENTION SNIPER', short: 'SNIPER', type: 'gun', mode: 'BOLT', key: '5',
@@ -63,12 +63,13 @@ export const WEAPON_DEFS = [
     viewPos: [0.18, -0.185, -0.52], adsPos: [0.0, -0.06, -0.44], viewScale: 0.88,
     rightHand: [0.0, -0.115, 0.06], leftHand: [0.0, -0.055, -0.30],
     sound: 'sniper', tracer: 0xfff0c0, muzzleScale: 1.7, scope: 'sniper', scopeName: '8× SCOPE',
-    model: 'sniperrifle-2', icon: '/assets/guns/icons/sniperrifle-2.webp',
+    model: 'sniperrifle-2', wpModel: 'ThirdPersonAWP', icon: '/assets/guns/icons/sniperrifle-2.webp',
   },
   {
     id: 'knife', name: 'COMBAT KNIFE', short: 'KNIFE', type: 'knife', mode: 'MELEE', key: '6',
     damage: 55, range: 1.9, swingTime: 0.46,
     viewPos: [0.22, -0.20, -0.42], adsPos: [0.22, -0.20, -0.42], viewScale: 1.0,
+    wpModel: 'ThirdPersonKnife_01',
     rightHand: [0, 0, 0.035], leftHand: null,
     sound: 'knife',
   },
@@ -76,6 +77,7 @@ export const WEAPON_DEFS = [
     id: 'karambit', name: 'KARAMBIT', short: 'KARAMBIT', type: 'knife', mode: 'MELEE', key: '7',
     damage: 42, range: 1.65, swingTime: 0.34,
     viewPos: [0.22, -0.20, -0.40], adsPos: [0.22, -0.20, -0.40], viewScale: 1.0,
+    wpModel: 'ThirdPersonKnife_02',
     rightHand: [0, 0, 0.045], leftHand: null,
     sound: 'knife',
   },
@@ -92,7 +94,127 @@ for (const def of ALL_WEAPON_DEFS) {
   const sightY = scopeInfo ? info.topY + scopeInfo.eyeY : (typeof info.eyeY === 'number' ? info.eyeY : info.topY + 0.014);
   def.sightY = +sightY.toFixed(4);
   def.adsPos = [0, -(sightY * (def.viewScale || 1)), def.adsPos[2]];
-  def.icon = `${BASE}assets/guns/icons/${def.model}.webp`;
+  if (def.wpModel) {
+    const wpShort = def.wpModel.replace('ThirdPerson', '');
+    def.icon = `${BASE}assets/weapons-pack/icons/${wpShort}.webp`;
+  } else {
+    def.icon = `${BASE}assets/guns/icons/${def.model}.webp`;
+  }
+}
+// Old Quaternius icon path kept as a fallback for the weapon pack defs.
+for (const def of ALL_WEAPON_DEFS) {
+  if (def.wpModel) def.iconFallback = `${BASE}assets/guns/icons/${def.model}.webp`;
+}
+
+/* ------------------------------------------------------------------ */
+/* 00amza Weapons Pack Lowpoly Pro (CC BY 4.0)                         */
+/* Each gun def names a ThirdPerson* node from scene.gltf. The raw     */
+/* models lie in the XY plane with the muzzle towards -X; we rotate    */
+/* them to the game gun space (barrel -Z, up +Y), centre them and      */
+/* measure muzzle, length and sight height.                            */
+/* ------------------------------------------------------------------ */
+const wpModels = new Map();   // wpModel name -> { template: Group, info }
+const WP_TOP_Y = 0.055;
+
+function prepareWpModel(name, scene) {
+  if (wpModels.has(name)) return wpModels.get(name);
+  const src = scene.getObjectByName(name);
+  if (!src) return null;
+  const clone = src.clone(true);
+  const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3();
+  src.matrixWorld.decompose(wp, wq, ws);
+  clone.position.copy(wp); clone.quaternion.copy(wq); clone.scale.copy(ws);
+  clone.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const cloned = mats.map((m) => {
+      const nm = m.clone();
+      if (nm.map) {
+        nm.map.colorSpace = THREE.SRGBColorSpace;
+        nm.map.anisotropy = 8;
+        nm.map.needsUpdate = true;
+      }
+      nm.metalness = Math.min(0.5, Math.max(0.25, nm.metalness || 0.32));
+      nm.roughness = 0.5;
+      nm.envMapIntensity = 1.35;
+      nm.side = THREE.FrontSide;
+      nm.needsUpdate = true;
+      return nm;
+    });
+    o.material = Array.isArray(o.material) ? cloned : cloned[0];
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.userData.matKey = 'gunmetal';
+    o.userData.baseMat = o.material;
+    o.userData.wpPart = true;
+  });
+  const holder = new THREE.Group();
+  holder.add(clone);
+  const inner = new THREE.Group();
+  inner.rotation.y = -Math.PI / 2;
+  inner.add(holder);
+  const template = new THREE.Group();
+  template.add(inner);
+  template.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(template);
+  const c = box.getCenter(new THREE.Vector3());
+  inner.position.set(-c.x, WP_TOP_Y - box.max.y, -c.z);
+  template.updateMatrixWorld(true);
+  const box2 = new THREE.Box3().setFromObject(template);
+  const info = {
+    len: +(box2.max.z - box2.min.z).toFixed(4),
+    minZ: +box2.min.z.toFixed(4), maxZ: +box2.max.z.toFixed(4),
+    muzzleZ: +box2.min.z.toFixed(4), topY: +box2.max.y.toFixed(4), eyeY: +box2.max.y.toFixed(4),
+    minY: +box2.min.y.toFixed(4), maxY: +box2.max.y.toFixed(4),
+    halfW: +((box2.max.x - box2.min.x) / 2).toFixed(4),
+  };
+  const rec = { template, info };
+  wpModels.set(name, rec);
+  return rec;
+}
+
+export function hasWeaponPack() { return wpModels.size > 0; }
+
+export function setupWeaponPackGltf(gltf) {
+  if (!gltf || !gltf.scene) return;
+  gltf.scene.updateMatrixWorld(true);
+  for (const def of ALL_WEAPON_DEFS) {
+    if (!def.wpModel) continue;
+    prepareWpModel(def.wpModel, gltf.scene);
+  }
+  for (const def of ALL_WEAPON_DEFS) {
+    const rec = def.wpModel && wpModels.get(def.wpModel);
+    if (!rec) continue;
+    def.sightY = rec.info.topY;
+    def.adsPos = [0, -(rec.info.topY * (def.viewScale || 1)), def.adsPos[2]];
+  }
+}
+
+export function getWeaponPackModelNames() {
+  return [...new Set(ALL_WEAPON_DEFS.map((d) => d.wpModel).filter(Boolean))];
+}
+
+function buildWeaponPackModel(def) {
+  const rec = wpModels.get(def.wpModel);
+  const group = new THREE.Group();
+  group.userData.model = def.model || null;
+  group.userData.wpModel = def.wpModel;
+  group.userData.wpInfo = rec.info;
+  const model = rec.template.clone(true);
+  model.traverse((o) => {
+    if (o.isMesh) {
+      o.userData.matKey = 'gunmetal';
+      o.userData.baseMat = o.material;
+      o.userData.wpPart = true;
+      o.userData.modelPart = true;
+    }
+  });
+  group.add(model);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0, rec.info.muzzleZ);
+  group.add(muzzle);
+  group.userData.muzzle = muzzle;
+  return group;
 }
 
 // Model files to fetch at boot: the pack models used by regular guns and by the Gun Game ladder, plus the scopes.
@@ -204,6 +326,7 @@ function mergeMeshes(group) {
 /* Public builder                                                      */
 /* ------------------------------------------------------------------ */
 export function buildWeaponModel(def) {
+  if (def.wpModel && wpModels.has(def.wpModel)) return buildWeaponPackModel(def);
   const group = new THREE.Group();
   group.userData.model = def.model || null;
   const M = getGunMats();
@@ -341,6 +464,14 @@ function buildMikuGunAccents(group) {
   g.name = 'MikuGunAccents';
   const white = getMikuGunWhiteMat();
   const model = group.userData.model;
+  if (group.userData.wpModel && group.userData.wpInfo) {
+    const wi = group.userData.wpInfo;
+    const d = Math.min(0.034, Math.max(0.02, wi.len * 0.05));
+    const z = wi.muzzleZ + wi.len * 0.36;
+    addRBox(g, white, Math.min(0.11, wi.halfW * 2 + 0.014), Math.min(0.055, wi.len * 0.1 + 0.018), d, 0, 0.012, z, Math.min(0.01, d * 0.3));
+    g.userData.accentCount = 1;
+    return g;
+  }
   if (model === 'assaultrifle-2') {
     // AK-47: light grey/white band around the front handguard and stripe on both sides of the stock.
     addRBox(g, white, 0.037, 0.10, 0.034, 0, 0.006, -0.405, 0.005);

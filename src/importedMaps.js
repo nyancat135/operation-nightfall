@@ -1,0 +1,262 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { IMPORTED_MAP_IDS, IMPORTED_MAPS } from './importedMapData.js';
+
+/* Imported Sketchfab maps: Resoforge Arena (Space_One) and Industrial Zone (novikto).
+   The glTF geometry is rendered from the preloaded templates; movement, bullets and
+   camera use the generated 0.5 m collision grid + a light invisible collision mesh. */
+
+const templates = { resoforge: null, industrial: null };
+let detailTex = null;
+
+function getDetailTex() {
+  if (detailTex) return detailTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const img = g.createImageData(256, 256);
+  let seed = 1337;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 256 * 256; i++) {
+    const n = 118 + Math.floor(rnd() * 44) + Math.sin((i % 256) * 0.39) * 4;
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = n;
+    img.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  detailTex = new THREE.CanvasTexture(c);
+  detailTex.wrapS = detailTex.wrapT = THREE.RepeatWrapping;
+  detailTex.repeat.set(5, 5);
+  detailTex.colorSpace = THREE.NoColorSpace;
+  return detailTex;
+}
+
+const RESO_MAT = {
+  material: { roughness: 0.72, metalness: 0.04 },
+  '3.015': { roughness: 0.72, metalness: 0.04 },
+  '3.010': { roughness: 0.72, metalness: 0.04 },
+  Point: { roughness: 0.7, metalness: 0.05 },
+  material_3: { roughness: 0.55, metalness: 0.12 },
+  material_4: { roughness: 0.42, metalness: 0.42 },
+  material_6: { roughness: 0.5, metalness: 0.08 },
+  blue: { roughness: 0.46, metalness: 0.35 },
+  material_8: { roughness: 0.62, metalness: 0.18 },
+  material_9: { roughness: 0.5, metalness: 0.1 },
+  barier: { roughness: 0.58, metalness: 0.28 },
+  material_11: { roughness: 0.5, metalness: 0.35 },
+  stair: { roughness: 0.68, metalness: 0.2 },
+  plane: { roughness: 0.86, metalness: 0.08 },
+};
+
+/* One-time upgrade of the raw glTF template for realistic rendering, called at boot. */
+export function setupImportedTemplate(id, scene) {
+  if (!scene) return;
+  templates[id] = scene;
+  scene.updateMatrixWorld(true);
+  const detail = getDetailTex();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.envMapIntensity = 1.25;
+      if (m.map) {
+        m.map.colorSpace = THREE.SRGBColorSpace;
+        m.map.anisotropy = 8;
+        m.map.needsUpdate = true;
+      }
+      if (m.normalMap) {
+        m.normalMap.anisotropy = 8;
+        m.normalMap.needsUpdate = true;
+        m.normalScale.set(1.15, 1.15);
+      }
+      if (id === 'industrial') {
+        if (m.name === 'Glass') {
+          m.transparent = true;
+          m.opacity = 0.28;
+          m.roughness = 0.08;
+          m.metalness = 0.1;
+          m.color.setHex(0x9fc4e8);
+          m.depthWrite = false;
+        } else {
+          m.roughness = Math.min(0.92, Math.max(0.38, (m.roughness ?? 0.8) * 0.84));
+          m.metalness = m.name === 'Color_Profile' ? 0.72 : Math.min(0.3, (m.metalness ?? 0) * 0.7 + 0.05);
+        }
+      } else {
+        const cfg = RESO_MAT[m.name] || { roughness: 0.6, metalness: 0.2 };
+        m.roughness = cfg.roughness;
+        m.metalness = cfg.metalness;
+        // The raw Resoforge textures are very saturated orange/red. Cool and mute the
+        // albedo a little so the warehouse reads as weathered paint under real light.
+        if (m.color) m.color.multiply(new THREE.Color(0.94, 0.94, 0.97));
+        if (o.geometry && o.geometry.attributes.uv && !m.bumpMap) {
+          m.bumpMap = detail;
+          m.bumpScale = 0.035;
+          m.roughnessMap = detail;
+        }
+        m.side = THREE.FrontSide;
+      }
+      m.needsUpdate = true;
+    }
+  });
+}
+
+function buildCollisionMesh(id, grid) {
+  const { cell, x0, nx, ny, y0, top } = grid;
+  const geos = [];
+  for (let iy = 0; iy < ny; iy++) {
+    let ix = 0;
+    while (ix < nx) {
+      const cm = top[iy * nx + ix];
+      if (!cm) { ix++; continue; }
+      let ix1 = ix;
+      while (ix1 + 1 < nx && top[iy * nx + ix1 + 1] === cm) ix1++;
+      const h = cm * 0.01;
+      const w = (ix1 - ix + 1) * cell;
+      const cx = x0 + (ix + (ix1 - ix + 1) / 2) * cell;
+      const cz = -(y0 + (iy + 0.5) * cell);
+      const g = new THREE.BoxGeometry(w, h, cell).toNonIndexed();
+      g.translate(cx, h / 2, cz);
+      geos.push(g);
+      ix = ix1 + 1;
+    }
+  }
+  // Collision floor so bullets/camera hit the ground even over open cells.
+  const floor = new THREE.BoxGeometry(56, 0.2, 56).toNonIndexed();
+  floor.translate(0, -0.1, 0);
+  geos.push(floor);
+  const merged = mergeGeometries(geos, false);
+  const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  mesh.name = `${id}_collision`;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+function addFlag(group, id, x, z, r) {
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.36, metalness: 0.82 });
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x6a6e75, roughness: 0.8 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 0.34, 14), baseMat);
+  base.position.set(x, 0.17, z); base.castShadow = base.receiveShadow = true; group.add(base);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 6.6, 8), poleMat);
+  pole.position.set(x, 3.4, z); pole.castShadow = true; group.add(pole);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({
+    color: 0xffd27a, roughness: 0.35, metalness: 0.4, emissive: 0xffb040, emissiveIntensity: 0.6,
+  }));
+  top.position.set(x, 6.82, z); group.add(top);
+  const clothMat = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, roughness: 0.82, side: THREE.DoubleSide });
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), clothMat);
+  cloth.position.set(x + 1.25, 5.75, z); cloth.name = `bf_flag_${id}`; group.add(cloth);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.18, r, 48), ringMat);
+  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.06, z); group.add(ring);
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 14, 10, 1, true), beaconMat);
+  beacon.position.set(x, 7.06, z); group.add(beacon);
+  return { id, x, z, y: 0, r, cloth, clothMat, ring, ringMat, beacon, beaconMat };
+}
+
+const VISUAL = {
+  resoforge: {
+    name: 'Resoforge Arena', sub: 'RESOFORGE ARENA',
+    enemyCount: 8,
+    atmosphere: {
+      fog: { color: 0x141c28, density: 0.0072 },
+      sunIntensity: 0.86, sunColor: 0xb9caff, sunDir: [-0.38, 0.78, 0.36], skyExposure: 0.95, sky: 'night', ambient: 'dust', exposure: 1.19,
+      hemi: { sky: 0x8fa3d8, ground: 0x2b2622, intensity: 0.8 }, fill: { color: 0x7fa8ff, intensity: 0.52 },
+    },
+    flagR: 3.1,
+    lights: [
+      { x: -6, y: 7.2, z: -17, color: 0xffc48a, intensity: 33, distance: 18 },
+      { x: 6, y: 7.2, z: -17, color: 0xffc48a, intensity: 33, distance: 18 },
+      { x: -6, y: 7.2, z: -9.5, color: 0xffd0a0, intensity: 32, distance: 18 },
+      { x: 6, y: 7.2, z: -9.5, color: 0xffd0a0, intensity: 32, distance: 18 },
+      { x: 0, y: 6.8, z: -3.5, color: 0x9fc8ff, intensity: 22, distance: 16 },
+      { x: 0, y: 6.8, z: -20, color: 0x9fc8ff, intensity: 20, distance: 15 },
+    ],
+    lampColor: 0xffd9a8,
+    viewOffset: { x: 0, z: -10.5 },
+  },
+  industrial: {
+    name: 'Industrial Zone', sub: 'INDUSTRIAL ZONE',
+    enemyCount: 8,
+    atmosphere: {
+      fog: { color: 0xb7c4d2, density: 0.0036 },
+      sunIntensity: 3.55, sunColor: 0xffe3bd, sunDir: [-0.46, 0.64, 0.4], skyExposure: 1.04, sky: 'day', ambient: 'dust', exposure: 1.04,
+      hemi: { sky: 0xb8d0ff, ground: 0x6c6254, intensity: 0.92 }, fill: { color: 0x9bb6ff, intensity: 0.48 },
+    },
+    flagR: 3.9,
+    lights: [
+      { x: 8, y: 5.4, z: 8, color: 0xffc37a, intensity: 13, distance: 15 },
+      { x: -12, y: 5.4, z: 2, color: 0xffc37a, intensity: 13, distance: 15 },
+      { x: 16, y: 5.4, z: -8, color: 0xffc37a, intensity: 12, distance: 14 },
+      { x: -8, y: 5.4, z: -12, color: 0xffc37a, intensity: 12, distance: 14 },
+      { x: 0, y: 5.4, z: 17, color: 0xffd090, intensity: 12, distance: 14 },
+    ],
+    lampColor: 0xffd7a0,
+    viewOffset: { x: 0, z: 0 },
+  },
+};
+
+export function buildImportedMap(id) {
+  if (!IMPORTED_MAP_IDS.includes(id)) return null;
+  const entry = IMPORTED_MAPS[id];
+  const style = VISUAL[id];
+  const meta = entry.meta;
+  const grid = entry.grid;
+  const group = new THREE.Group();
+  group.name = `${id}_imported`;
+  const root = (templates[id] || new THREE.Group()).clone(true);
+  root.scale.setScalar(meta.scale);
+  root.position.set(-meta.centerX * meta.scale, -meta.groundY * meta.scale, -meta.centerZ * meta.scale);
+  root.name = `${id}_gltf`;
+  group.add(root);
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+
+  // Ground / water base under the imported geometry.
+  const baseMat = id === 'industrial'
+    ? new THREE.MeshStandardMaterial({ color: 0x263646, roughness: 0.16, metalness: 0.55, envMapIntensity: 1.1 })
+    : new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.94, metalness: 0.05 });
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), baseMat);
+  base.rotation.x = -Math.PI / 2;
+  base.position.y = id === 'industrial' ? -2.4 : -0.08;
+  base.receiveShadow = true;
+  base.name = `${id}_base`;
+  group.add(base);
+
+  // Ceiling / street lamps that match the gameplay lights.
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xfff0d8, roughness: 0.35, emissive: style.lampColor, emissiveIntensity: 2.8,
+  });
+  for (const l of style.lights) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(id === 'resoforge' ? 0.17 : 0.13, 10, 8), lampMat);
+    lamp.position.set(l.x, l.y + (id === 'resoforge' ? 0.25 : -0.35), l.z);
+    group.add(lamp);
+  }
+
+  const collisionMesh = buildCollisionMesh(id, grid);
+  group.add(collisionMesh);
+
+  const flags = (meta.flags || []).map((f) => addFlag(group, f.id, f.x, f.z, style.flagR || 3.5));
+  const enemySpawns = (meta.enemySpawns || []).map((s) => ({
+    ...s, patrol: (s.patrol || [[s.x, s.z]]).map((p) => [...p]),
+  }));
+  const pickups = (meta.pickups || []).map((p) => ({ ...p }));
+
+  return {
+    id, name: style.name, sub: style.sub,
+    spawn: { ...meta.spawn },
+    enemySpawns, enemyCount: style.enemyCount,
+    blueSpawns: meta.blueSpawns, redSpawns: meta.redSpawns,
+    flags, pickups, battlefield: true,
+    lights: style.lights,
+    group, collisionMesh, grid,
+    ...style.atmosphere,
+  };
+}

@@ -2570,3 +2570,24 @@ body.mode-mp .sandbox-panel { display: none; }
 @media (max-height: 560px) {
   #overlay.on-mp .map-picker .map-card[data-map="mikulandia"] { grid-column: auto; }
 }
+
+/* Imported Sketchfab maps: Resoforge Arena and Industrial Zone */
+.map-art.resoforge { background: linear-gradient(180deg, #1a2230 0%, #2b3a50 48%, #0c1018 100%); }
+.map-art.resoforge::before {
+  content: ""; position: absolute; left: 14%; right: 18%; top: 18%; height: 46%;
+  background: #d9803a; box-shadow: inset 0 -8px 0 #8a4a20, inset 8px 0 0 #b5642c;
+}
+.map-art.resoforge::after {
+  content: ""; position: absolute; left: 22%; right: 30%; bottom: 10%; height: 32%;
+  background: #e6d6b8; clip-path: polygon(0 100%, 0 46%, 16% 46%, 16% 0, 32% 0, 32% 46%, 56% 46%, 56% 20%, 72% 20%, 72% 46%, 100% 46%, 100% 100%);
+}
+.map-art.industrial { background: linear-gradient(180deg, #a9c6e0 0%, #d7e4ee 46%, #5f7c4a 47%, #3b5231 100%); }
+.map-art.industrial::before {
+  content: ""; position: absolute; left: 12%; bottom: 26%; width: 38%; height: 30%;
+  background: #36536e; box-shadow: 18px 0 0 #2c4259;
+}
+.map-art.industrial::after {
+  content: ""; position: absolute; right: 10%; bottom: 20%; width: 16%; height: 58%;
+  background: #7d8288; clip-path: polygon(0 100%, 0 22%, 50% 0, 100% 22%, 100% 100%);
+  box-shadow: 0 0 0 2px rgba(255, 120, 60, 0.8);
+}

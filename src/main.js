@@ -9,10 +9,12 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, setMikuGunSkin, getMikuGunSkinState, loadGunPack, getPackModelStats } from './weapons.js';
+import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, setMikuGunSkin, getMikuGunSkinState, loadGunPack, getPackModelStats, setupWeaponPackGltf, getWeaponPackModelNames, hasWeaponPack } from './weapons.js';
 import { GG_DEFS } from './gunPack.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
+import { buildImportedMap, setupImportedTemplate } from './importedMaps.js';
+import { IMPORTED_MAP_IDS } from './importedMapData.js';
 import { applyNamedPbr } from './textures.js';
 import { buildMedkitModel } from './medkit.js';
 import { buildSupplyCrate } from './supply.js';
@@ -39,6 +41,9 @@ const ASSETS = {
   ],
   grid: `${BASE}assets/grid.json`,
   collision: `${BASE}assets/collision.glb`,
+  wpPack: `${BASE}assets/weapons-pack/scene.gltf`,
+  mapResoforge: `${BASE}assets/maps/resoforge/scene.gltf`,
+  mapIndustrial: `${BASE}assets/maps/industrial-zone/scene.gltf`,
 };
 const CHAR_KEY = 'nightfall_character_v1';
 const MIKU_COOKIE = 'nightfall_miku';
@@ -241,7 +246,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.04;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -324,11 +329,11 @@ function setupPost() {
     if (!isTouch) {
       try {
         gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
-        gtaoPass.updateGtaoMaterial({ radius: 0.58, distanceExponent: 1.25, thickness: 1.15, scale: 1.1, samples: 16, screenSpaceRadius: false });
-        gtaoPass.pdRings = 2;
-        gtaoPass.pdSamples = 12;
+        gtaoPass.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.35, thickness: 1.3, scale: 1.28, samples: 24, screenSpaceRadius: false });
+        gtaoPass.pdRings = 3;
+        gtaoPass.pdSamples = 16;
         gtaoPass.output = GTAOPass.OUTPUT.Default;
-        gtaoPass.blendIntensity = 1.0;
+        gtaoPass.blendIntensity = 1.3;
         // GTAO renders the scene with a normal override material. Sprites and transparent
         // effects (muzzle puffs, flashes, tracers) are not solid geometry: if the AO pass
         // sees them it draws an opaque black square where the puff or flash is. Hide them
@@ -352,7 +357,7 @@ function setupPost() {
         gtaoPass = null;
       }
     }
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.42, 0.68, 0.8);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.36, 0.62, 0.82);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     gradePass = new ShaderPass(GradeShader);
@@ -550,14 +555,14 @@ scene.add(fill);
 const sun = new THREE.DirectionalLight(0xffb066, 3.45);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isTouch ? 2048 : 4096, isTouch ? 2048 : 4096);
-sun.shadow.camera.left = -20;
-sun.shadow.camera.right = 20;
-sun.shadow.camera.top = 20;
-sun.shadow.camera.bottom = -20;
+sun.shadow.camera.left = -18;
+sun.shadow.camera.right = 18;
+sun.shadow.camera.top = 18;
+sun.shadow.camera.bottom = -18;
 sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 140;
-sun.shadow.bias = -0.00035;
-sun.shadow.normalBias = 0.03;
+sun.shadow.camera.far = 120;
+sun.shadow.bias = -0.00028;
+sun.shadow.normalBias = 0.024;
 scene.add(sun);
 scene.add(sun.target);
 
@@ -976,11 +981,11 @@ function resetPlayer() {
 /* ------------------------------------------------------------------ */
 /* Loading                                                             */
 /* ------------------------------------------------------------------ */
-const progress = { map: 0, chars: 0, grid: 0, collision: 0, guns: 0 };
+const progress = { map: 0, chars: 0, grid: 0, collision: 0, guns: 0, wp: 0, imported: 0 };
 let assetsReady = false;
 
 function updateProgress() {
-  const total = progress.map * 0.46 + progress.chars * 0.3 + progress.grid * 0.04 + progress.collision * 0.08 + progress.guns * 0.12;
+  const total = progress.map * 0.40 + progress.chars * 0.27 + progress.grid * 0.04 + progress.collision * 0.07 + progress.guns * 0.10 + progress.wp * 0.06 + progress.imported * 0.06;
   const pct = Math.round(Math.min(1, total) * 100);
   loadBar.style.width = `${pct}%`;
   if (menuLoadBar) menuLoadBar.style.width = `${pct}%`;
@@ -990,7 +995,8 @@ function updateProgress() {
     if (pct < 28) loadText.textContent = 'Building the compound…';
     else if (pct < 55) loadText.textContent = 'Unpacking the Quaternius character models…';
     else if (pct < 74) loadText.textContent = 'Placing props, lights and palm trees…';
-    else if (pct < 92) loadText.textContent = 'Unpacking the Quaternius gun pack…';
+    else if (pct < 80) loadText.textContent = 'Unpacking the Quaternius gun pack…';
+    else if (pct < 94) loadText.textContent = 'Loading the 00amza weapon pack and Sketchfab maps…';
     else loadText.textContent = 'Waking up the soldiers…';
   }
 }
@@ -1049,10 +1055,14 @@ function loadAll() {
     loadGltf(ASSETS.collision, 'collision'),
     gridPromise,
     gunsPromise,
+    loadGltf(ASSETS.wpPack, 'wp'),
+    loadGltf(ASSETS.mapResoforge, 'imported'),
+    loadGltf(ASSETS.mapIndustrial, 'imported'),
   ])
     .then(([mapGltf, manGltf, womanGltf, mikuGltf, ...rest]) => {
       const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
-      const [collisionGltf, gridData] = rest.slice(ASSETS.zombies.length);
+      // gunsPromise resolves undefined, so keep its slot before the weapon pack and map glTFs.
+      const [collisionGltf, gridData, , wpGltf, resoGltf, indGltf] = rest.slice(ASSETS.zombies.length);
       progress.grid = 1;
       progress.guns = 1;
       progress.chars = 1;
@@ -1070,6 +1080,11 @@ function loadAll() {
       setupCollision(collisionGltf);
       map1CollisionMeshes = collisionMeshes.slice();
       setupPlayer();
+      progress.wp = 1;
+      progress.imported = 1;
+      setupWeaponPackGltf(wpGltf);
+      setupImportedTemplate('resoforge', resoGltf.scene);
+      setupImportedTemplate('industrial', indGltf.scene);
       setupWeapons();
       const q = params.get('map');
       const initial = isMapId(q) ? q : 'compound';
@@ -1106,8 +1121,10 @@ function setupMap(gltf) {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of mats) {
       if (!m) continue;
-      m.envMapIntensity = 0.95;
-      applyNamedPbr(m, m.name, { normalScale: 0.8 });
+      m.envMapIntensity = 1.05;
+      if (m.map) { m.map.anisotropy = 8; m.map.needsUpdate = true; }
+      if (m.normalMap) m.normalMap.anisotropy = 8;
+      applyNamedPbr(m, m.name, { normalScale: 0.9 });
       if (m.vertexColors) m.needsUpdate = true;
     }
   });
@@ -2803,6 +2820,16 @@ const MAP_INFO = {
     lede: 'Push into the Jungle Ruins. Hostiles guard the stepped temple, the old pillars and the overgrown shrines.',
     toast: 'Hostiles guard the ruins. Fight past the pillars and press P for the map menu.',
   },
+  resoforge: {
+    name: 'Resoforge Arena', sub: 'RESOFORGE ARENA', hostile: true,
+    lede: 'Enter the Resoforge Arena, a neon-lit close-quarters warehouse by Space_One (ResoForge). Classic firefights, zombie modes and a full Battlefield match with flags A, B and C all work here.',
+    toast: 'RESOFORGE ARENA · Hostiles hold the warehouse lanes. Use crates and shelves for cover and press P for the map menu.',
+  },
+  industrial: {
+    name: 'Industrial Zone', sub: 'INDUSTRIAL ZONE', hostile: true,
+    lede: 'Drop into the Industrial Zone by novikto, a wide low-poly island factory complex. Fight through the yard, roads and workshops in Classic, zombie modes or Battlefield.',
+    toast: 'INDUSTRIAL ZONE · Hostiles patrol the factory yard. Use the buildings for cover and press P for the map menu.',
+  },
   gungame: {
     name: 'Gun Game Arena', sub: 'GUN GAME ARENA', hostile: true,
     lede: 'Gun Game Arena: a neon colosseum built for the 40-gun ladder. Open circular floor, ring cover, gun gates, floodlights and a central 40-gun score monument. Every kill gives you the next gun.',
@@ -2953,14 +2980,14 @@ function modeNoteText() {
 function updateModeUi() {
   const mpNow = isMultiplayer();
   const onGgMap = selectedMapId === 'gungame' && !mpNow;
-  const onBfMap = selectedMapId === 'battlefield' && !mpNow;
+  const onBfMap = (selectedMapId === 'battlefield' || IMPORTED_MAP_IDS.includes(selectedMapId)) && !mpNow;
   for (const c of modeCards) {
     const m = c.dataset.mode;
-    const show = onGgMap ? m === 'gungame' : onBfMap ? m === 'battlefield' : (m !== 'gungame' && m !== 'battlefield');
+    const show = onGgMap ? m === 'gungame' : selectedMapId === 'battlefield' ? m === 'battlefield' : onBfMap ? (m !== 'gungame') : (m !== 'gungame' && m !== 'battlefield');
     c.classList.toggle('hidden', !show);
     c.classList.toggle('active', show && m === gameMode);
   }
-  if (modeTitleEl) modeTitleEl.textContent = onGgMap ? 'GUN GAME ARENA MODE' : onBfMap ? 'BATTLEFIELD GAME MODE' : 'CHOOSE A GAME MODE';
+  if (modeTitleEl) modeTitleEl.textContent = onGgMap ? 'GUN GAME ARENA MODE' : selectedMapId === 'battlefield' ? 'BATTLEFIELD GAME MODE' : 'CHOOSE A GAME MODE';
   if (modeNote) {
     const base = modeNoteText();
     const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
@@ -3134,7 +3161,7 @@ function ensureMap2() {
   return map2Assets;
 }
 function ensureExtraMap(id) {
-  if (!extraMapAssets.has(id)) extraMapAssets.set(id, buildExtraMap(id));
+  if (!extraMapAssets.has(id)) extraMapAssets.set(id, IMPORTED_MAP_IDS.includes(id) ? buildImportedMap(id) : buildExtraMap(id));
   return extraMapAssets.get(id);
 }
 function applyMapRandomUi() {
@@ -3325,7 +3352,7 @@ function clearMapContent() {
 }
 
 function loadMap(id) {
-  if (gameMode === 'battlefield') { id = 'battlefield'; selectedMapId = 'battlefield'; }
+  if (gameMode === 'battlefield' && !(id === 'battlefield' || IMPORTED_MAP_IDS.includes(id))) { id = 'battlefield'; selectedMapId = 'battlefield'; }
   if (gameMode === 'gungame') { id = 'gungame'; selectedMapId = 'gungame'; }
   if (!isMapId(id)) id = 'compound';
   // Fully clear the old match first: enemies, pickups, effects, score, waves and timers.
@@ -3385,7 +3412,9 @@ function loadMap(id) {
       setupSandbox(m);
     } else {
       applyMapAtmosphere(m);
-      if (isZombieMode()) {
+      if (gameMode === 'battlefield' && m.battlefield) {
+        setupBattlefield(m);
+      } else if (isZombieMode()) {
         if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
         else setupZombieMode();
       } else {
@@ -4779,7 +4808,8 @@ function bfWin(team) {
   for (const k of Object.keys(keys)) keys[k] = false;
   if (document.pointerLockElement === canvas) document.exitPointerLock?.();
   const win = team === 'blue';
-  const rec = recordHighscore('battlefield', 'battlefield', Math.max(1, bf.blue), bf.kills);
+  const bfMapId = isMapId(currentMapId) ? currentMapId : 'battlefield';
+  const rec = recordHighscore(bfMapId, 'battlefield', Math.max(1, bf.blue), bf.kills);
   if (winKickerEl) winKickerEl.textContent = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED`;
   if (winTitleEl) winTitleEl.textContent = win ? 'VICTORY!' : 'DEFEAT';
   if (winSubEl) winSubEl.textContent = win ? 'Blue team reached the score goal first. Good fight, soldier.' : 'Red team reached the score goal first. Try again and hold the flags.';
@@ -4787,7 +4817,7 @@ function bfWin(team) {
   if (winStatL2El) winStatL2El.textContent = 'YOUR KILLS';
   if (ggWinScoreEl) ggWinScoreEl.textContent = String(bf.blue);
   if (ggWinKillsEl) ggWinKillsEl.textContent = String(bf.kills);
-  if (winRecordsEl) winRecordsEl.innerHTML = `BEST ON BATTLEFIELD · BATTLEFIELD<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>`;
+  if (winRecordsEl) winRecordsEl.innerHTML = `BEST ON ${mapInfo(bfMapId).name.toUpperCase()} · BATTLEFIELD<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>`;
   if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
   if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MAP / MODE';
   if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.classList.remove('lose'); ggWinEl.setAttribute('aria-hidden', 'false'); }
@@ -6357,7 +6387,7 @@ function prepareSingleplayerMenu() {
   updateMikuMapUi();
   if (!isMapId(selectedMapId)) selectedMapId = 'compound';
   if (gameMode === 'gungame') selectedMapId = 'gungame';
-  else if (gameMode === 'battlefield') selectedMapId = 'battlefield';
+  else if (gameMode === 'battlefield' && !IMPORTED_MAP_IDS.includes(selectedMapId)) selectedMapId = 'battlefield';
   else if (selectedMapId === 'gungame') gameMode = 'gungame';
   else if (selectedMapId === 'battlefield') gameMode = 'battlefield';
   spStep = 'maps';
@@ -8411,9 +8441,10 @@ for (const c of modeCards) {
     const mode = c.dataset.mode;
     if (!GAME_MODES[mode] || mode === 'multiplayer') return;
     if (selectedMapId === 'gungame' && mode !== 'gungame') return;
+    const bfOk = selectedMapId === 'battlefield' || IMPORTED_MAP_IDS.includes(selectedMapId);
     if (selectedMapId === 'battlefield' && mode !== 'battlefield') return;
     if (mode === 'gungame' && selectedMapId !== 'gungame') return;
-    if (mode === 'battlefield' && selectedMapId !== 'battlefield') return;
+    if (mode === 'battlefield' && !bfOk) return;
     if (gameMode === 'multiplayer') mpCloseAll();
     gameMode = mode;
     saveGameMode();
@@ -9542,7 +9573,7 @@ window.__nightfall = {
         meshes++; triangles += t;
       });
     }
-    return { map: currentMapId, meshes, skyMeshes, triangles, lights: mapLights.length, collisionMeshes: collisionMeshes.length, gridCell: grid ? grid.cell : 0, gridNx: grid ? grid.nx : 0, clamp: getMapClamp() };
+    return { map: currentMapId, meshes, skyMeshes, triangles, lights: mapLights.length, collisionMeshes: collisionMeshes.length, gridCell: grid ? grid.cell : 0, gridNx: grid ? grid.nx : 0, clamp: getMapClamp(), weaponPack: hasWeaponPack(), weaponPackModels: getWeaponPackModelNames().length, battlefield: !!bf.active, flags: bf.flags ? bf.flags.length : 0 };
   },
   getSpawnInfo() {
     return {
