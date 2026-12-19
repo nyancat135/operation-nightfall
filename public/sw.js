@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v19';
+const VERSION = 'nightfall-v20';
 const CORE = [
   '/',
   '/index.html',
