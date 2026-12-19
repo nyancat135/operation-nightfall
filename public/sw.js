@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v25';
+const VERSION = 'nightfall-v26';
 const CORE = [
   '/',
   '/index.html',
@@ -17,6 +17,8 @@ const CORE = [
   '/assets/maps/resoforge/license.txt',
   '/assets/maps/industrial-zone/scene.gltf',
   '/assets/maps/industrial-zone/license.txt',
+  '/assets/maps/fps-tdm-map/scene.gltf',
+  '/assets/maps/fps-tdm-map/license.txt',
   '/assets/chars/soldier_m.glb',
   '/assets/chars/soldier_f.glb',
   '/assets/chars/miku.glb',

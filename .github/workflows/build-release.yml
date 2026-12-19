@@ -64,7 +64,7 @@ jobs:
               [ -n "$f" ] && fetch "$f"
             done < site/tools_chars.txt
           fi
-          # New for the PC version: 00amza weapon pack, the two Sketchfab maps and their icons/textures.
+          # New for the PC version: 00amza weapon pack, the Sketchfab maps and their icons/textures.
           fetchFrom site/new_assets.txt site/new_assets.txt
           if [ -f site/new_assets.txt ]; then
             while IFS= read -r f; do
