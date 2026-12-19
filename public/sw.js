@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v24';
+const VERSION = 'nightfall-v25';
 const CORE = [
   '/',
   '/index.html',
@@ -11,6 +11,12 @@ const CORE = [
   '/icons/apple-touch-icon.png',
   '/assets/map.glb',
   '/assets/menu-bg.jpg',
+  '/assets/weapons-pack/scene.gltf',
+  '/assets/weapons-pack/license.txt',
+  '/assets/maps/resoforge/scene.gltf',
+  '/assets/maps/resoforge/license.txt',
+  '/assets/maps/industrial-zone/scene.gltf',
+  '/assets/maps/industrial-zone/license.txt',
   '/assets/chars/soldier_m.glb',
   '/assets/chars/soldier_f.glb',
   '/assets/chars/miku.glb',
