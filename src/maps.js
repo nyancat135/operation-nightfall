@@ -8,7 +8,7 @@ import { applyNamedPbr } from './textures.js';
 /* the same shape as the Dune Outpost (group, collision, grid, lights). */
 /* ------------------------------------------------------------------ */
 
-export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'gungame', 'sandbox', 'battlefield', 'mikulandia', 'resoforge', 'industrial'];
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'gungame', 'sandbox', 'battlefield', 'mikulandia', 'resoforge', 'industrial', 'tdm'];
 
 const CELL = 0.25;
 const X0 = -28;

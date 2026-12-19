@@ -6,7 +6,7 @@ import { IMPORTED_MAP_IDS, IMPORTED_MAPS } from './importedMapData.js';
    The glTF geometry is rendered from the preloaded templates; movement, bullets and
    camera use the generated 0.5 m collision grid + a light invisible collision mesh. */
 
-const templates = { resoforge: null, industrial: null };
+const templates = { resoforge: null, industrial: null, tdm: null };
 let detailTex = null;
 
 function getDetailTex() {
@@ -84,7 +84,18 @@ export function setupImportedTemplate(id, scene) {
           m.roughness = Math.min(0.92, Math.max(0.38, (m.roughness ?? 0.8) * 0.84));
           m.metalness = m.name === 'Color_Profile' ? 0.72 : Math.min(0.3, (m.metalness ?? 0) * 0.7 + 0.05);
         }
-      } else {
+      } else if (id === 'tdm') {
+        // Fps Tdm Map by Riyan: brick, concrete, corrugated metal, wood and team-colour tiles.
+        const metal = m.name === 'material_9';
+        m.roughness = metal ? 0.48 : (m.name === 'material_1' || m.name === 'material_6' || m.name === 'material_11' || m.name === 'material_12' || m.name === 'material_13' || m.name === 'material_14' || m.name === 'material_18') ? 0.86 : 0.78;
+        m.metalness = metal ? 0.38 : 0.03;
+        if (o.geometry && o.geometry.attributes.uv && !m.bumpMap && !metal) {
+          m.bumpMap = detail;
+          m.bumpScale = 0.022;
+          m.roughnessMap = detail;
+        }
+        m.side = THREE.FrontSide;
+      } else if (id === 'resoforge') {
         const cfg = RESO_MAT[m.name] || { roughness: 0.6, metalness: 0.2 };
         m.roughness = cfg.roughness;
         m.metalness = cfg.metalness;
@@ -196,6 +207,25 @@ const VISUAL = {
     ],
     lampColor: 0xffd7a0,
     viewOffset: { x: 0, z: 0 },
+  },
+  tdm: {
+    name: 'FPS TDM Arena', sub: 'FPS TDM ARENA',
+    enemyCount: 8,
+    atmosphere: {
+      fog: { color: 0xb9c7d4, density: 0.0028 },
+      sunIntensity: 3.2, sunColor: 0xffe8c4, sunDir: [-0.42, 0.7, 0.34], skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.05,
+      hemi: { sky: 0xbdd4f5, ground: 0x6a5c4e, intensity: 0.9 }, fill: { color: 0xa4baff, intensity: 0.42 },
+    },
+    flagR: 3.4,
+    lights: [
+      { x: -10.25, y: 5.6, z: 12.25, color: 0xffd29a, intensity: 14, distance: 15 },
+      { x: 10.25, y: 5.6, z: 12.25, color: 0xffd29a, intensity: 14, distance: 15 },
+      { x: -10.25, y: 5.6, z: -12.25, color: 0xffd29a, intensity: 14, distance: 15 },
+      { x: 10.25, y: 5.6, z: -12.25, color: 0xffd29a, intensity: 14, distance: 15 },
+      { x: 0, y: 6.4, z: 5.25, color: 0xffe0b0, intensity: 16, distance: 16 },
+    ],
+    lampColor: 0xffd9a8,
+    viewOffset: { x: 0, z: 20.25 },
   },
 };
 

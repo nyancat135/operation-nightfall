@@ -44,6 +44,7 @@ const ASSETS = {
   wpPack: `${BASE}assets/weapons-pack/scene.gltf`,
   mapResoforge: `${BASE}assets/maps/resoforge/scene.gltf`,
   mapIndustrial: `${BASE}assets/maps/industrial-zone/scene.gltf`,
+  mapTdm: `${BASE}assets/maps/fps-tdm-map/scene.gltf`,
 };
 const CHAR_KEY = 'nightfall_character_v1';
 const MIKU_COOKIE = 'nightfall_miku';
@@ -1058,11 +1059,12 @@ function loadAll() {
     loadGltf(ASSETS.wpPack, 'wp'),
     loadGltf(ASSETS.mapResoforge, 'imported'),
     loadGltf(ASSETS.mapIndustrial, 'imported'),
+    loadGltf(ASSETS.mapTdm, 'imported'),
   ])
     .then(([mapGltf, manGltf, womanGltf, mikuGltf, ...rest]) => {
       const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
       // gunsPromise resolves undefined, so keep its slot before the weapon pack and map glTFs.
-      const [collisionGltf, gridData, , wpGltf, resoGltf, indGltf] = rest.slice(ASSETS.zombies.length);
+      const [collisionGltf, gridData, , wpGltf, resoGltf, indGltf, tdmGltf] = rest.slice(ASSETS.zombies.length);
       progress.grid = 1;
       progress.guns = 1;
       progress.chars = 1;
@@ -1085,6 +1087,7 @@ function loadAll() {
       setupWeaponPackGltf(wpGltf);
       setupImportedTemplate('resoforge', resoGltf.scene);
       setupImportedTemplate('industrial', indGltf.scene);
+      setupImportedTemplate('tdm', tdmGltf.scene);
       setupWeapons();
       const q = params.get('map');
       const initial = isMapId(q) ? q : 'compound';
@@ -2829,6 +2832,11 @@ const MAP_INFO = {
     name: 'Industrial Zone', sub: 'INDUSTRIAL ZONE', hostile: true,
     lede: 'Drop into the Industrial Zone by novikto, a wide low-poly island factory complex. Fight through the yard, roads and workshops in Classic, zombie modes or Battlefield.',
     toast: 'INDUSTRIAL ZONE · Hostiles patrol the factory yard. Use the buildings for cover and press P for the map menu.',
+  },
+  tdm: {
+    name: 'FPS TDM Arena', sub: 'FPS TDM ARENA', hostile: true,
+    lede: 'Enter the FPS TDM Arena by Riyan, a brick-and-concrete team deathmatch map with tight lanes, a raised centre and two open ends. Play Classic, zombie modes or Battlefield with flags A, B and C.',
+    toast: 'FPS TDM ARENA · Hostiles patrol the brick lanes. Use the pillars and crates for cover and press P for the map menu.',
   },
   gungame: {
     name: 'Gun Game Arena', sub: 'GUN GAME ARENA', hostile: true,

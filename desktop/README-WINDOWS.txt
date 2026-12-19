@@ -22,13 +22,14 @@ F11 or Alt+Enter toggle full screen
 
 INCLUDED MAPS
 Sector 7 (compound and range), Dune Outpost, Resoforge Arena, Industrial Zone,
-Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, Battlefield, Gun Game
+FPS TDM Arena, Frost Ridge, Harbor Docks, Neon District, Jungle Ruins, Battlefield, Gun Game
 Arena, Sandbox Yard and the secret Miku Landia world.
 
 CREDITS AND LICENCES
 Guns: "Weapons Pack Lowpoly Pro" by 00amza, CC BY 4.0.
 Maps: "LOWPOLY | FPS | TDM | GAME | MAP by ResoForge" by Space_One (ResoForge),
-CC BY 4.0; "Low Poly Industrial Zone" by novikto, CC BY 4.0.
+CC BY 4.0; "Low Poly Industrial Zone" by novikto, CC BY 4.0; "Fps Tdm Map" by
+Riyan, CC BY 4.0.
 Characters: Quaternius, CC0 1.0. Animation clips: vinish.dev, CC BY 4.0.
 Full credits and licence files are in the in-game Credits screen and in the
 resources/app/dist/assets licence text files.
