@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, loadGunPack, getPackModelStats } from './weapons.js';
+import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, setMikuAkSkin, getMikuAkSkinState, loadGunPack, getPackModelStats } from './weapons.js';
 import { GG_DEFS } from './gunPack.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
@@ -19,7 +19,7 @@ import { buildSupplyCrate } from './supply.js';
 import { Net, makeRoomCode, normalizeCode } from './multiplayer.js';
 import {
   initAudio, toggleMute, setMuted, setVolume, playShot, playKnife, playHit, playEmpty, playReload, playDraw, playHolster, playHurt,
-  playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup, playFanfare,
+  playMedkitOpen, playPillRattle, playGulp, playMedkitClose, playDropFall, playDropLand, playSupplyOpen, playPickup, playFanfare, getGunSoundState,
 } from './audio.js';
 
 /* ------------------------------------------------------------------ */
@@ -53,6 +53,8 @@ function writeMikuCookie() {
   document.cookie = `${MIKU_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
 }
 function parseCharId(v) { return v === 'woman' ? 'woman' : v === 'miku' ? 'miku' : 'man'; }
+// Miku's AK-47 gets its own skin and sound; other characters and guns keep the normal ones.
+function isMikuAk(def) { return charChoice === 'miku' && !!def && def.id === 'ak'; }
 // First-person arm colours for each soldier: skin, shaded skin, sleeve, bare forearm, cuff.
 const HAND_LOOKS = {
   man: { skin: '#c9a27a', skinShade: '#a07c58', sleeve: '#4f5459', forearm: '#4f5459', cuff: '#33302c' },
@@ -1147,6 +1149,15 @@ function setupPlayer() {
   updateCharUi();
 }
 
+// Swap the player's AK-47 models between the normal look and Miku's skin.
+function updateMikuAkSkin() {
+  const idx = WEAPON_DEFS.findIndex((d) => d.id === 'ak');
+  if (idx < 0) return;
+  const on = charChoice === 'miku';
+  if (viewModels[idx]) setMikuAkSkin(viewModels[idx], on);
+  if (thirdModels[idx]) setMikuAkSkin(thirdModels[idx], on);
+}
+
 // Show the chosen character (man, woman or unlocked Miku) as the third-person player body.
 function applyPlayerModel(gender) {
   if (!playerRoot) return;
@@ -1177,6 +1188,7 @@ function applyPlayerModel(gender) {
   });
   playerRoot.add(playerModel);
   setHandLook(HAND_LOOKS[g] || HAND_LOOKS.man);
+  updateMikuAkSkin();
   rig.bones = findRigBones(playerModel);
   rig.ready = !!(rig.bones.rArm && rig.bones.rFore && rig.bones.rHand && rig.bones.lArm && rig.bones.lFore && rig.bones.lHand);
 
@@ -1406,6 +1418,7 @@ function setupWeapons() {
     if (gunHolder) gunHolder.add(tm);
     thirdModels.push(tm);
   }
+  updateMikuAkSkin();
   // Medkit item models: first person (with gloved hands) and third person.
   medkitFpRoot = buildMedkitModel({ hands: true });
   medkitFpRoot.visible = false;
@@ -1536,7 +1549,7 @@ function startReload() {
   if (a.mag >= def.magSize || a.reserve <= 0) return;
   weapon.reloading = def.reloadTime;
   weapon.autoReloadAt = 0;
-  playReload(def.reloadTime);
+  playReload(def.reloadTime, isMikuAk(def) ? 'ak_miku' : null);
 }
 
 function triggerMuzzleFlash(def) {
@@ -1607,7 +1620,7 @@ function tryFire() {
   weapon.cycleDur = weapon.cycle;
   view.shake = Math.min(1, view.shake + (def.shake || 0.2));
   triggerMuzzleFlash(def);
-  playShot(def.sound);
+  playShot(isMikuAk(def) ? 'ak_miku' : def.sound);
   alertBotsByGunshot();
   spawnShell(def);
   const speed = Math.hypot(player.vel.x, player.vel.z);
@@ -8777,6 +8790,18 @@ window.__nightfall = {
       cookie: readMikuCookie(), choice: charChoice,
     };
   },
+  getMikuAkState() {
+    const idx = WEAPON_DEFS.findIndex((d) => d.id === 'ak');
+    return {
+      char: charChoice, skinOn: charChoice === 'miku',
+      view: viewModels[idx] ? getMikuAkSkinState(viewModels[idx]) : null,
+      third: thirdModels[idx] ? getMikuAkSkinState(thirdModels[idx]) : null,
+      shotSound: charChoice === 'miku' ? 'ak_miku' : 'ak',
+      reloadSound: charChoice === 'miku' ? 'ak_miku' : 'default',
+      audio: getGunSoundState(),
+    };
+  },
+  getGunSoundState,
   getRigState() {
     if (playerRoot) playerRoot.updateMatrixWorld(true);
     const b = rig.bones;

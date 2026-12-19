@@ -248,6 +248,92 @@ export function buildWeaponModel(def) {
   return group;
 }
 
+/* Miku-only AK-47 skin: teal furniture, dark grey/black metal and small light grey/white bands.
+   Materials are cloned per part key and swapped on the player's AK models only, so other
+   characters, bots and the other guns keep the normal AK-47 look. */
+const MIKU_AK_MATS = {
+  wood: { color: 0x2fc4ba, metalness: 0.32, roughness: 0.42, emissive: 0x0a3331, emissiveIntensity: 0.35, name: 'MikuAkTeal' },
+  woodDark: { color: 0x1a8284, metalness: 0.35, roughness: 0.45, emissive: 0x062220, emissiveIntensity: 0.3, name: 'MikuAkTealDark' },
+  gunmetal: { color: 0x2a333a, metalness: 0.88, roughness: 0.32, name: 'MikuAkGunmetal' },
+  darkSteel: { color: 0x191e24, metalness: 0.84, roughness: 0.38, name: 'MikuAkDarkSteel' },
+  black: { color: 0x11151a, metalness: 0.42, roughness: 0.52, name: 'MikuAkBlack' },
+  steel: { color: 0xe6efee, metalness: 0.8, roughness: 0.28, name: 'MikuAkLight' },
+};
+const mikuAkMatCache = new Map();
+let mikuAkWhiteMat = null;
+
+function getMikuAkMat(key, baseMat) {
+  const spec = MIKU_AK_MATS[key];
+  if (!spec || !baseMat) return baseMat;
+  let mat = mikuAkMatCache.get(key);
+  if (!mat) {
+    mat = baseMat.clone();
+    mat.name = spec.name;
+    mat.color.setHex(spec.color);
+    mat.metalness = spec.metalness;
+    mat.roughness = spec.roughness;
+    if (spec.emissive != null) { mat.emissive.setHex(spec.emissive); mat.emissiveIntensity = spec.emissiveIntensity; }
+    mat.envMapIntensity = 1.25;
+    mat.needsUpdate = true;
+    mikuAkMatCache.set(key, mat);
+  }
+  return mat;
+}
+
+function getMikuAkWhiteMat() {
+  if (!mikuAkWhiteMat) {
+    mikuAkWhiteMat = new THREE.MeshStandardMaterial({
+      color: 0xe8f1f0, metalness: 0.72, roughness: 0.28, emissive: 0x223b3a, emissiveIntensity: 0.35,
+      envMapIntensity: 1.2, name: 'MikuAkWhite',
+    });
+  }
+  return mikuAkWhiteMat;
+}
+
+function buildMikuAkAccents() {
+  const g = new THREE.Group();
+  g.name = 'MikuAkAccents';
+  const white = getMikuAkWhiteMat();
+  // Light grey/white band around the front handguard.
+  addRBox(g, white, 0.037, 0.10, 0.034, 0, 0.006, -0.405, 0.005);
+  // Light grey/white stripe on both sides of the teal stock.
+  addRBox(g, white, 0.033, 0.026, 0.075, 0, -0.058, 0.225, 0.004);
+  return g;
+}
+
+/* Turn the Miku AK-47 skin on or off for one player AK model (viewmodel or third-person). */
+export function setMikuAkSkin(group, on) {
+  if (!group) return;
+  group.traverse((o) => {
+    if (!o.isMesh || !o.userData.matKey || o.userData.scopePart) return;
+    if (!o.userData.baseMat) o.userData.baseMat = o.material;
+    o.material = on ? getMikuAkMat(o.userData.matKey, o.userData.baseMat) : o.userData.baseMat;
+    o.userData.mikuSkinned = !!on;
+  });
+  let acc = group.getObjectByName('MikuAkAccents');
+  if (!acc) {
+    acc = buildMikuAkAccents();
+    group.add(acc);
+  }
+  acc.visible = !!on;
+}
+
+/* Skin state of one player AK model (for tests and debugging). */
+export function getMikuAkSkinState(group) {
+  if (!group) return null;
+  const parts = [];
+  group.traverse((o) => {
+    if (o.isMesh && o.userData.matKey) {
+      parts.push({
+        key: o.userData.matKey, mat: o.material && o.material.name ? o.material.name : '',
+        color: o.material ? `#${o.material.color.getHexString()}` : '', miku: !!o.userData.mikuSkinned,
+      });
+    }
+  });
+  const acc = group.getObjectByName('MikuAkAccents');
+  return { parts, skinned: parts.length > 0 && parts.every((p) => p.miku), accentsVisible: !!(acc && acc.visible) };
+}
+
 /* First-person hands + sleeves, built in weapon model space. The skin and
    uniform colours come from the chosen soldier (see setHandLook). */
 function makeHand(M, side) {

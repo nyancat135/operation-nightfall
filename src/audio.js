@@ -8,6 +8,10 @@ let master = null;
 let noiseBuf = null;
 let muted = false;
 let volume = 0.7;
+let lastShotKind = null;
+let lastShotCount = 0;
+let lastReloadKind = null;
+let lastReloadCount = 0;
 
 function applyGain() {
   if (master) master.gain.value = muted ? 0 : volume * 0.72;
@@ -64,6 +68,11 @@ export function setVolume(v) {
 
 export function getVolume() {
   return Math.round(volume * 100);
+}
+
+/* Last requested gun sounds (used by tests and debugging). */
+export function getGunSoundState() {
+  return { lastShotKind, shotCount: lastShotCount, lastReloadKind, reloadCount: lastReloadCount, hasContext: !!ctx, muted };
 }
 
 function noise({ dur = 0.2, freq = 2000, q = 0.8, type = 'lowpass', gain = 0.5, when = 0, sweepTo = null, attack = 0.002, hold = 0 }) {
@@ -128,6 +137,8 @@ function shot({ crack = 0, crackF = 4200, body = 0.6, bodyF = 2200, bodyTo = 600
 }
 
 export function playShot(kind, vol = 1) {
+  lastShotKind = kind;
+  lastShotCount += 1;
   if (!ctx || muted) return;
   switch (kind) {
     case 'pistol':
@@ -149,6 +160,13 @@ export function playShot(kind, vol = 1) {
     case 'ak':
       // Deeper, rounder bang.
       shot({ crack: 0.44, crackF: 3600, body: 0.68, bodyF: 1750, bodyTo: 430, bodyDur: 0.2, thump: 0.68, thumpF: 122, thumpTo: 42, thumpDur: 0.16, tail: 0.12, tailF: 650, tailDur: 0.32, clack: 0.18, clackF: 1500, clackWhen: 0.035 }, vol);
+      break;
+    case 'ak_miku':
+      // Hatsune Miku AK-47: a brighter, tighter AK bang with a quick electronic synth chirp.
+      shot({ crack: 0.6, crackF: 5400, body: 0.5, bodyF: 3200, bodyTo: 1200, bodyDur: 0.13, thump: 0.42, thumpF: 190, thumpTo: 85, thumpDur: 0.1, tail: 0.12, tailF: 1250, tailDur: 0.24, clack: 0.15, clackF: 3000, clackWhen: 0.03 }, vol);
+      tone({ f0: 1480, f1: 740, dur: 0.11, gain: 0.16 * vol, type: 'square', when: 0.012, attack: 0.002 });
+      tone({ f0: 2220, f1: 1110, dur: 0.09, gain: 0.1 * vol, type: 'triangle', when: 0.03, attack: 0.002 });
+      noise({ dur: 0.08, freq: 4200, q: 4.5, gain: 0.18 * vol, when: 0.02, type: 'bandpass', sweepTo: 2200 });
       break;
     case 'spas':
       // Big boom, then the pump action.
@@ -198,7 +216,24 @@ export function playEmpty() {
   tone({ f0: 320, f1: 170, dur: 0.03, gain: 0.1, attack: 0.001 });
 }
 
-export function playReload(dur = 2) {
+export function playReload(dur = 2, kind = null) {
+  lastReloadKind = kind || 'default';
+  lastReloadCount += 1;
+  if (kind === 'ak_miku') {
+    // Miku AK-47 reload: lighter, synth-tinted clicks and rising electronic chirps.
+    noise({ dur: 0.03, freq: 3200, q: 5, gain: 0.2, when: 0.1, type: 'bandpass' });
+    tone({ f0: 980, f1: 1320, dur: 0.06, gain: 0.08, when: 0.12, type: 'triangle' });
+    noise({ dur: 0.1, freq: 2300, q: 2.2, gain: 0.14, when: 0.16, type: 'bandpass', sweepTo: 1200 });
+    const inT = Math.max(0.32, dur * 0.55);
+    noise({ dur: 0.045, freq: 2100, q: 3, gain: 0.24, when: inT, type: 'bandpass' });
+    tone({ f0: 1480, f1: 1960, dur: 0.07, gain: 0.12, when: inT, type: 'triangle' });
+    tone({ f0: 185, f1: 95, dur: 0.05, gain: 0.16, when: inT });
+    const rackT = Math.max(0.48, dur - 0.3);
+    noise({ dur: 0.045, freq: 3600, q: 4, gain: 0.22, when: rackT, type: 'bandpass' });
+    noise({ dur: 0.06, freq: 2600, q: 3, gain: 0.24, when: rackT + 0.11, type: 'bandpass' });
+    tone({ f0: 1320, f1: 990, dur: 0.09, gain: 0.11, when: rackT + 0.11, type: 'triangle' });
+    return;
+  }
   // Magazine release, magazine out, magazine in, bolt / slide rack.
   noise({ dur: 0.03, freq: 2400, q: 4, gain: 0.24, when: 0.1, type: 'bandpass' });
   noise({ dur: 0.12, freq: 1500, q: 1.6, gain: 0.16, when: 0.16, type: 'bandpass', sweepTo: 700 });
