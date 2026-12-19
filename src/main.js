@@ -63,6 +63,11 @@ const JUMP_BUFFER = 0.14;
 const COYOTE_TIME = 0.1;
 const TOUCH_STICK_RADIUS = 48;
 const TOUCH_STICK_DEAD = 0.12;
+// Solid invisible border walls at the map edge (1 m band, very tall) and the
+// active input device for device-specific hints.
+const BORDER_BAND = 1.0;
+const BORDER_WALL_HEIGHT = 60;
+const inputMode = { current: 'kbm' };
 
 /* ------------------------------------------------------------------ */
 /* DOM                                                                 */
@@ -698,6 +703,45 @@ function isFree(x, z) {
   return isFreeAt(x, z, PLAYER_RADIUS, player.pos.y);
 }
 
+// Solid invisible walls around every map edge: a 1 m ring of cells made far
+// taller than any jump so nobody can jump over a fence or leave the map.
+function applyBorderWalls() {
+  if (!grid) return;
+  const band = Math.max(1, Math.ceil(BORDER_BAND / grid.cell));
+  for (let iy = 0; iy < grid.ny; iy++) {
+    const edgeY = iy < band || iy >= grid.ny - band;
+    for (let ix = 0; ix < grid.nx; ix++) {
+      if (!edgeY && ix >= band && ix < grid.nx - band) continue;
+      const idx = iy * grid.nx + ix;
+      if (topH[idx] < BORDER_WALL_HEIGHT) topH[idx] = BORDER_WALL_HEIGHT;
+      blocked[idx] = 1;
+    }
+  }
+}
+
+// Inner safe area for the player centre, inside the border ring.
+function getMapClamp() {
+  if (!grid) return null;
+  const band = Math.max(1, Math.ceil(BORDER_BAND / grid.cell)) * grid.cell;
+  return {
+    minX: grid.x0 + band + PLAYER_RADIUS,
+    maxX: grid.x0 + grid.nx * grid.cell - band - PLAYER_RADIUS,
+    minZ: -(grid.y0 + grid.ny * grid.cell) + band + PLAYER_RADIUS,
+    maxZ: -grid.y0 - band - PLAYER_RADIUS,
+  };
+}
+
+function clampPlayerToMap() {
+  const c = getMapClamp();
+  if (!c) return false;
+  let hit = false;
+  if (player.pos.x < c.minX) { player.pos.x = c.minX; if (player.vel.x < 0) player.vel.x = 0; hit = true; }
+  else if (player.pos.x > c.maxX) { player.pos.x = c.maxX; if (player.vel.x > 0) player.vel.x = 0; hit = true; }
+  if (player.pos.z < c.minZ) { player.pos.z = c.minZ; if (player.vel.z < 0) player.vel.z = 0; hit = true; }
+  else if (player.pos.z > c.maxZ) { player.pos.z = c.maxZ; if (player.vel.z > 0) player.vel.z = 0; hit = true; }
+  return hit;
+}
+
 function topAt(x, z) {
   if (!grid) return 0;
   const idx = cellIndex(x, -z);
@@ -801,6 +845,7 @@ function setupGrid(data) {
   } else {
     for (let i = 0; i < topH.length; i++) topH[i] = blocked[i] ? 3.0 : 0;
   }
+  applyBorderWalls();
   spawn.x = data.spawn[0];
   spawn.y = data.spawn[1];
   spawn.z = -data.spawn[2];
@@ -809,6 +854,7 @@ function setupGrid(data) {
 
 function resetPlayer() {
   player.pos.set(spawn.x, spawn.y, spawn.z);
+  clampPlayerToMap();
   player.vel.set(0, 0, 0);
   player.vy = 0;
   player.grounded = true;
@@ -2579,8 +2625,8 @@ const SANDBOX_TIMES = {
     fog: { color: 0xc9957c, density: 0.0052 }, hemi: { sky: 0xb2b8e2, ground: 0x5c4438, intensity: 0.62 }, fill: { color: 0x8a9cff, intensity: 0.42 },
   },
   day: {
-    sky: 'day', sunDir: [-0.42, 0.72, 0.42], sunIntensity: 3.35, sunColor: 0xfff2dc, skyExposure: 1.0, exposure: 1.02,
-    fog: { color: 0xbccbd9, density: 0.0036 }, hemi: { sky: 0xbfd4ff, ground: 0x6a5a48, intensity: 0.86 }, fill: { color: 0x9fb8ff, intensity: 0.5 },
+    sky: 'day', sunDir: [-0.42, 0.72, 0.42], sunIntensity: 3.3, sunColor: 0xffedc9, skyExposure: 1.0, exposure: 1.04,
+    fog: { color: 0xc2cedb, density: 0.0032 }, hemi: { sky: 0xbcd2f4, ground: 0x6b5c4a, intensity: 0.94 }, fill: { color: 0x9fb8ff, intensity: 0.52 },
   },
   sunset: {
     sky: 'sunset', sunDir: [-42, 36, 34], sunIntensity: 3.45, sunColor: 0xffb066, skyExposure: 1.0, exposure: 1.06,
@@ -3901,6 +3947,7 @@ const bfFlagEls = [...document.querySelectorAll('.bf-flag')];
 const bfMarkersEl = $('#bfMarkers');
 const pickupPromptEl = $('#pickupPrompt');
 const pickupTextEl = $('#pickupText');
+const pickupKeyEl = $('#pickupKey');
 const winKickerEl = $('#winKicker');
 const winTitleEl = $('#winTitle');
 const winSubEl = $('#winSub');
@@ -3920,6 +3967,7 @@ function bfState() {
       barVisible: !!(bfBarEl && !bfBarEl.classList.contains('hidden')),
       blueText: bfBlueScoreEl ? bfBlueScoreEl.textContent : '', redText: bfRedScoreEl ? bfRedScoreEl.textContent : '',
       promptVisible: !!(pickupPromptEl && !pickupPromptEl.classList.contains('hidden')), promptText: pickupTextEl ? pickupTextEl.textContent : '',
+      promptKey: pickupKeyEl ? pickupKeyEl.textContent : '',
       markers: bf.markerEls.length,
     },
   };
@@ -4030,7 +4078,8 @@ function bfTakePickup(i) {
   bfEquip(p.def);
   updateWeaponLockUi();
   playPickup();
-  showToast(`PICKED UP ${p.name} · Press 2 to switch back to it`, 2000);
+  const switchHint = inputMode.current === 'touch' ? 'Tap 2 to switch back to it' : inputMode.current === 'pad' ? 'Press RB to switch back to it' : 'Press 2 to switch back to it';
+  showToast(`PICKED UP ${p.name} · ${switchHint}`, 2000);
   bf.promptIdx = -1;
   updateBattlefieldHud();
   return true;
@@ -4151,6 +4200,8 @@ function updateBattlefield(dt) {
     if (show) {
       const txt = `PICK UP ${bf.pickups[best].name}`;
       if (pickupTextEl.textContent !== txt) pickupTextEl.textContent = txt;
+      const key = inputMode.current === 'touch' ? 'TAP' : inputMode.current === 'pad' ? 'A' : 'E';
+      if (pickupKeyEl && pickupKeyEl.textContent !== key) pickupKeyEl.textContent = key;
     }
   }
   updateBattlefieldHud();
@@ -5616,7 +5667,7 @@ function setPadConnected(on, id = '') {
   if (padChip) {
     padChip.dataset.state = on ? 'on' : 'off';
     padChipText.textContent = on
-      ? `${pad.name} connected. L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu.`
+      ? `${pad.name} connected. L stick move · R stick look · RT fire · LT aim · A jump / pick up · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu.`
       : PAD_CHIP_OFF;
   }
   if (padHintName) padHintName.textContent = on ? pad.name : 'Controller';
@@ -5624,7 +5675,7 @@ function setPadConnected(on, id = '') {
   if (on) {
     releaseTouchControls();
     if (started) {
-      showToast(`Controller connected: ${pad.name} — RT fire · LT aim · A jump · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu`);
+      showToast(`Controller connected: ${pad.name} — RT fire · LT aim · A jump / pick up · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu`);
     }
   }
 }
@@ -5655,6 +5706,7 @@ function pollGamepad() {
     if (pad.active) {
       pad.index = -1;
       setPadConnected(false);
+      if (inputMode.current === 'pad') setInputMode(isTouch ? 'touch' : 'kbm');
     }
     return;
   }
@@ -5677,6 +5729,12 @@ function pollGamepad() {
   pad.axes[1] = a[1] || 0;
   pad.axes[2] = a[2] || 0;
   pad.axes[3] = a[3] || 0;
+
+  // A controller button or stick movement switches the hints to controller.
+  const padBusy = pad.down.some(Boolean)
+    || Math.hypot(pad.axes[0], pad.axes[1]) > 0.35
+    || Math.hypot(pad.axes[2], pad.axes[3]) > 0.35;
+  if (padBusy) setInputMode('pad');
 }
 
 function padStick(x, y, dead = PAD_DEADZONE) {
@@ -5705,6 +5763,7 @@ function handlePadInput() {
     return;
   }
 
+  if (just[0] && gameMode === 'battlefield' && bfTryPickup()) return;
   if (just[0]) queueJump();
   if (just[1]) {
     if (emote) { emote = null; updateEmoteButtons(); }
@@ -6539,11 +6598,31 @@ function applyBindLabels() {
     const k = kb[el.dataset.bind];
     if (k) el.textContent = fmtKey(k);
   }
-  if (shortHintEl) {
-    shortHintEl.textContent = isTouch
-      ? `Drag the left side to move · drag the right side to look · FIRE shoots · AIM zooms · VIEW switches 1P / 3P · ${fmtKey(kb.settings)} opens settings`
-      : `${fmtKey(kb.forward)}${fmtKey(kb.left)}${fmtKey(kb.back)}${fmtKey(kb.right)} move · LMB fire · RMB aim · ${fmtKey(kb.slot1)}–${fmtKey(kb.slot5)} guns · ${fmtKey(kb.emotes)} emotes · ${fmtKey(kb.holster)} draw · ${fmtKey(kb.view)} view · ${fmtKey(kb.settings)} settings`;
+  updateShortHint();
+}
+
+// One hint line for the device the player is using right now.
+function updateShortHint() {
+  if (!shortHintEl) return;
+  const kb = settings.keybinds;
+  if (inputMode.current === 'touch') {
+    shortHintEl.textContent = 'Drag the left side to move · drag the right side to look · FIRE shoots · AIM zooms · JUMP jumps · tap TAP near a gun to pick it up';
+  } else if (inputMode.current === 'pad') {
+    shortHintEl.textContent = 'L stick move · R stick look · RT fire · LT aim · A jump / pick up · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu';
+  } else {
+    shortHintEl.textContent = `${fmtKey(kb.forward)}${fmtKey(kb.left)}${fmtKey(kb.back)}${fmtKey(kb.right)} move · LMB fire · RMB aim · ${fmtKey(kb.slot1)}–${fmtKey(kb.slot5)} guns · ${fmtKey(kb.emotes)} emotes · ${fmtKey(kb.holster)} draw · ${fmtKey(kb.view)} view · ${fmtKey(kb.settings)} settings`;
   }
+}
+
+function setInputMode(mode) {
+  if (mode !== 'kbm' && mode !== 'touch' && mode !== 'pad') return;
+  const changed = inputMode.current !== mode;
+  inputMode.current = mode;
+  document.body.classList.remove('input-kbm', 'input-touch', 'input-pad');
+  document.body.classList.add(`input-${mode}`);
+  updateShortHint();
+  if (mode === 'pad' && typeof releaseTouchControls === 'function') releaseTouchControls();
+  void changed;
 }
 function applyUiScale() {
   document.documentElement.style.setProperty('--ui-scale', String(settings.uiScale));
@@ -6944,6 +7023,7 @@ function queueJump() {
 
 window.addEventListener('keydown', (e) => {
   const b = settings.keybinds;
+  setInputMode('kbm');
   if (settingsOpen) {
     if (e.code === 'Escape' || e.code === b.settings) { e.preventDefault(); closeSettings(); }
     return;
@@ -7055,6 +7135,20 @@ window.addEventListener('blur', () => {
   mouseAds = false;
   touchFire = false;
   adsTouch = false;
+});
+
+// Active input detection: touch, mouse or keyboard, and controller (in pollGamepad).
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') setInputMode('touch');
+  else if (e.pointerType === 'mouse') setInputMode('kbm');
+}, true);
+window.addEventListener('touchstart', () => setInputMode('touch'), { passive: true });
+let lastMouseX = null, lastMouseY = null;
+window.addEventListener('mousemove', (e) => {
+  const moved = lastMouseX === null ? 0 : Math.abs(e.clientX - lastMouseX) + Math.abs(e.clientY - lastMouseY);
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+  if (inputMode.current === 'pad' && moved > 3) setInputMode('kbm');
 });
 
 function requestLock() {
@@ -7308,8 +7402,15 @@ btnReload.addEventListener('click', () => {
   startReload();
   btnReload.blur();
 });
-pickupPromptEl?.addEventListener('click', () => {
+pickupPromptEl?.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
   bfTryPickup();
+});
+pickupPromptEl?.addEventListener('click', (e) => {
+  // Keyboard activation (Enter / Space) sends a click with detail 0.
+  if (e.detail === 0) bfTryPickup();
   pickupPromptEl.blur();
 });
 
@@ -7603,6 +7704,7 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
     if (blockedX) player.vel.x = 0;
     if (blockedZ) player.vel.z = 0;
   }
+  clampPlayerToMap();
 
   const gh = supportHeight(player.pos.x, player.pos.z, player.pos.y);
   if (player.grounded) {
@@ -8124,6 +8226,7 @@ window.__nightfall = {
       medkitUsed,
       supply: supply.active ? { phase: supply.phase, x: +supply.x.toFixed(2), z: +supply.z.toFixed(2), y: +supply.y.toFixed(2), opened: supply.opened } : null,
       map: currentMapId,
+      inputMode: inputMode.current,
       hp: +player.hp.toFixed(1),
       down: player.downT > 0,
       enemies: enemies.map((e) => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), hp: Math.round(e.hp), dead: e.dead, alerted: e.alerted })),
@@ -8140,14 +8243,16 @@ window.__nightfall = {
     };
   },
   teleport(x, z, yaw = cam.yaw) {
-    player.pos.set(x, supportHeight(x, z, 10), z);
+    player.pos.set(x, 0, z);
+    clampPlayerToMap();
+    player.pos.y = supportHeight(player.pos.x, player.pos.z, 10);
     player.vel.set(0, 0, 0);
     player.vy = 0;
     player.grounded = true;
     cam.yaw = yaw;
     player.yaw = yaw + Math.PI;
     cam.arm = cam.dist;
-    cam.target.set(x, player.pos.y + 1.42, z);
+    cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
     if (playerRoot) {
       playerRoot.position.copy(player.pos);
       playerRoot.rotation.y = player.yaw;
@@ -8172,6 +8277,9 @@ window.__nightfall = {
   loadMap(id) { loadMap(isMapId(id) ? id : 'compound'); },
   getMap() { return currentMapId; },
   mapIds: MAP_IDS,
+  getMapClamp,
+  getBorder() { return { band: BORDER_BAND, height: BORDER_WALL_HEIGHT, inputMode: inputMode.current, clamp: getMapClamp() }; },
+  getInputMode() { return inputMode.current; },
   getMapInfo() { return MAP_IDS.map((id) => ({ id, ...MAP_INFO[id] })); },
   openMapMenu,
   enemies,
@@ -8474,6 +8582,7 @@ window.__nightfall = {
 /* ------------------------------------------------------------------ */
 setupPost();
 applySettings();
+setInputMode(isTouch ? 'touch' : 'kbm');
 setupEffects();
 updateProgress();
 onResize();

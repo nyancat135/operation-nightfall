@@ -316,7 +316,7 @@
           </div>
         </div>
         <div id="bfMarkers" class="bf-markers hidden" aria-hidden="true"></div>
-        <button id="pickupPrompt" class="pickup-prompt hidden" type="button"><kbd>E</kbd><span id="pickupText">PICK UP</span></button>
+        <button id="pickupPrompt" class="pickup-prompt hidden" type="button"><kbd id="pickupKey">E</kbd><span id="pickupText">PICK UP</span></button>
 
         <!-- Multiplayer 1v1: kill score bar for both players, link status and kill feed -->
         <div id="mpBar" class="mp-bar hidden" aria-hidden="true">
@@ -409,18 +409,29 @@
         <footer class="hud-bottom">
           <div class="panel help">
             <div class="panel-head">CONTROLS</div>
-            <div class="help-row"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd><span>Move</span><kbd data-bind="sprint">Shift</kbd><span>Sprint</span></div>
-            <div class="help-row"><kbd data-bind="jump">Space</kbd><span>Jump</span><kbd data-bind="reload">R</kbd><span>Reload</span><kbd data-bind="fire">F</kbd><span>Fire</span></div>
-            <div class="help-row"><kbd>LMB</kbd><span>Fire</span><kbd>RMB</kbd><span>Aim</span></div>
-            <div class="help-row"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><span>Guns</span><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd><span>Knives</span></div>
-            <div class="help-row"><kbd data-bind="holster">G</kbd><span>Draw / holster</span><kbd data-bind="emotes">B</kbd><span>Emotes</span></div>
-            <div class="help-row"><kbd data-bind="view">V</kbd><span>1P / 3P</span><kbd data-bind="respawn">T</kbd><span>Respawn</span><kbd data-bind="maps">P</kbd><span>Maps</span></div>
-            <div class="help-row"><kbd data-bind="settings">O</kbd><span>Settings</span><kbd data-bind="hud">H</kbd><span>HUD</span><kbd data-bind="emote1">Z</kbd><span>Wave</span></div>
-            <div class="help-row"><kbd>L stick</kbd><span>Move</span><kbd>R stick</kbd><span>Look</span></div>
-            <div class="help-row"><kbd>RT</kbd><span>Fire</span><kbd>LT</kbd><span>Aim</span><kbd>L3</kbd><span>Sprint</span></div>
-            <div class="help-row"><kbd>LB</kbd><kbd>RB</kbd><span>Weapon</span><kbd>Y</kbd><span>Holster</span></div>
-            <div class="help-row"><kbd>X</kbd><span>Reload</span><kbd>Back</kbd><span>View</span></div>
-            <div class="help-row"><kbd>D-pad</kbd><span>Emotes</span><kbd>B</kbd><span>Emote menu</span></div>
+            <div class="help-group help-kbm">
+              <div class="help-row"><kbd data-bind="forward">W</kbd><kbd data-bind="left">A</kbd><kbd data-bind="back">S</kbd><kbd data-bind="right">D</kbd><span>Move</span><kbd data-bind="sprint">Shift</kbd><span>Sprint</span></div>
+              <div class="help-row"><kbd data-bind="jump">Space</kbd><span>Jump</span><kbd data-bind="reload">R</kbd><span>Reload</span><kbd data-bind="fire">F</kbd><span>Fire</span></div>
+              <div class="help-row"><kbd>LMB</kbd><span>Fire</span><kbd>RMB</kbd><span>Aim</span></div>
+              <div class="help-row"><kbd data-bind="slot1">1</kbd>–<kbd data-bind="slot5">5</kbd><span>Guns</span><kbd data-bind="slot6">6</kbd>–<kbd data-bind="slot7">7</kbd><span>Knives</span></div>
+              <div class="help-row"><kbd data-bind="holster">G</kbd><span>Draw / holster</span><kbd data-bind="emotes">B</kbd><span>Emotes</span></div>
+              <div class="help-row"><kbd data-bind="view">V</kbd><span>1P / 3P</span><kbd data-bind="respawn">T</kbd><span>Respawn</span><kbd data-bind="maps">P</kbd><span>Maps</span></div>
+              <div class="help-row"><kbd data-bind="settings">O</kbd><span>Settings</span><kbd data-bind="hud">H</kbd><span>HUD</span><kbd data-bind="emote1">Z</kbd><span>Wave</span></div>
+            </div>
+            <div class="help-group help-touch">
+              <div class="help-row"><kbd>L drag</kbd><span>Move</span><kbd>R drag</kbd><span>Look</span></div>
+              <div class="help-row"><kbd>FIRE</kbd><span>Shoot</span><kbd>AIM</kbd><span>Zoom</span></div>
+              <div class="help-row"><kbd>JUMP</kbd><span>Jump</span><kbd>RUN</kbd><span>Sprint</span></div>
+              <div class="help-row"><kbd>TAP</kbd><span>Pick up gun</span><kbd>MAPS</kbd><span>Map menu</span></div>
+            </div>
+            <div class="help-group help-pad">
+              <div class="help-row"><kbd>L stick</kbd><span>Move</span><kbd>R stick</kbd><span>Look</span></div>
+              <div class="help-row"><kbd>RT</kbd><span>Fire</span><kbd>LT</kbd><span>Aim</span><kbd>L3</kbd><span>Sprint</span></div>
+              <div class="help-row"><kbd>A</kbd><span>Jump / pick up</span><kbd>B</kbd><span>Emote menu</span></div>
+              <div class="help-row"><kbd>LB</kbd><kbd>RB</kbd><span>Weapon</span><kbd>Y</kbd><span>Holster</span></div>
+              <div class="help-row"><kbd>X</kbd><span>Reload</span><kbd>Back</kbd><span>View</span><kbd>Start</kbd><span>Respawn</span></div>
+              <div class="help-row"><kbd>D-pad</kbd><span>Quick emotes</span></div>
+            </div>
           </div>
 
           <div class="emotes" role="group" aria-label="Emotes" data-ui-el="emotes">
@@ -497,7 +508,7 @@
 
         <div id="padHint" class="pad-hint" aria-hidden="true">
           <span class="pad-dot"></span>
-          <span><strong id="padHintName">Controller</strong> · L stick move · R stick look · RT fire · LT aim · A jump · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu · D-pad quick emotes</span>
+          <span><strong id="padHintName">Controller</strong> · L stick move · R stick look · RT fire · LT aim · A jump / pick up · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu · D-pad quick emotes</span>
         </div>
       </div>
 
