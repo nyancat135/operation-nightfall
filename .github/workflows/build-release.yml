@@ -32,13 +32,13 @@ jobs:
           for f in README.md package.json package-lock.json \
             src/main.js src/multiplayer.js src/maps.js src/map2.js src/weapons.js src/gunPack.js src/gunPackData.js \
             src/gunModels.js src/gunKit.js \
-            src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css \
+            src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css src/theme-ron.css \
             tools/build_grid.mjs tools/glb.mjs tools/bake_guns.py \
             public/sw.js public/manifest.webmanifest public/icon.svg \
             public/icons/icon-192.png public/icons/icon-512.png \
             public/icons/icon-maskable-512.png public/icons/apple-touch-icon.png \
             public/assets/map.glb public/assets/collision.glb \
-            public/assets/grid.json public/assets/poster.png \
+            public/assets/grid.json public/assets/poster.png public/assets/menu-bg.jpg \
             public/assets/poster_outpost.jpg public/assets/poster_frost.jpg \
             public/assets/poster_harbor.jpg public/assets/poster_neon.jpg \
             public/assets/poster_ruins.jpg \

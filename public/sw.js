@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v23';
+const VERSION = 'nightfall-v24';
 const CORE = [
   '/',
   '/index.html',
@@ -10,6 +10,7 @@ const CORE = [
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
   '/assets/map.glb',
+  '/assets/menu-bg.jpg',
   '/assets/chars/soldier_m.glb',
   '/assets/chars/soldier_f.glb',
   '/assets/chars/miku.glb',
