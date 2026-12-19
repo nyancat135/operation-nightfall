@@ -2758,13 +2758,17 @@ function refreshLiveHighscore() {
   return recordHighscore(currentMapId, gameMode, currentRoundReached(), score);
 }
 function getMapBestScore(mapId) {
-  let best = { round: 0, score: 0, mode: 'classic' };
-  for (const mode of ['classic', 'endless', 'waves', 'nightmare', 'gungame', 'sandbox']) {
+  let bestRound = 0, bestScore = 0, roundMode = 'classic', scoreMode = 'classic';
+  const normal = ['classic', 'endless', 'waves', 'nightmare'];
+  const modes = mapId === 'battlefield' ? ['battlefield', ...normal, 'sandbox']
+    : mapId === 'gungame' ? ['gungame', ...normal, 'sandbox']
+    : [...normal, 'sandbox'];
+  for (const mode of modes) {
     const r = getHighscore(mapId, mode);
-    if (r.round > best.round) best.round = r.round;
-    if (r.score > best.score) { best.score = r.score; best.mode = mode; }
+    if (r.round > bestRound) { bestRound = r.round; roundMode = mode; }
+    if (r.score > bestScore) { bestScore = r.score; scoreMode = mode; }
   }
-  return best;
+  return { round: bestRound, score: bestScore, mode: bestScore > 0 ? scoreMode : roundMode };
 }
 
 const MAP_IDS = ['compound', 'outpost', ...EXTRA_MAP_IDS];
@@ -2947,14 +2951,16 @@ function modeNoteText() {
   return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Monsters: the big yellow one is slow but deals 2x damage; the purple one moves at normal speed and explodes on touch or death (40 damage, or 30 if you are under 40 HP); the small orange-red one is fast with normal damage. Zombie modes work on every map.`;
 }
 function updateModeUi() {
-  const onGgMap = selectedMapId === 'gungame' && !isMultiplayer();
+  const mpNow = isMultiplayer();
+  const onGgMap = selectedMapId === 'gungame' && !mpNow;
+  const onBfMap = selectedMapId === 'battlefield' && !mpNow;
   for (const c of modeCards) {
     const m = c.dataset.mode;
-    const show = onGgMap ? m === 'gungame' : m !== 'gungame';
+    const show = onGgMap ? m === 'gungame' : onBfMap ? m === 'battlefield' : (m !== 'gungame' && m !== 'battlefield');
     c.classList.toggle('hidden', !show);
     c.classList.toggle('active', show && m === gameMode);
   }
-  if (modeTitleEl) modeTitleEl.textContent = onGgMap ? 'GUN GAME ARENA MODE' : 'CHOOSE A GAME MODE';
+  if (modeTitleEl) modeTitleEl.textContent = onGgMap ? 'GUN GAME ARENA MODE' : onBfMap ? 'BATTLEFIELD GAME MODE' : 'CHOOSE A GAME MODE';
   if (modeNote) {
     const base = modeNoteText();
     const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
@@ -3141,9 +3147,15 @@ function applyMapRandomUi() {
 function updateMapUi() {
   updateMikuMapUi();
   const ggCard = mapCards.find((c) => c.dataset.map === 'gungame');
+  const bfCard = mapCards.find((c) => c.dataset.map === 'battlefield');
   const mpNow = gameMode === 'multiplayer';
   if (ggCard) ggCard.hidden = mpNow;
-  if (mpNow && selectedMapId === 'gungame') selectedMapId = 'compound';
+  if (bfCard) bfCard.hidden = mpNow;
+  if (mpNow && (selectedMapId === 'gungame' || selectedMapId === 'battlefield')) selectedMapId = 'compound';
+  if (!mpNow) {
+    if (selectedMapId === 'battlefield') gameMode = 'battlefield';
+    else if (selectedMapId === 'gungame') gameMode = 'gungame';
+  }
   if (spRecordLine) {
     const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
     const best = getMapBestScore(safeMap);
@@ -4556,7 +4568,7 @@ function showGameOver() {
     winRecordsEl.innerHTML = `BEST ON ${mi.name.toUpperCase()} · ${modeLabel(mode)}<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>${newRecord ? ' · <span class="new-record">NEW RECORD!</span>' : ''}`;
   }
   if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'TRY AGAIN';
-  if (ggWinMenuBtn) ggWinMenuBtn.textContent = mode === 'battlefield' ? 'MAIN MENU' : 'CHANGE MAP / MODE';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MAP / MODE';
   if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.classList.add('lose'); ggWinEl.setAttribute('aria-hidden', 'false'); }
   document.body.classList.add('gg-won');
   updateGunGameHud();
@@ -4777,7 +4789,7 @@ function bfWin(team) {
   if (ggWinKillsEl) ggWinKillsEl.textContent = String(bf.kills);
   if (winRecordsEl) winRecordsEl.innerHTML = `BEST ON BATTLEFIELD · BATTLEFIELD<br>BEST ROUND <b>${rec.round}</b> · BEST SCORE <b>${rec.score}</b>`;
   if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
-  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'MAIN MENU';
+  if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MAP / MODE';
   if (ggWinEl) { ggWinEl.classList.remove('hidden'); ggWinEl.classList.remove('lose'); ggWinEl.setAttribute('aria-hidden', 'false'); }
   document.body.classList.add('gg-won');
   playFanfare();
@@ -6086,7 +6098,6 @@ mpEls.leave?.addEventListener('click', () => mpLeaveToMenu());
 
 function openMapMenu() {
   if (!started || settingsOpen || uiEditMode) return;
-  const toMain = gameMode === 'battlefield';
   started = false;
   window.__nightfall.started = false;
   releaseTouchControls();
@@ -6098,14 +6109,6 @@ function openMapMenu() {
   hud.setAttribute('aria-hidden', 'true');
   touchUI.classList.add('hidden');
   touchUI.setAttribute('aria-hidden', 'true');
-  if (toMain) {
-    hideGunGameWin(); bf.wonOpen = false; bf.won = null;
-    gameMode = lastSpMode && lastSpMode !== 'battlefield' && lastSpMode !== 'multiplayer' ? lastSpMode : 'classic';
-    overlay.classList.remove('gone');
-    showMenuScreen('main');
-    updateEnterLabel();
-    return;
-  }
   overlay.classList.remove('gone');
   selectedMapId = currentMapId;
   const mpMenu = gameMode === 'multiplayer';
@@ -6343,16 +6346,20 @@ function showMenuScreen(name) {
 }
 
 // Singleplayer screen: always start on the map step with a valid map, then pick the mode.
+function normalLastSpMode() {
+  return (lastSpMode && lastSpMode !== 'gungame' && lastSpMode !== 'battlefield' && lastSpMode !== 'multiplayer') ? lastSpMode : 'classic';
+}
 function prepareSingleplayerMenu() {
   let mode = gameMode;
-  if (mode === 'multiplayer' || mode === 'battlefield' || !GAME_MODES[mode]) mode = lastSpMode || 'classic';
-  if (mode === 'multiplayer' || mode === 'battlefield' || !GAME_MODES[mode]) mode = 'classic';
+  if (mode === 'multiplayer' || !GAME_MODES[mode]) mode = lastSpMode || 'classic';
+  if (mode === 'multiplayer' || !GAME_MODES[mode]) mode = 'classic';
   gameMode = mode;
-  if (selectedMapId === 'battlefield') selectedMapId = 'compound';
-  if (gameMode === 'gungame') selectedMapId = 'gungame';
-  else if (selectedMapId === 'gungame') { gameMode = 'gungame'; }
   updateMikuMapUi();
   if (!isMapId(selectedMapId)) selectedMapId = 'compound';
+  if (gameMode === 'gungame') selectedMapId = 'gungame';
+  else if (gameMode === 'battlefield') selectedMapId = 'battlefield';
+  else if (selectedMapId === 'gungame') gameMode = 'gungame';
+  else if (selectedMapId === 'battlefield') gameMode = 'battlefield';
   spStep = 'maps';
   if (assetsReady) loadMap(selectedMapId);
   updateMapUi();
@@ -7735,7 +7742,6 @@ for (const b of menuBtns) {
   b.addEventListener('click', () => {
     const target = b.dataset.menu;
     if (target === 'singleplayer') { prepareSingleplayerMenu(); showMenuScreen('game'); }
-    else if (target === 'battlefield') { startBattlefieldFromMenu(); }
     else if (target === 'multiplayer') { prepareMultiplayerMenu(); showMenuScreen('mp'); }
     else if (target === 'characters') showMenuScreen('chars');
     else if (target === 'settings') openSettings('controls');
@@ -8319,7 +8325,7 @@ function startMatchFromMenu() {
   showStartToast();
 }
 
-// Battlefield is its own game: the main menu button starts it directly.
+// Debug shortcut: start Battlefield directly. In the UI it is picked as a map in Singleplayer.
 function startBattlefieldFromMenu() {
   if (!assetsReady || started) return;
   if (gameMode === 'multiplayer') mpCloseAll();
@@ -8360,9 +8366,10 @@ enterBtn.addEventListener('click', () => {
   if (gameMode === 'gungame') {
     selectedMapId = 'gungame';
   } else if (settings.randomize) {
-    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && m !== 'gungame' && m !== 'gungame' && isMapId(m));
-    const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
+    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && m !== 'gungame' && isMapId(m));
+    const pick = pool[Math.floor(Math.random() * pool.length)] || 'compound';
     selectedMapId = pick;
+    if (gameMode === 'battlefield') gameMode = normalLastSpMode();
   }
   startMatchFromMenu();
 });
@@ -8386,8 +8393,10 @@ for (const c of mapCards) {
     selectedMapId = id;
     if (id === 'gungame') {
       gameMode = 'gungame';
+    } else if (id === 'battlefield') {
+      gameMode = 'battlefield';
     } else if (gameMode === 'gungame' || gameMode === 'battlefield' || gameMode === 'multiplayer') {
-      gameMode = (lastSpMode && lastSpMode !== 'gungame' && lastSpMode !== 'battlefield' && lastSpMode !== 'multiplayer') ? lastSpMode : 'classic';
+      gameMode = normalLastSpMode();
     }
     saveGameMode();
     loadMap(selectedMapId);
@@ -8400,9 +8409,11 @@ for (const c of mapCards) {
 for (const c of modeCards) {
   c.addEventListener('click', () => {
     const mode = c.dataset.mode;
-    if (!GAME_MODES[mode] || mode === 'battlefield' || mode === 'multiplayer') return;
+    if (!GAME_MODES[mode] || mode === 'multiplayer') return;
     if (selectedMapId === 'gungame' && mode !== 'gungame') return;
-    if (mode === 'gungame') selectedMapId = 'gungame';
+    if (selectedMapId === 'battlefield' && mode !== 'battlefield') return;
+    if (mode === 'gungame' && selectedMapId !== 'gungame') return;
+    if (mode === 'battlefield' && selectedMapId !== 'battlefield') return;
     if (gameMode === 'multiplayer') mpCloseAll();
     gameMode = mode;
     saveGameMode();

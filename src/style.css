@@ -2538,11 +2538,6 @@ body.mode-mp .sandbox-panel { display: none; }
   background-repeat: no-repeat;
 }
 
-/* Battlefield as its own game entry on the main menu */
-.menu-btn.bf { border-color: rgba(120, 185, 255, 0.55); background: linear-gradient(100deg, rgba(55, 125, 220, 0.24), rgba(255, 150, 60, 0.12)); }
-.menu-btn.bf:hover { border-color: rgba(150, 205, 255, 0.9); background: linear-gradient(100deg, rgba(65, 140, 235, 0.34), rgba(255, 165, 75, 0.2)); }
-.menu-btn.bf .menu-btn-arrow { color: #9fd0ff; }
-
 /* Game over / lose panel */
 .gg-win-records {
   margin-top: 12px;

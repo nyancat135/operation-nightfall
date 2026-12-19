@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Operation Nightfall</title>
-    <meta name="description" content="Operation Nightfall is a modern first- and third-person shooter demo. Play multiple maps, gun game, zombie waves, highscore records and a standalone Battlefield game." />
+    <meta name="description" content="Operation Nightfall is a modern first- and third-person shooter demo. Play multiple maps, gun game, zombie waves, Battlefield and highscore records." />
     <meta name="application-name" content="Operation Nightfall" />
     <meta name="apple-mobile-web-app-title" content="Operation Nightfall" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -35,18 +35,13 @@
           <!-- Main menu -->
           <div id="menuMain" class="menu-screen active">
             <p class="lede">
-              Play alone, play the standalone Battlefield game, or play 1 vs 1 with a friend. Pick a map, then pick a
-              game mode. One life only: when you die, the run ends — beat your best round and best score.
+              Play alone, or play 1 vs 1 with a friend. Pick a map, then pick a game mode. One life only: when you
+              die, the run ends — beat your best round and best score.
             </p>
             <nav class="main-menu" aria-label="Main menu">
               <button class="menu-btn primary" data-menu="singleplayer" type="button">
                 <span class="menu-btn-title">SINGLEPLAYER</span>
                 <span class="menu-btn-sub">Pick a map, then pick a game mode, then Deploy</span>
-                <span class="menu-btn-arrow" aria-hidden="true">→</span>
-              </button>
-              <button class="menu-btn bf" data-menu="battlefield" type="button">
-                <span class="menu-btn-title">BATTLEFIELD</span>
-                <span class="menu-btn-sub">Own game · Blue vs Red · capture flags · pistol start · gun pickups</span>
                 <span class="menu-btn-arrow" aria-hidden="true">→</span>
               </button>
               <button class="menu-btn mp" data-menu="multiplayer" type="button">
@@ -132,6 +127,14 @@
                   <span class="map-tag">HOSTILES · 6 ENEMIES</span>
                 </span>
               </button>
+              <button class="map-card" data-map="battlefield" type="button">
+                <span class="map-art battlefield" aria-hidden="true"></span>
+                <span class="map-info">
+                  <span class="map-name">Battlefield</span>
+                  <span class="map-desc">Big open war map: hills, buildings, cover, three flags and gun pickups.</span>
+                  <span class="map-tag">BLUE VS RED · 3 FLAGS · PISTOL START</span>
+                </span>
+              </button>
               <button class="map-card map-card-gg" data-map="gungame" type="button">
                 <span class="map-art gungame" aria-hidden="true"></span>
                 <span class="map-info">
@@ -172,6 +175,7 @@
               <span id="modeTitle" class="mode-title">CHOOSE A GAME MODE</span>
               <div class="mode-list">
                 <button class="mode-card active" data-mode="classic" type="button"><span class="mode-name">Classic</span><span class="mode-desc">Map default</span></button>
+                <button class="mode-card mode-card-bf" data-mode="battlefield" type="button"><span class="mode-name">Battlefield</span><span class="mode-desc">Blue vs Red · flags · gun pickups</span></button>
                 <button class="mode-card" data-mode="endless" type="button"><span class="mode-name">Zombie Endless</span><span class="mode-desc">Never ends · gets harder</span></button>
                 <button class="mode-card" data-mode="waves" type="button"><span class="mode-name">Zombie Waves</span><span class="mode-desc">Rounds · easy start</span></button>
                 <button class="mode-card" data-mode="nightmare" type="button"><span class="mode-name">Nightmare</span><span class="mode-desc">Rounds · strong zombies</span></button>
