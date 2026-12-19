@@ -2897,16 +2897,23 @@ function setupSandbox(m) {
   if (sandbox.bots > 0) setupEnemies((m.enemySpawns || []).slice(0, sandbox.bots), true);
 }
 
+// Miku Landia is tied to Miku: it is usable only while Miku is unlocked and equipped.
+function isMikuEquipped() { return mikuUnlocked && charChoice === 'miku'; }
 function isMapId(id) {
-  // Miku Landia is a secret map: it only shows and loads when Miku is unlocked in this browser.
-  if (id === 'mikulandia' && !mikuUnlocked) return false;
+  // Miku Landia only counts as a map while Miku is equipped.
+  if (id === 'mikulandia' && !isMikuEquipped()) return false;
   return MAP_IDS.includes(id);
 }
-// Show or hide the Miku Landia map card from the Miku unlock cookie state.
+// Show the Miku Landia card only while Miku is equipped; switch away from it when she is not.
 function updateMikuMapUi() {
   const card = mapCards.find((c) => c.dataset.map === 'mikulandia');
-  if (card) card.hidden = !mikuUnlocked;
-  if (!mikuUnlocked && selectedMapId === 'mikulandia') selectedMapId = 'compound';
+  const canUse = isMikuEquipped();
+  if (card) card.hidden = !canUse;
+  if (!canUse && selectedMapId === 'mikulandia') {
+    selectedMapId = 'compound';
+    return true;
+  }
+  return false;
 }
 function mapInfo(id) {
   return MAP_INFO[id] || MAP_INFO.compound;
@@ -5874,7 +5881,7 @@ function prepareMultiplayerMenu() {
 }
 
 function updateCharUi() {
-  updateMikuMapUi();
+  const mapFellBack = updateMikuMapUi();
   for (const c of charCards) {
     const on = c.dataset.char === charChoice;
     c.classList.toggle('active', on);
@@ -5912,6 +5919,10 @@ function updateCharUi() {
     : charChoice === 'woman'
       ? 'Selected: woman soldier. Your choice is saved on this device. In third person she is your body; armed enemies use the man soldier model.'
       : 'Selected: man soldier. Your choice is saved on this device. In third person he is your body; armed enemies use the woman soldier model.';
+  if (mapFellBack) {
+    updateMapUi();
+    if (assetsReady) loadMap(selectedMapId);
+  }
 }
 
 function shortPadName(id) {
@@ -8883,7 +8894,7 @@ window.__nightfall = {
     const r = card ? card.getBoundingClientRect() : null;
     const cs = card ? getComputedStyle(card) : null;
     return {
-      unlocked: mikuUnlocked, cookie: readMikuCookie(), inMapIds: MAP_IDS.includes('mikulandia'), mapInfoName: MAP_INFO.mikulandia ? MAP_INFO.mikulandia.name : '',
+      unlocked: mikuUnlocked, equipped: isMikuEquipped(), choice: charChoice, cookie: readMikuCookie(), inMapIds: MAP_IDS.includes('mikulandia'), mapInfoName: MAP_INFO.mikulandia ? MAP_INFO.mikulandia.name : '',
       cardFound: !!card, cardHidden: !!(card && card.hidden), cardDisplay: cs ? cs.display : '',
       cardVisible: !!(card && !card.hidden && cs && cs.display !== 'none' && r && r.width > 0 && r.height > 0),
       canSelect: isMapId('mikulandia'), loadAllowed: isMapId('mikulandia'), selectedMapId, currentMapId, mode: gameMode,
