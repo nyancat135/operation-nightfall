@@ -248,24 +248,29 @@ export function buildWeaponModel(def) {
   return group;
 }
 
-/* Miku-only AK-47 skin: teal furniture, dark grey/black metal and small light grey/white bands.
-   Materials are cloned per part key and swapped on the player's AK models only, so other
-   characters, bots and the other guns keep the normal AK-47 look. */
-const MIKU_AK_MATS = {
-  wood: { color: 0x2fc4ba, metalness: 0.32, roughness: 0.42, emissive: 0x0a3331, emissiveIntensity: 0.35, name: 'MikuAkTeal' },
-  woodDark: { color: 0x1a8284, metalness: 0.35, roughness: 0.45, emissive: 0x062220, emissiveIntensity: 0.3, name: 'MikuAkTealDark' },
-  gunmetal: { color: 0x2a333a, metalness: 0.88, roughness: 0.32, name: 'MikuAkGunmetal' },
-  darkSteel: { color: 0x191e24, metalness: 0.84, roughness: 0.38, name: 'MikuAkDarkSteel' },
-  black: { color: 0x11151a, metalness: 0.42, roughness: 0.52, name: 'MikuAkBlack' },
-  steel: { color: 0xe6efee, metalness: 0.8, roughness: 0.28, name: 'MikuAkLight' },
+/* Miku-only gun skin, used on every gun: teal furniture, teal-tinted lens, dark grey/black
+   metal and small light grey/white accents. Materials are cloned per part key and swapped on
+   the player's gun models only, so other characters, bots and gun pickups keep the normal look.
+   Every gun also gets a white band sized from the front cross-section of its own model
+   (the AK-47 keeps its two known bands: handguard band and stock stripe). */
+const MIKU_GUN_MATS = {
+  wood: { color: 0x2fc4ba, metalness: 0.32, roughness: 0.42, emissive: 0x0a3331, emissiveIntensity: 0.35, name: 'MikuGunTeal' },
+  woodDark: { color: 0x1a8284, metalness: 0.35, roughness: 0.45, emissive: 0x062220, emissiveIntensity: 0.3, name: 'MikuGunTealDark' },
+  olive: { color: 0x1f9c96, metalness: 0.3, roughness: 0.46, emissive: 0x072927, emissiveIntensity: 0.28, name: 'MikuGunTealMid' },
+  gunmetal: { color: 0x2a333a, metalness: 0.88, roughness: 0.32, name: 'MikuGunGunmetal' },
+  darkSteel: { color: 0x191e24, metalness: 0.84, roughness: 0.38, name: 'MikuGunDarkSteel' },
+  black: { color: 0x11151a, metalness: 0.42, roughness: 0.52, name: 'MikuGunBlack' },
+  greySteel: { color: 0xcfdcde, metalness: 0.78, roughness: 0.3, emissive: 0x1d3032, emissiveIntensity: 0.25, name: 'MikuGunLightGrey' },
+  steel: { color: 0xe8f1f0, metalness: 0.8, roughness: 0.28, emissive: 0x223b3a, emissiveIntensity: 0.35, name: 'MikuGunLight' },
+  lensBlue: { color: 0x0d4744, metalness: 0.3, roughness: 0.2, emissive: 0x1f9f96, emissiveIntensity: 0.55, name: 'MikuGunLens' },
 };
-const mikuAkMatCache = new Map();
-let mikuAkWhiteMat = null;
+const mikuGunMatCache = new Map();
+let mikuGunWhiteMat = null;
 
-function getMikuAkMat(key, baseMat) {
-  const spec = MIKU_AK_MATS[key];
+function getMikuGunMat(key, baseMat) {
+  const spec = MIKU_GUN_MATS[key];
   if (!spec || !baseMat) return baseMat;
-  let mat = mikuAkMatCache.get(key);
+  let mat = mikuGunMatCache.get(key);
   if (!mat) {
     mat = baseMat.clone();
     mat.name = spec.name;
@@ -275,63 +280,121 @@ function getMikuAkMat(key, baseMat) {
     if (spec.emissive != null) { mat.emissive.setHex(spec.emissive); mat.emissiveIntensity = spec.emissiveIntensity; }
     mat.envMapIntensity = 1.25;
     mat.needsUpdate = true;
-    mikuAkMatCache.set(key, mat);
+    mikuGunMatCache.set(key, mat);
   }
   return mat;
 }
 
-function getMikuAkWhiteMat() {
-  if (!mikuAkWhiteMat) {
-    mikuAkWhiteMat = new THREE.MeshStandardMaterial({
+function getMikuGunWhiteMat() {
+  if (!mikuGunWhiteMat) {
+    mikuGunWhiteMat = new THREE.MeshStandardMaterial({
       color: 0xe8f1f0, metalness: 0.72, roughness: 0.28, emissive: 0x223b3a, emissiveIntensity: 0.35,
-      envMapIntensity: 1.2, name: 'MikuAkWhite',
+      envMapIntensity: 1.2, name: 'MikuGunWhite',
     });
   }
-  return mikuAkWhiteMat;
+  return mikuGunWhiteMat;
 }
 
-function buildMikuAkAccents() {
+// One white accent band per pack model, measured from the vertices in a thin slice near the front.
+const mikuAccentSpecs = new Map();
+function getMikuAccentSpec(modelName) {
+  if (mikuAccentSpecs.has(modelName)) return mikuAccentSpecs.get(modelName);
+  const info = PACK_MODELS[modelName];
+  const parts = packParts.get(modelName) || [];
+  let spec = [];
+  if (info) {
+    const len = info.len || ((info.maxZ || 0.5) - (info.minZ || -0.5)) || 0.5;
+    const z = (typeof info.muzzleZ === 'number' ? info.muzzleZ : (info.minZ || -0.5)) + THREE.MathUtils.clamp(len * 0.32, 0.09, 0.22);
+    const depth = THREE.MathUtils.clamp(len * 0.045, 0.03, 0.052);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, n = 0;
+    for (let pass = 0; pass < 2 && !n; pass++) {
+      const half = pass === 0 ? depth * 0.5 + 0.028 : len * 0.16;
+      for (const p of parts) {
+        const pos = p.geo && p.geo.attributes && p.geo.attributes.position;
+        if (!pos) continue;
+        for (let i = 0; i < pos.count; i++) {
+          const pz = pos.getZ(i);
+          if (Math.abs(pz - z) > half) continue;
+          const x = pos.getX(i), y = pos.getY(i);
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          n++;
+        }
+      }
+    }
+    if (n) {
+      const w = Math.min(maxX - minX + 0.01, 0.14);
+      const h = Math.min(maxY - minY + 0.01, 0.22);
+      spec = [{ w: +w.toFixed(4), h: +h.toFixed(4), d: +depth.toFixed(4), x: +((minX + maxX) / 2).toFixed(4), y: +((minY + maxY) / 2).toFixed(4), z: +z.toFixed(4) }];
+    } else {
+      spec = [{ w: Math.min((info.halfW || 0.03) * 2 + 0.016, 0.12), h: 0.055, d: 0.038, x: 0, y: +((info.topY || 0) - 0.02).toFixed(4), z: +z.toFixed(4) }];
+    }
+  }
+  mikuAccentSpecs.set(modelName, spec);
+  return spec;
+}
+
+function buildMikuGunAccents(group) {
   const g = new THREE.Group();
-  g.name = 'MikuAkAccents';
-  const white = getMikuAkWhiteMat();
-  // Light grey/white band around the front handguard.
-  addRBox(g, white, 0.037, 0.10, 0.034, 0, 0.006, -0.405, 0.005);
-  // Light grey/white stripe on both sides of the teal stock.
-  addRBox(g, white, 0.033, 0.026, 0.075, 0, -0.058, 0.225, 0.004);
+  g.name = 'MikuGunAccents';
+  const white = getMikuGunWhiteMat();
+  const model = group.userData.model;
+  if (model === 'assaultrifle-2') {
+    // AK-47: light grey/white band around the front handguard and stripe on both sides of the stock.
+    addRBox(g, white, 0.037, 0.10, 0.034, 0, 0.006, -0.405, 0.005);
+    addRBox(g, white, 0.033, 0.026, 0.075, 0, -0.058, 0.225, 0.004);
+    g.userData.accentCount = 2;
+    return g;
+  }
+  const spec = getMikuAccentSpec(model);
+  for (const a of spec) addRBox(g, white, a.w, a.h, a.d, a.x, a.y, a.z, Math.min(0.012, a.d * 0.3));
+  g.userData.accentCount = spec.length;
   return g;
 }
 
-/* Turn the Miku AK-47 skin on or off for one player AK model (viewmodel or third-person). */
-export function setMikuAkSkin(group, on) {
+/* Turn the Miku gun skin on or off for one player gun model (viewmodel or third-person). */
+export function setMikuGunSkin(group, on) {
   if (!group) return;
+  let any = false;
   group.traverse((o) => {
-    if (!o.isMesh || !o.userData.matKey || o.userData.scopePart) return;
+    if (!o.isMesh || !o.userData.matKey) return;
+    any = true;
     if (!o.userData.baseMat) o.userData.baseMat = o.material;
-    o.material = on ? getMikuAkMat(o.userData.matKey, o.userData.baseMat) : o.userData.baseMat;
+    o.material = on ? getMikuGunMat(o.userData.matKey, o.userData.baseMat) : o.userData.baseMat;
     o.userData.mikuSkinned = !!on;
   });
-  let acc = group.getObjectByName('MikuAkAccents');
+  if (!any) return;
+  let acc = group.getObjectByName('MikuGunAccents');
   if (!acc) {
-    acc = buildMikuAkAccents();
+    acc = buildMikuGunAccents(group);
     group.add(acc);
   }
   acc.visible = !!on;
 }
 
-/* Skin state of one player AK model (for tests and debugging). */
-export function getMikuAkSkinState(group) {
+/* Skin state of one player gun model (for tests and debugging). */
+export function getMikuGunSkinState(group) {
   if (!group) return null;
   const parts = [];
+  let scopeParts = 0;
   group.traverse((o) => {
     if (o.isMesh && o.userData.matKey) {
+      if (o.userData.scopePart) scopeParts++;
       parts.push({
         key: o.userData.matKey, mat: o.material && o.material.name ? o.material.name : '',
         color: o.material ? `#${o.material.color.getHexString()}` : '', miku: !!o.userData.mikuSkinned,
+        scope: !!o.userData.scopePart,
       });
     }
   });
-  const acc = group.getObjectByName('MikuAkAccents');
-  return { parts, skinned: parts.length > 0 && parts.every((p) => p.miku), accentsVisible: !!(acc && acc.visible) };
+  const acc = group.getObjectByName('MikuGunAccents');
+  return {
+    parts, skinned: parts.length > 0 && parts.every((p) => p.miku),
+    accentsVisible: !!(acc && acc.visible), accentCount: acc ? (acc.userData.accentCount || acc.children.length) : 0,
+    accentName: acc ? acc.name : null, scopeParts, model: group.userData.model || null,
+  };
 }
 
 /* First-person hands + sleeves, built in weapon model space. The skin and

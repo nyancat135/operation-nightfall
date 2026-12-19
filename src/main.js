@@ -9,7 +9,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, setMikuAkSkin, getMikuAkSkinState, loadGunPack, getPackModelStats } from './weapons.js';
+import { WEAPON_DEFS, ALL_WEAPON_DEFS, PACK_FILE_NAMES, buildWeaponModel, buildHands, setHandLook, getHandLook, setMikuGunSkin, getMikuGunSkinState, loadGunPack, getPackModelStats } from './weapons.js';
 import { GG_DEFS } from './gunPack.js';
 import { buildOutpost } from './map2.js';
 import { buildExtraMap, EXTRA_MAP_IDS } from './maps.js';
@@ -53,8 +53,9 @@ function writeMikuCookie() {
   document.cookie = `${MIKU_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
 }
 function parseCharId(v) { return v === 'woman' ? 'woman' : v === 'miku' ? 'miku' : 'man'; }
-// Miku's AK-47 gets its own skin and sound; other characters and guns keep the normal ones.
-function isMikuAk(def) { return charChoice === 'miku' && !!def && def.id === 'ak'; }
+// Miku's guns (all of them) get their own skin and sound set; other characters and guns keep the normal ones.
+function isMikuGun(def) { return charChoice === 'miku' && !!def && def.type === 'gun'; }
+function mikuGunSound(def) { return `${def.sound}_miku`; }
 // First-person arm colours for each soldier: skin, shaded skin, sleeve, bare forearm, cuff.
 const HAND_LOOKS = {
   man: { skin: '#c9a27a', skinShade: '#a07c58', sleeve: '#4f5459', forearm: '#4f5459', cuff: '#33302c' },
@@ -1149,13 +1150,15 @@ function setupPlayer() {
   updateCharUi();
 }
 
-// Swap the player's AK-47 models between the normal look and Miku's skin.
-function updateMikuAkSkin() {
-  const idx = WEAPON_DEFS.findIndex((d) => d.id === 'ak');
-  if (idx < 0) return;
+// Swap every player gun model (viewmodel and third-person, in hand or on the back) between the normal look and Miku's skin.
+function updateMikuGunSkin() {
   const on = charChoice === 'miku';
-  if (viewModels[idx]) setMikuAkSkin(viewModels[idx], on);
-  if (thirdModels[idx]) setMikuAkSkin(thirdModels[idx], on);
+  for (let i = 0; i < ALL_WEAPON_DEFS.length; i++) {
+    const def = ALL_WEAPON_DEFS[i];
+    if (!def || def.type !== 'gun') continue;
+    if (viewModels[i]) setMikuGunSkin(viewModels[i], on);
+    if (thirdModels[i]) setMikuGunSkin(thirdModels[i], on);
+  }
 }
 
 // Show the chosen character (man, woman or unlocked Miku) as the third-person player body.
@@ -1188,7 +1191,7 @@ function applyPlayerModel(gender) {
   });
   playerRoot.add(playerModel);
   setHandLook(HAND_LOOKS[g] || HAND_LOOKS.man);
-  updateMikuAkSkin();
+  updateMikuGunSkin();
   rig.bones = findRigBones(playerModel);
   rig.ready = !!(rig.bones.rArm && rig.bones.rFore && rig.bones.rHand && rig.bones.lArm && rig.bones.lFore && rig.bones.lHand);
 
@@ -1418,7 +1421,7 @@ function setupWeapons() {
     if (gunHolder) gunHolder.add(tm);
     thirdModels.push(tm);
   }
-  updateMikuAkSkin();
+  updateMikuGunSkin();
   // Medkit item models: first person (with gloved hands) and third person.
   medkitFpRoot = buildMedkitModel({ hands: true });
   medkitFpRoot.visible = false;
@@ -1549,7 +1552,7 @@ function startReload() {
   if (a.mag >= def.magSize || a.reserve <= 0) return;
   weapon.reloading = def.reloadTime;
   weapon.autoReloadAt = 0;
-  playReload(def.reloadTime, isMikuAk(def) ? 'ak_miku' : null);
+  playReload(def.reloadTime, isMikuGun(def) ? mikuGunSound(def) : null);
 }
 
 function triggerMuzzleFlash(def) {
@@ -1620,7 +1623,7 @@ function tryFire() {
   weapon.cycleDur = weapon.cycle;
   view.shake = Math.min(1, view.shake + (def.shake || 0.2));
   triggerMuzzleFlash(def);
-  playShot(isMikuAk(def) ? 'ak_miku' : def.sound);
+  playShot(isMikuGun(def) ? mikuGunSound(def) : def.sound);
   alertBotsByGunshot();
   spawnShell(def);
   const speed = Math.hypot(player.vel.x, player.vel.z);
@@ -2618,6 +2621,11 @@ const MAP_INFO = {
     lede: 'Big open war map: hills, buildings, cover, three capture flags and guns to find. You start with a pistol. Pick up guns, hold flags and lead Blue team to 30 points.',
     toast: 'BATTLEFIELD · You start with a pistol. Find guns on crates and tables, capture flags A, B and C, first team to 30 wins.',
   },
+  mikulandia: {
+    name: 'Miku Landia', sub: 'MIKU LANDIA', hostile: true,
+    lede: 'Miku Landia: a bright teal, pink and white world built around a big castle with towers, a gate, a courtyard and a palace hall. Giant twin-tails, music notes, stars, hearts, speakers and two stages fill the grounds.',
+    toast: 'MIKU LANDIA · Hostiles guard the castle courtyard and the palace hall. Use the stages, speakers and gift boxes for cover.',
+  },
 };
 const COMPOUND_ATMOSPHERE = {
   fog: { color: 0xd27c48, density: 0.0058 },
@@ -2737,14 +2745,14 @@ let endlessT = 0, endlessNext = 0;
 function modeNoteText() {
   if (gameMode === 'classic') return '';
   if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
-  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only, first to 5 kills wins. Works on all 8 maps.';
+  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only, first to 5 kills wins. Works on every map.';
   if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. Zombies keep coming, and on Sandbox Yard your sandbox bots and settings apply. Works on every map.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
   if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
   else if (gameMode === 'nightmare') tail = 'Every round adds more and stronger zombies. They hit hard, so keep moving and aim for heads.';
   else tail = 'Each round adds more and slightly stronger zombies. Round 1 is easy, then it builds up.';
-  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Zombie modes work on all 8 maps.`;
+  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Zombie modes work on every map.`;
 }
 function updateModeUi() {
   for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
@@ -2756,7 +2764,7 @@ function updateModeUi() {
   if (gameMode !== 'gungame' && gameMode !== 'battlefield' && gameMode !== 'multiplayer' && ggWinOpen) hideGunGameWin();
   if (gameMode !== 'battlefield' && bf.wonOpen) { bf.wonOpen = false; hideGunGameWin(); }
   if (mpEls.panel) mpEls.panel.classList.toggle('hidden', gameMode !== 'multiplayer');
-  if (mpEls.mapName) mpEls.mapName.textContent = (MAP_INFO[selectedMapId] || MAP_INFO.compound).name.toUpperCase();
+  if (mpEls.mapName) mpEls.mapName.textContent = (MAP_INFO[isMapId(selectedMapId) ? selectedMapId : 'compound'] || MAP_INFO.compound).name.toUpperCase();
   if (gameMode !== 'multiplayer') {
     if (mp.net || mp.active || mp.wonOpen) mpCloseAll();
     if (ggWinMenuBtn && ggWinMenuBtn.textContent !== 'CHANGE MODE / MAP') ggWinMenuBtn.textContent = 'CHANGE MODE / MAP';
@@ -2889,7 +2897,15 @@ function setupSandbox(m) {
 }
 
 function isMapId(id) {
+  // Miku Landia is a secret map: it only shows and loads when Miku is unlocked in this browser.
+  if (id === 'mikulandia' && !mikuUnlocked) return false;
   return MAP_IDS.includes(id);
+}
+// Show or hide the Miku Landia map card from the Miku unlock cookie state.
+function updateMikuMapUi() {
+  const card = mapCards.find((c) => c.dataset.map === 'mikulandia');
+  if (card) card.hidden = !mikuUnlocked;
+  if (!mikuUnlocked && selectedMapId === 'mikulandia') selectedMapId = 'compound';
 }
 function mapInfo(id) {
   return MAP_INFO[id] || MAP_INFO.compound;
@@ -2910,6 +2926,7 @@ function applyMapRandomUi() {
   for (const c of mapCards) c.classList.toggle('active', !on && c.dataset.map === selectedMapId);
 }
 function updateMapUi() {
+  updateMikuMapUi();
   if (overlayBg) {
     for (const id of MAP_IDS) if (id !== 'compound') overlayBg.classList.remove(`map-${id}`);
     if (selectedMapId !== 'compound') overlayBg.classList.add(`map-${selectedMapId}`);
@@ -5842,16 +5859,21 @@ function prepareSingleplayerMenu() {
   if (gameMode === 'multiplayer') gameMode = 'classic';
   if (gameMode === 'battlefield') selectedMapId = 'battlefield';
   else if (selectedMapId === 'battlefield' && !isZombieMode()) selectedMapId = 'compound';
+  updateMikuMapUi();
+  if (!isMapId(selectedMapId)) selectedMapId = 'compound';
   if (assetsReady) loadMap(selectedMapId);
 }
 
 // Multiplayer screen: pick a map, then create or join a room. No bots and no mode picker.
 function prepareMultiplayerMenu() {
   gameMode = 'multiplayer';
+  updateMikuMapUi();
+  if (!isMapId(selectedMapId)) selectedMapId = 'compound';
   if (assetsReady) loadMap(selectedMapId);
 }
 
 function updateCharUi() {
+  updateMikuMapUi();
   for (const c of charCards) {
     const on = c.dataset.char === charChoice;
     c.classList.toggle('active', on);
@@ -7237,6 +7259,8 @@ if (mikuCodeForm) {
       if (mikuCodeInput) mikuCodeInput.value = '';
       setMikuMsg('Unlocked! Click Miku\u2019s card to play as her.', true);
       updateCharUi();
+      updateMikuMapUi();
+      updateMapUi();
     } else {
       setMikuMsg('Wrong code. Try again.', false);
     }
@@ -7743,7 +7767,7 @@ enterBtn.addEventListener('click', () => {
   if (gameMode === 'battlefield') {
     selectedMapId = 'battlefield';
   } else if (settings.randomize) {
-    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield');
+    const pool = MAP_IDS.filter((m) => m !== currentMapId && m !== 'battlefield' && isMapId(m));
     const pick = pool[Math.floor(Math.random() * pool.length)] || currentMapId;
     selectedMapId = pick;
   }
@@ -8624,7 +8648,7 @@ window.__nightfall = {
     return true;
   },
   getBattlefieldState() { return bfState(); },
-  getWeaponDefs() { return ALL_WEAPON_DEFS.map((d) => ({ id: d.id, name: d.name, sound: d.sound, scope: d.scope || null, scopeModel: d.scopeModel || null, sightY: d.sightY })); },
+  getWeaponDefs() { return ALL_WEAPON_DEFS.map((d) => ({ id: d.id, name: d.name, type: d.type, sound: d.sound, mikuSound: d.type === 'gun' ? mikuGunSound(d) : null, scope: d.scope || null, scopeModel: d.scopeModel || null, sightY: d.sightY })); },
   getHandLook() { return getHandLook(); },
   bfAddScore(team, n = 1) { bfAddScore(team, n, 'DEBUG'); return bfState(); },
   bfPickup(i) { return bfTakePickup(i); },
@@ -8792,13 +8816,67 @@ window.__nightfall = {
   },
   getMikuAkState() {
     const idx = WEAPON_DEFS.findIndex((d) => d.id === 'ak');
+    const ak = WEAPON_DEFS[idx];
     return {
       char: charChoice, skinOn: charChoice === 'miku',
-      view: viewModels[idx] ? getMikuAkSkinState(viewModels[idx]) : null,
-      third: thirdModels[idx] ? getMikuAkSkinState(thirdModels[idx]) : null,
-      shotSound: charChoice === 'miku' ? 'ak_miku' : 'ak',
-      reloadSound: charChoice === 'miku' ? 'ak_miku' : 'default',
+      view: viewModels[idx] ? getMikuGunSkinState(viewModels[idx]) : null,
+      third: thirdModels[idx] ? getMikuGunSkinState(thirdModels[idx]) : null,
+      shotSound: isMikuGun(ak) ? 'ak_miku' : 'ak',
+      reloadSound: isMikuGun(ak) ? 'ak_miku' : 'default',
       audio: getGunSoundState(),
+    };
+  },
+  getMikuGunState() {
+    const guns = [];
+    for (let i = 0; i < ALL_WEAPON_DEFS.length; i++) {
+      const def = ALL_WEAPON_DEFS[i];
+      if (!def || def.type !== 'gun') continue;
+      guns.push({
+        id: def.id, model: def.model || null, baseSound: def.sound,
+        sound: isMikuGun(def) ? mikuGunSound(def) : def.sound,
+        view: viewModels[i] ? getMikuGunSkinState(viewModels[i]) : null,
+        third: thirdModels[i] ? getMikuGunSkinState(thirdModels[i]) : null,
+      });
+    }
+    return {
+      char: charChoice, skinOn: charChoice === 'miku', gunCount: guns.length,
+      allViewSkinned: guns.every((g) => g.view && g.view.skinned),
+      allThirdSkinned: guns.every((g) => g.third && g.third.skinned),
+      allViewAccents: guns.every((g) => g.view && g.view.accentsVisible && g.view.accentCount > 0),
+      allThirdAccents: guns.every((g) => g.third && g.third.accentsVisible && g.third.accentCount > 0),
+      materialNames: [...new Set(guns.flatMap((g) => (g.view ? g.view.parts.map((p) => p.mat) : [])))].sort(),
+      guns, audio: getGunSoundState(),
+    };
+  },
+  getMikuMapState() {
+    const card = mapCards.find((c) => c.dataset.map === 'mikulandia');
+    const r = card ? card.getBoundingClientRect() : null;
+    const cs = card ? getComputedStyle(card) : null;
+    return {
+      unlocked: mikuUnlocked, cookie: readMikuCookie(), inMapIds: MAP_IDS.includes('mikulandia'), mapInfoName: MAP_INFO.mikulandia ? MAP_INFO.mikulandia.name : '',
+      cardFound: !!card, cardHidden: !!(card && card.hidden), cardDisplay: cs ? cs.display : '',
+      cardVisible: !!(card && !card.hidden && cs && cs.display !== 'none' && r && r.width > 0 && r.height > 0),
+      canSelect: isMapId('mikulandia'), loadAllowed: isMapId('mikulandia'), selectedMapId, currentMapId, mode: gameMode,
+    };
+  },
+  getMapStats() {
+    let meshes = 0, triangles = 0, skyMeshes = 0;
+    if (mapRoot) {
+      mapRoot.updateMatrixWorld(true);
+      mapRoot.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry;
+        const t = Math.round((g.index ? g.index.count : g.attributes.position.count) / 3);
+        if (o.name && o.name.includes('_sky_')) { skyMeshes++; return; }
+        meshes++; triangles += t;
+      });
+    }
+    return { map: currentMapId, meshes, skyMeshes, triangles, lights: mapLights.length, collisionMeshes: collisionMeshes.length, gridCell: grid ? grid.cell : 0, gridNx: grid ? grid.nx : 0, clamp: getMapClamp() };
+  },
+  getSpawnInfo() {
+    return {
+      map: currentMapId, spawn: { x: spawn.x, y: spawn.y, z: spawn.z },
+      spawns: currentMapSpawns.map((s) => ({ x: s.x, z: s.z, patrol: (s.patrol || []).map((p) => [p[0], p[1]]) })),
     };
   },
   getGunSoundState,

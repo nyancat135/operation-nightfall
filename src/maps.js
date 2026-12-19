@@ -8,7 +8,7 @@ import { applyNamedPbr } from './textures.js';
 /* the same shape as the Dune Outpost (group, collision, grid, lights). */
 /* ------------------------------------------------------------------ */
 
-export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox', 'battlefield'];
+export const EXTRA_MAP_IDS = ['frost', 'harbor', 'neon', 'ruins', 'sandbox', 'battlefield', 'mikulandia'];
 
 const CELL = 0.25;
 const X0 = -28;
@@ -2146,6 +2146,400 @@ function buildBattlefield() {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Miku Landia: teal, pink and white castle world (secret Miku map)    */
+/* Big castle with gate, towers, courtyard and palace hall. Giant      */
+/* twin-tails, music notes, stars, hearts, speakers and two stages.    */
+/* ------------------------------------------------------------------ */
+function buildMikuLandia() {
+  const k = makeKit({
+    grass: new THREE.MeshStandardMaterial({ color: 0xa9eadf, roughness: 0.94 }),
+    path: new THREE.MeshStandardMaterial({ color: 0xfbf4fa, roughness: 0.86 }),
+    pinkPath: new THREE.MeshStandardMaterial({ color: 0xffc1dd, roughness: 0.84 }),
+    tealPath: new THREE.MeshStandardMaterial({ color: 0x7fe0d6, roughness: 0.82 }),
+    wall: new THREE.MeshStandardMaterial({ color: 0xfbf6fb, roughness: 0.78 }),
+    wallShade: new THREE.MeshStandardMaterial({ color: 0xe6d7e6, roughness: 0.84 }),
+    teal: new THREE.MeshStandardMaterial({ color: 0x2fc4ba, metalness: 0.28, roughness: 0.42, emissive: 0x0b3431, emissiveIntensity: 0.32 }),
+    tealDark: new THREE.MeshStandardMaterial({ color: 0x1a8284, metalness: 0.32, roughness: 0.45, emissive: 0x062220, emissiveIntensity: 0.28 }),
+    tealLight: new THREE.MeshStandardMaterial({ color: 0x8ff0e5, metalness: 0.1, roughness: 0.35, emissive: 0x2fc4ba, emissiveIntensity: 0.7 }),
+    pink: new THREE.MeshStandardMaterial({ color: 0xff8fc0, metalness: 0.12, roughness: 0.5, emissive: 0xc2356f, emissiveIntensity: 0.35 }),
+    pinkDark: new THREE.MeshStandardMaterial({ color: 0xe0559b, metalness: 0.18, roughness: 0.48, emissive: 0x7a1c48, emissiveIntensity: 0.35 }),
+    neonPink: new THREE.MeshStandardMaterial({ color: 0xffa6d2, roughness: 0.45, emissive: 0xff4f9e, emissiveIntensity: 1.9 }),
+    neonTeal: new THREE.MeshStandardMaterial({ color: 0x9ff8ef, roughness: 0.45, emissive: 0x2fd6c8, emissiveIntensity: 1.9 }),
+    white: new THREE.MeshStandardMaterial({ color: 0xfdfbf7, roughness: 0.62 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x1b242c, roughness: 0.6, metalness: 0.35 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x33424c, roughness: 0.42, metalness: 0.72 }),
+    stage: new THREE.MeshStandardMaterial({ color: 0x3b2f57, roughness: 0.62, metalness: 0.12 }),
+    water: new THREE.MeshStandardMaterial({ color: 0x5fe0da, roughness: 0.18, metalness: 0.15, emissive: 0x1f8f89, emissiveIntensity: 0.35 }),
+    bush: new THREE.MeshStandardMaterial({ color: 0x39b9a8, roughness: 0.8 }),
+    skyMint: new THREE.MeshStandardMaterial({ color: 0xa8e6da, roughness: 1.0 }),
+    skyPink: new THREE.MeshStandardMaterial({ color: 0xffc4dd, roughness: 1.0 }),
+    cloud: new THREE.MeshStandardMaterial({ color: 0xfff8fd, roughness: 1.0 }),
+  });
+  const { box, boxR, cyl, cone, plane, sphere, disc, pushGeo, solid, crate, addSign } = k;
+
+  // Decorative helpers: 5-point star, heart and eighth note, all facing +Z (or both sides in the sky).
+  function star(mat, x, y, z, s = 1, sky = false) {
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+      boxR(mat, x + Math.cos(a) * 0.36 * s, y + Math.sin(a) * 0.36 * s, z, 0.3 * s, 0.86 * s, 0.22 * s, 0, 0, a + Math.PI / 2, sky);
+    }
+    boxR(mat, x, y, z, 0.52 * s, 0.52 * s, 0.24 * s, 0, 0, 0, sky);
+    sphere(mat, x, y, z, 0.17 * s, 8, sky);
+  }
+  function heart(mat, x, y, z, s = 1, sky = false) {
+    sphere(mat, x - 0.27 * s, y + 0.16 * s, z, 0.34 * s, 10, sky);
+    sphere(mat, x + 0.27 * s, y + 0.16 * s, z, 0.34 * s, 10, sky);
+    pushGeo(mat, new THREE.ConeGeometry(0.58 * s, 0.95 * s, 10), x, y - 0.16 * s, z, 0, 0, Math.PI, sky);
+  }
+  function note(mat, x, y, z, s = 1, sky = false) {
+    sphere(mat, x - 0.32 * s, y - 0.34 * s, z, 0.42 * s, 10, sky);
+    sphere(mat, x - 0.02 * s, y - 0.24 * s, z, 0.32 * s, 8, sky);
+    box(mat, x + 0.12 * s, y + 0.62 * s, z, 0.16 * s, 2.0 * s, 0.18 * s, 0, sky);
+    boxR(mat, x + 0.52 * s, y + 1.35 * s, z, 0.86 * s, 0.26 * s, 0.18 * s, 0, 0, -0.55, sky);
+    boxR(mat, x + 0.62 * s, y + 1.05 * s, z, 0.72 * s, 0.22 * s, 0.18 * s, 0, 0, -0.55, sky);
+  }
+
+  // ---- Ground: mint lawn, wide white promenade, pink dance plaza and teal lanes ----
+  plane('grass', 0, 0, 0, 60, 60);
+  plane('path', 0, 0.012, 8.6, 9.0, 34.4);
+  plane('tealPath', 0, 0.02, 8.6, 1.0, 33.0);
+  disc('pinkPath', 0, 0.016, 12.5, 7.4, 28);
+  disc('path', 0, 0.022, 12.5, 5.6, 28);
+  disc('tealPath', 0, 0.028, 12.5, 2.2, 20);
+  for (let ix = -3; ix <= 3; ix++) {
+    for (let iz = 0; iz < 3; iz++) {
+      box((ix + iz) % 2 ? 'tealLight' : 'neonPink', ix * 0.78, 0.038, 10.2 + iz * 0.78, 0.72, 0.02, 0.72);
+    }
+  }
+  plane('pinkPath', -11.2, 0.014, 15.0, 7.0, 2.4);
+  plane('pinkPath', 11.2, 0.014, 13.0, 7.0, 2.4);
+  plane('tealPath', -8.0, 0.014, 6.2, 8.0, 1.6);
+  plane('tealPath', 8.0, 0.014, 6.2, 8.0, 1.6);
+  plane('pinkPath', 0, 0.018, -7, 4.4, 2.4);
+
+  // ---- Perimeter: white wall, pink crenellations and teal base, with corner towers ----
+  const W = 25.8;
+  solid('wall', 0, -W, W * 2 + 1.0, 1.0, 3.1);
+  solid('wall', 0, W, W * 2 + 1.0, 1.0, 3.1);
+  solid('wall', -W, 0, 1.0, W * 2 + 1.0, 3.1);
+  solid('wall', W, 0, 1.0, W * 2 + 1.0, 3.1);
+  for (const s of [-1, 1]) {
+    box('pink', 0, 2.92, s * (W - 0.5), W * 2 - 1.0, 0.22, 0.1);
+    box('pink', s * (W - 0.5), 2.92, 0, 0.1, 0.22, W * 2 - 1.0);
+    box('teal', 0, 0.32, s * (W - 0.5), W * 2 - 1.0, 0.5, 0.09);
+    box('teal', s * (W - 0.5), 0.32, 0, 0.09, 0.5, W * 2 - 1.0);
+    for (let t = -22.0; t <= 22.01; t += 2.2) {
+      box('pink', t, 3.48, s * W, 0.95, 0.72, 0.95);
+      box('pink', s * W, 3.48, t, 0.95, 0.72, 0.95);
+    }
+  }
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const x = sx * 24.3, z = sz * 24.3;
+      cyl('white', x, 3.2, z, 1.9, 6.4, 10);
+      cyl('teal', x, 1.1, z, 1.98, 0.3, 10);
+      cyl('pink', x, 2.9, z, 1.98, 0.28, 10);
+      cyl('pink', x, 6.44, z, 2.0, 0.2, 10);
+      cone('tealDark', x, 7.9, z, 2.35, 3.0, 10);
+      sphere('neonTeal', x, 9.5, z, 0.26, 8);
+      k.solids.push({ x, z, w: 3.1, d: 3.1, top: 6.4, base: 0 });
+    }
+  }
+
+  // ---- Castle: front gate wall, gate towers, side walls ----
+  solid('wall', -9.0, -7, 8.0, 1.1, 5.2);
+  solid('wall', 9.0, -7, 8.0, 1.1, 5.2);
+  box('pink', 0, 5.65, -7, 4.8, 0.9, 1.25);
+  box('neonTeal', 0, 6.14, -6.35, 4.2, 0.1, 0.08);
+  box('pink', -1.95, 4.82, -6.9, 0.8, 0.9, 1.15);
+  box('pink', 1.95, 4.82, -6.9, 0.8, 0.9, 1.15);
+  for (const s of [-1, 1]) {
+    box('pink', s * 9.0, 0.45, -6.44, 8.0, 0.9, 0.08);
+    box('teal', s * 9.0, 1.25, -6.44, 8.0, 0.16, 0.08);
+    box('pink', s * 9.0, 5.26, -7, 8.2, 0.26, 1.32);
+    for (let i = 0; i < 5; i++) box('pink', s * (5.5 + i * 1.72), 5.76, -7, 0.9, 0.72, 0.95);
+    // White wall panels with teal windows on the front wall.
+    for (let i = 0; i < 2; i++) {
+      const wx = s * (6.4 + i * 2.9);
+      box('neonTeal', wx, 3.5, -6.44, 0.62, 1.3, 0.08);
+      box('pink', wx, 4.22, -6.43, 0.86, 0.14, 0.1);
+    }
+    // Gate towers.
+    solid('wall', s * 3.6, -6.8, 2.8, 2.8, 7.4);
+    box('pink', s * 3.6, 0.5, -5.38, 2.84, 0.9, 0.1);
+    box('teal', s * 3.6, 1.35, -5.38, 2.84, 0.16, 0.08);
+    box('neonPink', s * 3.6, 3.9, -5.37, 0.7, 1.3, 0.08);
+    box('pink', s * 3.6, 7.62, -6.8, 3.1, 0.3, 3.1);
+    cyl('pink', s * 3.6, 7.95, -6.8, 2.05, 0.18, 8);
+    cone('teal', s * 3.6, 9.4, -6.8, 2.3, 3.1, 8);
+    star('neonPink', s * 3.6, 11.35, -6.8, 1.0);
+  }
+  addSign('MIKU LANDIA', 0, 6.55, -6.34, 4.1, 0.9, 0, { w: 1024, h: 224, bg: '#1a8284', fg: '#fff7fc', border: '#ff8fc0', font: '900 108px Inter, Arial, sans-serif' });
+  heart('neonPink', 0, 7.72, -6.48, 1.05);
+
+  // Courtyard side walls.
+  for (const s of [-1, 1]) {
+    solid('wall', s * 13, -15.6, 1.1, 17.4, 5.2);
+    box('pink', s * 12.44, 0.45, -15.6, 0.08, 0.9, 17.4);
+    box('teal', s * 12.44, 1.25, -15.6, 0.08, 0.16, 17.4);
+    box('pink', s * 13, 5.26, -15.6, 1.32, 0.26, 17.6);
+    for (let z = -9.0; z >= -23.0; z -= 2.0) box('pink', s * 13, 5.76, z, 0.95, 0.72, 0.9);
+    for (const wz of [-10.5, -15.0, -19.5]) box('neonPink', s * 12.44, 3.1, wz, 0.08, 1.2, 0.6);
+  }
+
+  // ---- Castle keep (palace hall): walls, doorway, roof, windows, emblem and four tall towers ----
+  solid('wall', -5.85, -17, 8.3, 1.2, 9.0);
+  solid('wall', 5.85, -17, 8.3, 1.2, 9.0);
+  box('wall', 0, 6.8, -17, 3.4, 4.4, 1.2);
+  for (const s of [-1, 1]) {
+    solid('wall', s * 10, -20.9, 1.2, 8.2, 9.0);
+    box('pink', s * 10.62, 0.5, -20.9, 0.1, 1.0, 8.2);
+    box('pink', s * 10, 8.82, -20.9, 1.35, 0.34, 8.3);
+    box('neonTeal', s * 9.37, 5.0, -20.9, 0.08, 0.16, 5.6);
+  }
+  solid('wall', 0, -25.0, 21.2, 1.2, 9.0);
+  box('teal', 0, 9.25, -20.9, 21.8, 0.5, 8.4);
+  for (const [bx, bz, bw, bd] of [[0, -16.72, 21.9, 0.55], [0, -25.08, 21.9, 0.55], [-10.78, -20.9, 0.55, 8.4], [10.78, -20.9, 0.55, 8.4]]) {
+    box('pink', bx, 9.62, bz, bw, 0.3, bd);
+  }
+  // Front facade: pink base, teal pilasters, glowing windows, door frame and heart emblem.
+  box('pink', 0, 0.45, -16.36, 20.0, 0.9, 0.12);
+  box('teal', 0, 1.25, -16.34, 20.0, 0.16, 0.1);
+  for (const x of [-9.2, -6.4, -2.5, 2.5, 6.4, 9.2]) box('teal', x, 4.6, -16.36, 0.38, 8.0, 0.14);
+  for (const x of [-8.0, -4.4, 4.4, 8.0]) {
+    box('white', x, 5.7, -16.36, 1.5, 3.0, 0.12);
+    box('neonTeal', x, 5.7, -16.29, 1.16, 2.66, 0.1);
+    box('pink', x, 7.3, -16.28, 1.7, 0.2, 0.14);
+  }
+  box('pink', -2.05, 2.3, -16.36, 0.5, 4.6, 0.16);
+  box('pink', 2.05, 2.3, -16.36, 0.5, 4.6, 0.16);
+  box('pink', 0, 4.72, -16.36, 4.6, 0.5, 0.16);
+  box('neonTeal', 0, 4.98, -16.28, 3.6, 0.1, 0.08);
+  cyl('white', 0, 6.9, -16.34, 1.2, 0.12, 18, Math.PI / 2);
+  cyl('teal', 0, 6.9, -16.26, 0.94, 0.12, 18, Math.PI / 2);
+  heart('neonPink', 0, 6.95, -16.16, 0.56);
+  // Palace hall interior: glowing strips, dais, giant heart and two star pedestals.
+  disc('pinkPath', 0, 0.03, -23.0, 2.8, 22);
+  disc('tealPath', 0, 0.036, -23.0, 1.9, 22);
+  heart('neonPink', 0, 4.3, -24.32, 1.45);
+  for (const s of [-1, 1]) {
+    solid('pink', s * 8.0, -21.0, 0.9, 0.9, 1.0);
+    box('white', s * 8.0, 1.06, -21.0, 1.02, 0.12, 1.02);
+    cyl('teal', s * 8.0, 1.5, -21.0, 0.26, 0.8, 8);
+    star('neonTeal', s * 8.0, 2.35, -21.0, 0.85);
+  }
+  // Keep towers (front pair and back pair).
+  const keepTowers = [[-10.2, -16.6, 11.6], [10.2, -16.6, 11.6], [-10.2, -23.8, 12.2], [10.2, -23.8, 12.2]];
+  for (let ti = 0; ti < keepTowers.length; ti++) {
+    const [tx, tz, th] = keepTowers[ti];
+    cyl('wall', tx, th / 2, tz, 1.8, th, 12);
+    cyl('teal', tx, 1.0, tz, 1.87, 0.3, 12);
+    cyl('pink', tx, 3.0, tz, 1.87, 0.24, 12);
+    box('neonTeal', tx, 6.6, tz + 1.77, 0.55, 1.3, 0.08);
+    box('neonPink', tx, 9.3, tz + 1.76, 0.42, 0.9, 0.08);
+    cyl('pink', tx, th - 0.1, tz, 2.02, 0.26, 12);
+    cone('tealDark', tx, th + 2.0, tz, 2.25, 4.2, 10);
+    if (ti < 2) star('neonTeal', tx, th + 4.7, tz, 1.05);
+    else sphere('neonPink', tx, th + 4.4, tz, 0.24, 8);
+    k.solids.push({ x: tx, z: tz, w: 3.0, d: 3.0, top: th, base: 0 });
+  }
+
+  // ---- Courtyard cover: fountain, planters, gift crates and benches ----
+  cyl('white', 0, 0.35, -11.4, 1.75, 0.7, 16);
+  cyl('pink', 0, 0.76, -11.4, 1.8, 0.12, 16);
+  cyl('water', 0, 0.82, -11.4, 1.55, 0.1, 16);
+  cyl('white', 0, 1.3, -11.4, 0.4, 1.1, 10);
+  sphere('neonTeal', 0, 2.05, -11.4, 0.5, 12);
+  star('neonPink', 0, 3.0, -11.4, 1.0);
+  k.solids.push({ x: 0, z: -11.4, w: 3.1, d: 3.1, top: 0.84, base: 0 });
+  function planter(x, z) {
+    solid('pink', x, z, 2.6, 1.1, 0.75);
+    box('white', x, 0.8, z, 2.72, 0.12, 1.22);
+    for (let i = -2; i <= 2; i++) sphere('bush', x + i * 0.45, 1.1, z + (i % 2 ? 0.12 : -0.1), 0.36, 8);
+    for (let i = -1; i <= 1; i++) sphere(i === 0 ? 'neonPink' : 'neonTeal', x + i * 0.72, 1.42, z + 0.08, 0.14, 8);
+  }
+  planter(-9.4, -9.6); planter(9.4, -9.6);
+  planter(-7.4, 5.4); planter(7.4, 5.4);
+  crate('pink', 'white', -5.8, -13.4, 1.15, 0, 0.2);
+  crate('pink', 'white', 5.8, -13.4, 1.15, 0, 0.2);
+  crate('teal', 'white', -6.2, 1.6, 0.9, 0, 0.25);
+  crate('teal', 'white', 6.2, 1.6, 0.9, 0, 0.25);
+  crate('pink', 'white', 7.6, 20.6, 0.9, 0, 0.25);
+  crate('teal', 'white', -7.8, 19.8, 0.8, 0, 0.25);
+  for (const s of [-1, 1]) {
+    solid('white', s * 9.0, -15.3, 1.8, 0.6, 0.5);
+    box('pink', s * 9.0, 0.54, -15.3, 1.86, 0.1, 0.66);
+  }
+  k.barrel('pink', 'white', 9.0, 20.2);
+  k.barrel('teal', 'white', -9.0, 20.2);
+
+  // ---- Speaker stacks ----
+  function speaker(x, z, face = 'z', sgn = 1) {
+    const w = 1.5, d = 1.4, h = 2.7;
+    box('dark', x, 0.8, z, w, 1.6, d);
+    box('dark', x, 2.15, z, w, 1.1, d);
+    box('pink', x, 1.62, z, w + 0.06, 0.1, d + 0.06);
+    box('neonTeal', x, h + 0.05, z, w * 0.7, 0.1, d * 0.8);
+    const px = x + (face === 'x' ? sgn * (w / 2 + 0.02) : 0);
+    const pz = z + (face === 'z' ? sgn * (d / 2 + 0.02) : 0);
+    const rx = face === 'z' ? Math.PI / 2 : 0;
+    const rz = face === 'x' ? Math.PI / 2 : 0;
+    cyl('metal', px, 0.82, pz, 0.46, 0.05, 14, rx, rz);
+    cyl('pink', px + (face === 'x' ? sgn * 0.03 : 0), 0.82, pz + (face === 'z' ? sgn * 0.03 : 0), 0.3, 0.05, 14, rx, rz);
+    cyl('neonTeal', px + (face === 'x' ? sgn * 0.06 : 0), 0.82, pz + (face === 'z' ? sgn * 0.06 : 0), 0.1, 0.05, 12, rx, rz);
+    cyl('metal', px, 2.18, pz, 0.27, 0.05, 12, rx, rz);
+    cyl('pink', px + (face === 'x' ? sgn * 0.03 : 0), 2.18, pz + (face === 'z' ? sgn * 0.03 : 0), 0.15, 0.05, 12, rx, rz);
+    k.solids.push({ x, z, w: w + 0.05, d: d + 0.05, top: h, base: 0 });
+  }
+  speaker(10.0, 9.6, 'x', -1);
+  speaker(10.0, 16.4, 'x', -1);
+  speaker(-10.6, 13.0, 'x', 1);
+  speaker(-10.6, 17.0, 'x', 1);
+  speaker(-8.4, 9.6, 'z', 1);
+  speaker(8.4, 9.6, 'z', 1);
+  speaker(-7.0, -5.2, 'z', 1);
+  speaker(7.0, -5.2, 'z', 1);
+
+  // ---- Two stages: main east stage (star topper) and west stage (heart topper) ----
+  function stage(cx, cz, w, d, h, face, topperMat, topperType) {
+    solid('stage', cx, cz, w, d, h);
+    box('neonTeal', cx, h - 0.06, cz + d / 2 + 0.02, w + 0.04, 0.1, 0.06);
+    box('neonTeal', cx, h - 0.06, cz - d / 2 - 0.02, w + 0.04, 0.1, 0.06);
+    box('neonPink', cx + face * (w / 2 + 0.02), h - 0.06, cz, 0.06, 0.1, d + 0.04);
+    solid('pinkPath', cx + face * (w / 2 + 0.55), cz, 1.2, 2.2, h * 0.5);
+    for (const px of [cx - w / 2 + 0.4, cx + w / 2 - 0.4]) {
+      for (const pz of [cz - d / 2 + 0.4, cz + d / 2 - 0.4]) {
+        cyl('metal', px, h + 3.2, pz, 0.11, 6.4, 8);
+        k.solids.push({ x: px, z: pz, w: 0.24, d: 0.24, top: h + 6.4, base: 0 });
+      }
+    }
+    box('white', cx, h + 6.55, cz, w + 0.7, 0.3, d + 0.7);
+    box('pink', cx, h + 6.34, cz, w + 0.5, 0.14, d + 0.5);
+    box('pink', cx, h + 6.76, cz + d / 2 + 0.28, w + 0.8, 0.22, 0.16);
+    box('pink', cx, h + 6.76, cz - d / 2 - 0.28, w + 0.8, 0.22, 0.16);
+    box('teal', cx + w / 2 + 0.28, h + 6.76, cz, 0.16, 0.22, d + 0.8);
+    box('teal', cx - w / 2 - 0.28, h + 6.76, cz, 0.16, 0.22, d + 0.8);
+    box('pinkDark', cx - face * (w / 2 - 0.22), h + 3.1, cz, 0.16, 4.4, d - 1.6);
+    box('neonTeal', cx - face * (w / 2 - 0.34), h + 3.2, cz, 0.08, 0.2, d - 2.2);
+    for (let i = -1; i <= 1; i++) box(i % 2 ? 'neonPink' : 'neonTeal', cx + face * (w / 2 - 0.2), h + 6.22, cz + i * (d * 0.3), 0.36, 0.16, 0.36);
+    if (topperType === 'star') star(topperMat, cx, h + 7.95, cz, 1.4);
+    else heart(topperMat, cx, h + 7.65, cz, 1.25);
+    note('neonPink', cx + face * (w / 2 - 1.0), h + 7.6, cz, 0.85);
+  }
+  stage(15.5, 13.0, 9.0, 6.0, 0.85, -1, 'neonPink', 'star');
+  stage(-15.5, 15.0, 7.0, 5.0, 0.72, 1, 'neonTeal', 'heart');
+
+  // ---- Giant twin-tails: two sweeping teal tails on hair-tie plinths near the south entrance ----
+  function twinTail(side) {
+    const bx = side * 9.5, bz = 22.5;
+    solid('white', bx, bz, 2.0, 2.0, 0.45);
+    box('pink', bx, 0.5, bz, 2.12, 0.14, 2.12);
+    cyl('dark', bx, 1.2, bz, 0.9, 1.35, 12);
+    cyl('neonPink', bx, 1.78, bz, 0.94, 0.14, 12);
+    cyl('neonPink', bx, 0.72, bz, 0.94, 0.14, 12);
+    box('teal', bx, 1.15, bz, 1.9, 0.24, 0.36);
+    const N = 14;
+    for (let i = 0; i < N; i++) {
+      const t = i / (N - 1);
+      const px = bx + side * (1.3 * Math.sin(t * Math.PI * 1.2) + 3.6 * t * t);
+      const py = 1.55 + 9.3 * t - 1.1 * t * t;
+      const pz = bz - 1.1 * Math.sin(t * Math.PI) + 0.4 * t;
+      const r = 0.95 + 0.55 * Math.sin(t * Math.PI) - 0.55 * t;
+      sphere('teal', px, py, pz, r, 10);
+      if (i % 2 === 1) sphere('tealLight', px + side * 0.34, py + 0.1, pz - 0.16, r * 0.54, 8);
+    }
+    const tipX = bx + side * (1.3 * Math.sin(1.2 * Math.PI) + 3.6);
+    const tipY = 1.55 + 9.3 - 1.1;
+    const tipZ = bz + 0.4;
+    sphere('neonTeal', tipX, tipY + 0.15, tipZ, 0.32, 8);
+  }
+  twinTail(-1);
+  twinTail(1);
+
+  // ---- Giant music notes on pedestals, pennant arches and glowing posts ----
+  function notePost(mat, x, z, s = 0.78) {
+    solid('white', x, z, 1.1, 1.1, 0.8);
+    box('pink', x, 0.86, z, 1.2, 0.12, 1.2);
+    cyl('metal', x, 1.35, z, 0.07, 1.1, 6);
+    note(mat, x, 2.2, z, s);
+  }
+  notePost('neonTeal', -8.4, 1.2);
+  notePost('neonPink', 8.4, 1.2);
+  function arch(z) {
+    for (const s of [-1, 1]) {
+      const x = s * 4.9;
+      cyl('metal', x, 2.3, z, 0.09, 4.6, 8);
+      cone('neonTeal', x, 4.85, z, 0.18, 0.45, 8);
+      k.solids.push({ x, z, w: 0.22, d: 0.22, top: 4.6, base: 0 });
+    }
+    const mats = ['pink', 'white', 'teal'];
+    for (let i = 0; i < 15; i++) {
+      const u = (i + 0.5) / 15;
+      const x = -4.9 + u * 9.8;
+      const y = 4.42 - 1.15 * 4 * u * (1 - u);
+      boxR(mats[i % 3], x, y - 0.2, z, 0.34, 0.42, 0.06, 0, 0, Math.PI / 4);
+      const u2 = Math.min(1, (i + 1.5) / 15);
+      const x2 = -4.9 + u2 * 9.8;
+      const y2 = 4.42 - 1.15 * 4 * u2 * (1 - u2);
+      boxR('tealDark', (x + x2) / 2, (y + y2) / 2, z, Math.hypot(x2 - x, y2 - y), 0.045, 0.045, 0, 0, Math.atan2(y2 - y, x2 - x));
+    }
+  }
+  arch(6.4);
+  arch(16.2);
+  function glowPost(x, z, mat) {
+    cyl('metal', x, 1.9, z, 0.08, 3.8, 8);
+    box('pink', x, 3.62, z, 0.46, 0.1, 0.46);
+    sphere(mat, x, 4.0, z, 0.32, 10);
+    k.solids.push({ x, z, w: 0.24, d: 0.24, top: 3.0, base: 0 });
+  }
+  glowPost(-4.4, 21.6, 'neonPink');
+  glowPost(4.4, 21.6, 'neonTeal');
+  glowPost(-4.4, 1.4, 'neonTeal');
+  glowPost(4.4, 1.4, 'neonPink');
+
+  // ---- Skyline: pastel hills, clouds and big floating hearts, stars and notes outside the walls ----
+  for (const [x, z, r, key] of [[-46, -34, 24, 'skyPink'], [48, -34, 26, 'skyMint'], [-50, 32, 24, 'skyMint'], [48, 34, 25, 'skyPink'], [0, 58, 30, 'skyPink'], [0, -64, 32, 'skyMint']]) {
+    sphere(key, x, -3, z, r, 10, true);
+  }
+  for (const [x, y, z, s] of [[-34, 26, -26, 1.1], [32, 24, -30, 1.0], [-36, 23, 26, 0.9], [34, 27, 26, 1.0], [2, 29, -42, 1.2], [-8, 28, 46, 1.1]]) {
+    for (let i = 0; i < 3; i++) sphere('cloud', x + (i - 1) * 2.6 * s, y + (i === 1 ? 0.7 * s : 0), z, (i === 1 ? 2.6 : 1.9) * s, 8, true);
+  }
+  heart('pink', -35, 18, 20, 4.2, true);
+  star('neonTeal', 36, 19, 19, 4.2, true);
+  note('pink', 35, 17, -22, 3.4, true);
+  heart('neonPink', -34, 20, -20, 3.0, true);
+  star('pink', -2, 23, 44, 3.0, true);
+
+  // ---- Point lights: pink at the castle gate and west stage, teal in the courtyard and main stage ----
+  k.lights.push({ x: 0, y: 5.0, z: -4.6, color: 0xff8fc0, intensity: 22, distance: 24 });
+  k.lights.push({ x: 0, y: 4.6, z: -11.4, color: 0x7ff0e6, intensity: 16, distance: 20 });
+  k.lights.push({ x: 14.5, y: 5.8, z: 13.0, color: 0x7ff0e6, intensity: 24, distance: 26 });
+  k.lights.push({ x: -14.5, y: 5.4, z: 15.0, color: 0xff9fce, intensity: 20, distance: 24 });
+
+  // Spawns and patrol routes (checked against the solid layout; first 6 are used in Classic).
+  const enemySpawns = [
+    { x: -4.2, z: -8.8, patrol: [[-4.2, -8.8], [-6.8, -8.6], [-6.8, -12.2], [-4.0, -12.0], [-2.6, -15.7], [-2.6, -8.8]] },
+    { x: 4.2, z: -8.8, patrol: [[4.2, -8.8], [6.8, -8.6], [6.8, -12.2], [4.0, -12.0], [2.6, -15.7], [2.6, -8.8]] },
+    { x: 1.2, z: -8.9, patrol: [[0.6, -8.9], [4.2, -9.0], [4.2, -11.2], [4.2, -9.0]] },
+    { x: 0, z: -19.2, patrol: [[0, -18.6], [-6.4, -18.6], [-6.4, -22.9], [6.4, -22.9], [6.4, -18.6]] },
+    { x: -5.5, z: 3.2, patrol: [[-5.5, 3.2], [-10.5, 3.6], [-10.0, 7.4], [-9.6, 8.2], [-6.4, 8.2], [-6.8, 12.4], [-6.8, 16.0], [-6.6, 20.0], [-6.8, 16.0], [-6.8, 12.4], [-6.4, 8.2], [-9.6, 8.2], [-10.0, 7.4], [-10.5, 3.6]] },
+    { x: 5.5, z: 3.2, patrol: [[5.5, 3.2], [10.5, 3.6], [10.0, 7.4], [9.6, 8.2], [6.4, 8.2], [6.8, 12.4], [6.8, 16.0], [6.6, 20.0], [6.8, 16.0], [6.8, 12.4], [6.4, 8.2], [9.6, 8.2], [10.0, 7.4], [10.5, 3.6]] },
+    { x: 0, z: 2.2, patrol: [[0, 2.2], [-3.2, 2.2], [-3.2, 8.6], [0, 8.8], [3.2, 8.6], [3.2, 2.2]] },
+    { x: 6.6, z: 14.4, patrol: [[6.6, 14.4], [6.6, 19.0], [6.0, 20.6], [6.6, 17.6]] },
+    { x: -6.6, z: 14.4, patrol: [[-6.6, 14.4], [-6.6, 19.0], [-6.0, 20.6], [-6.6, 17.6]] },
+    { x: 0, z: -22.0, patrol: [[0, -19.6], [0, -23.0]] },
+  ];
+
+  return k.finish({
+    id: 'mikulandia', name: 'Miku Landia', spawn: { x: 0, z: 22.5 },
+    enemySpawns, enemyCount: 6,
+    fog: { color: 0xffd9ec, density: 0.0026 },
+    sunIntensity: 3.05, sunColor: 0xfff1e4, sunDir: [-0.34, 0.72, 0.46], skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.04,
+    hemi: { sky: 0xc6ecff, ground: 0xffc8de, intensity: 0.95 }, fill: { color: 0xff9fce, intensity: 0.42 },
+  });
+}
+
 const extraCache = new Map();
 
 export function buildExtraMap(id) {
@@ -2157,6 +2551,7 @@ export function buildExtraMap(id) {
   else if (id === 'ruins') m = buildRuins();
   else if (id === 'battlefield') m = buildBattlefield();
   else if (id === 'sandbox') m = buildSandbox();
+  else if (id === 'mikulandia') m = buildMikuLandia();
   if (m) extraCache.set(id, m);
   return m;
 }

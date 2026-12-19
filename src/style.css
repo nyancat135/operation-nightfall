@@ -2316,3 +2316,43 @@ body.mode-mp .sandbox-panel { display: none; }
   #overlay.on-mp .mp-link { margin-top: 4px; }
   #overlay.on-mp .mp-manual { margin-top: 6px; padding-top: 6px; }
 }
+
+/* Miku Landia: secret map card, poster-less backdrop and teal/pink/white colours */
+.map-card[hidden] { display: none !important; }
+.map-picker .map-card[data-map="mikulandia"] {
+  grid-column: 1 / -1;
+  border-color: rgba(111, 240, 230, 0.4);
+  background: linear-gradient(100deg, rgba(26, 130, 132, 0.66), rgba(255, 143, 192, 0.3) 55%, rgba(14, 14, 18, 0.64));
+}
+.map-picker .map-card[data-map="mikulandia"]:hover { border-color: rgba(111, 240, 230, 0.85); }
+.map-picker .map-card[data-map="mikulandia"].active {
+  border-color: rgba(111, 240, 230, 0.95);
+  background: linear-gradient(100deg, rgba(47, 196, 186, 0.36), rgba(255, 143, 192, 0.24));
+  box-shadow: 0 0 0 2px rgba(111, 240, 230, 0.2);
+}
+.map-art.mikulandia { background: linear-gradient(180deg, #ffd3ea 0%, #bff1ea 52%, #6fd9cf 100%); }
+.map-art.mikulandia::before {
+  content: ""; position: absolute; left: 12%; right: 12%; bottom: 16%; height: 60%;
+  background: #fbf7fb;
+  clip-path: polygon(0 100%, 0 46%, 10% 46%, 10% 20%, 24% 20%, 24% 46%, 36% 46%, 36% 6%, 50% 0, 64% 6%, 64% 46%, 76% 46%, 76% 20%, 90% 20%, 90% 46%, 100% 46%, 100% 100%);
+}
+.map-art.mikulandia::after {
+  content: ""; position: absolute; left: 43%; bottom: 16%; width: 14%; height: 26%;
+  background: #1a8284; border-radius: 50% 50% 0 0 / 60% 60% 0 0;
+  box-shadow: 0 0 0 2px #ff8fc0 inset;
+}
+.overlay-bg.map-mikulandia {
+  background-image:
+    linear-gradient(90deg, rgba(8, 8, 10, 0.94) 0%, rgba(8, 8, 10, 0.8) 38%, rgba(8, 8, 10, 0.4) 72%, rgba(8, 8, 10, 0.68) 100%),
+    radial-gradient(circle at 78% 26%, rgba(255, 143, 192, 0.55) 0 6%, rgba(255, 143, 192, 0) 6.5%),
+    radial-gradient(circle at 86% 44%, rgba(47, 196, 186, 0.45) 0 8%, rgba(47, 196, 186, 0) 8.5%),
+    linear-gradient(180deg, #ffd3ea 0%, #b8efe8 46%, #1a8284 100%);
+  background-position: center, center, center, center;
+  background-size: auto, auto, auto, cover;
+  background-repeat: no-repeat;
+}
+.mission-chip[data-map="mikulandia"] { border-color: rgba(111, 240, 230, 0.55); color: #eafffb; }
+.mission-chip[data-map="mikulandia"] .mc-dot { background: #2fc4ba; box-shadow: 0 0 8px rgba(47, 196, 186, 0.9); }
+@media (max-height: 560px) {
+  #overlay.on-mp .map-picker .map-card[data-map="mikulandia"] { grid-column: auto; }
+}
