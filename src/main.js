@@ -63,6 +63,26 @@ const HAND_LOOKS = {
   miku: { skin: '#f3d2be', skinShade: '#cfa98f', sleeve: '#8d939a', forearm: '#f3d2be', cuff: '#35c3ba' },
 };
 const ZOMBIE_SCALE = 1.15;
+// Three monster types for the zombie modes. Big yellow hits twice as hard and is slow;
+// purple runs at normal speed and explodes on touch or death; small orange-red is fast
+// with normal damage. Colours, sizes, rings and FX make them easy to tell apart.
+const ZOMBIE_KINDS = {
+  brute: {
+    id: 'brute', label: 'Big Yellow', color: 0xffe22e, emissive: 0x7a5800, emissiveIntensity: 0.42,
+    ring: 0xffe22e, tintMix: 0.98, scale: 1.62, hpMul: 1.5, dmgMul: 2.0, speedMul: 0.6, maxSpeed: 1.6, animMul: 0.8, fx: 0xffe22e,
+  },
+  bomber: {
+    id: 'bomber', label: 'Purple', color: 0x9d4dff, emissive: 0x4a148c, emissiveIntensity: 0.5,
+    ring: 0xb566ff, tintMix: 0.95, scale: 1.16, hpMul: 1.0, dmgMul: 1.0, speedMul: 1.0, maxSpeed: 2.4, animMul: 1.0, fx: 0xc06bff,
+  },
+  runner: {
+    id: 'runner', label: 'Small', color: 0xff4426, emissive: 0x5a1600, emissiveIntensity: 0.4,
+    ring: 0xff5432, tintMix: 0.96, scale: 0.72, hpMul: 0.6, dmgMul: 1.0, speedMul: 1.65, maxSpeed: 3.3, animMul: 1.35, fx: 0xff6a3a,
+  },
+};
+const ZOMBIE_KIND_CYCLE = ['runner', 'bomber', 'brute'];
+const BOMBER_BLAST_RADIUS = 4.5;
+const BOMBER_TOUCH_RADIUS = 1.55;
 const WALK_SPEED = 2.5;
 const SPRINT_SPEED = 6.3;
 const PLAYER_RADIUS = 0.25;
@@ -304,6 +324,23 @@ function setupPost() {
         gtaoPass.pdSamples = 12;
         gtaoPass.output = GTAOPass.OUTPUT.Default;
         gtaoPass.blendIntensity = 1.0;
+        // GTAO renders the scene with a normal override material. Sprites and transparent
+        // effects (muzzle puffs, flashes, tracers) are not solid geometry: if the AO pass
+        // sees them it draws an opaque black square where the puff or flash is. Hide them
+        // for the AO normal/depth pass only; the real render and bloom still show them.
+        const aoHideBase = gtaoPass._overrideVisibility.bind(gtaoPass);
+        gtaoPass._overrideVisibility = function () {
+          aoHideBase();
+          const cache = this._visibilityCache;
+          this.scene.traverse((o) => {
+            if (!o.visible) return;
+            const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            if (o.isSprite || mats.some((m) => m && m.transparent)) {
+              o.visible = false;
+              cache.push(o);
+            }
+          });
+        };
         composer.addPass(gtaoPass);
       } catch (err) {
         console.warn('[Nightfall] ambient occlusion unavailable', err);
@@ -541,6 +578,7 @@ const charGltfs = { man: null, woman: null, miku: null, zombies: [] };
 let mikuUnlocked = readMikuCookie();
 let charChoice = 'man';
 let zombieModelSerial = 0;
+let zombieKindSerial = 0;
 let gunLocalMatrix = null;
 const gunLocalCache = new Map();
 try {
@@ -612,6 +650,7 @@ let rainLines = null;
 let ambientMode = 'dust';
 let activeFlash = null;
 let flashT = 0;
+let dbgOrbit = 0;
 const viewModels = [];
 const thirdModels = [];
 const targets = [];
@@ -657,6 +696,7 @@ const weapon = {
   sprintK: 0,
   sprinting: false,
   lastShot: -10,
+  tpAim: 0,
   autoReloadAt: 0,
   recoilBackP: 0,
   recoilBackY: 0,
@@ -908,6 +948,7 @@ function resetPlayer() {
   cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
   view.fpPitch = 0;
   weapon.reloading = 0;
+  weapon.tpAim = 0;
   weapon.ads = 0;
   weapon.cooldown = 0;
   weapon.kick = 0;
@@ -1795,10 +1836,11 @@ function hitEnemy(origin, dir, maxDist) {
   let best = null;
   for (const e of enemies) {
     if (e.dead || e.team === 'blue') continue;
+    const s = e.zombie ? (e.zScale || 1) : 1;
     const parts = [
-      { x: e.x, y: e.y + 1.62, z: e.z, r: 0.24, head: true },
-      { x: e.x, y: e.y + 1.15, z: e.z, r: 0.42, head: false },
-      { x: e.x, y: e.y + 0.55, z: e.z, r: 0.36, head: false },
+      { x: e.x, y: e.y + 1.62 * s, z: e.z, r: 0.24 * s + (e.zombie ? 0.04 : 0), head: true },
+      { x: e.x, y: e.y + 1.15 * s, z: e.z, r: 0.42 * s, head: false },
+      { x: e.x, y: e.y + 0.55 * s, z: e.z, r: 0.36 * s, head: false },
     ];
     for (const p of parts) {
       eV1.set(p.x - origin.x, p.y - origin.y, p.z - origin.z);
@@ -2081,25 +2123,50 @@ function updateThirdPersonGun(dt) {
   const def = weapon.def;
   const thirdInHand = weapon.drawn && !view.first && medkitT <= 0 && weapon.holdK > 0.5 && thirdModels[weapon.index] && thirdModels[weapon.index].parent === gunHolder;
 
-  // Pose the gun in playerRoot space: low-ready at the hip, up to the shoulder when aiming/firing.
+  // Pose the gun in playerRoot space. Long guns sit low-ready on the right hip
+  // (stock beside the torso, not inside it) and rise to the shoulder for ADS/firing.
   if (gunHolder.visible) {
     const ads = weapon.ads;
     let aimYaw = (cam.yaw + Math.PI) - player.yaw;
     aimYaw = Math.atan2(Math.sin(aimYaw), Math.cos(aimYaw));
     const upPitch = -cam.pitch * 0.9;
-    const recent = elapsed - weapon.lastShot < 1.2 ? 0.4 : 0;
-    const aimK = THREE.MathUtils.clamp(ads * 1.3 + recent - weapon.sprintK, 0, 1);
+    const recent = elapsed - weapon.lastShot < 1.35 ? 0.85 : 0;
+    const targetAim = THREE.MathUtils.clamp(ads * 1.25 + recent - weapon.sprintK, 0, 1);
+    weapon.tpAim = THREE.MathUtils.damp(weapon.tpAim || 0, targetAim, 12, dt);
+    const aimK = weapon.tpAim;
     const readyK = 1 - aimK;
     const drawK = weapon.drawT > 0 ? weapon.drawT / DRAW_TIME : 0;
     const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const bobAmt = player.grounded ? Math.min(1, speed / SPRINT_SPEED) : 0;
-    const px = lerp(-0.165, -0.045, ads) + weapon.sprintK * 0.02 + Math.cos(view.bob) * 0.008 * bobAmt * (1 - ads * 0.6);
-    const py = lerp(1.30, 1.405, ads) - drawK * 0.32 - weapon.sprintK * 0.07 - reloadK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.01 * bobAmt * (1 - ads * 0.6);
-    const pz = lerp(0.13, 0.10, ads) - weapon.sprintK * 0.02 - weapon.kick * 0.03;
-    const rx = upPitch + readyK * 0.24 + weapon.sprintK * 0.28 + weapon.kick * 0.05 - reloadK * 0.3;
-    const ry = aimYaw + Math.PI + readyK * 0.2 + weapon.sprintK * 0.22 - reloadK * 0.15;
-    const rz = reloadK * 0.55 + weapon.sprintK * 0.2;
+    const sidearm = def.type === 'gun' && def.leftHand && def.leftHand[2] > -0.05;
+    const knife = def.type === 'knife';
+    let px, py, pz, rx, ry, rz;
+    if (sidearm) {
+      // Pistols and revolvers: held forward of the chest in both hands, raised to eye line when aiming.
+      px = lerp(-0.115, -0.105, aimK) + weapon.sprintK * 0.015 + Math.cos(view.bob) * 0.007 * bobAmt * (1 - aimK * 0.6);
+      py = lerp(1.24, 1.415, aimK) - drawK * 0.30 - weapon.sprintK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.009 * bobAmt * (1 - aimK * 0.6);
+      pz = lerp(0.22, 0.34, aimK) - weapon.sprintK * 0.02 - weapon.kick * 0.012;
+      rx = upPitch + readyK * 0.34 + weapon.sprintK * 0.24 + weapon.kick * 0.06 - reloadK * 0.32;
+      ry = aimYaw + Math.PI + readyK * 0.06 + weapon.sprintK * 0.05 - reloadK * 0.1;
+      rz = reloadK * 0.32 + weapon.sprintK * 0.12;
+    } else if (knife) {
+      px = -0.22 + weapon.sprintK * 0.02 + Math.cos(view.bob) * 0.007 * bobAmt;
+      py = 1.24 - drawK * 0.30 - weapon.sprintK * 0.05 + Math.abs(Math.sin(view.bob)) * 0.009 * bobAmt;
+      pz = 0.15;
+      rx = upPitch + readyK * 0.42 + weapon.sprintK * 0.24 + weapon.kick * 0.06;
+      ry = aimYaw + Math.PI + readyK * 0.10;
+      rz = weapon.sprintK * 0.12;
+    } else {
+      // Rifles, SMGs, shotguns, snipers: stock passes outside the right shoulder and the muzzle
+      // sweeps across the front in low-ready. ADS raises the gun and lines it up under the chin.
+      px = lerp(-0.155, -0.175, aimK) + weapon.sprintK * 0.015 + Math.cos(view.bob) * 0.007 * bobAmt * (1 - aimK * 0.6);
+      py = lerp(1.27, 1.385, aimK) - drawK * 0.32 - weapon.sprintK * 0.06 - reloadK * 0.04 + Math.abs(Math.sin(view.bob)) * 0.009 * bobAmt * (1 - aimK * 0.6);
+      pz = lerp(0.05, 0.07, aimK) - weapon.sprintK * 0.015 - weapon.kick * 0.022;
+      rx = upPitch + readyK * 0.42 + weapon.sprintK * 0.26 + weapon.kick * 0.045 - reloadK * 0.24;
+      ry = aimYaw + Math.PI + readyK * 0.24 + aimK * 0.07 + weapon.sprintK * 0.12 - reloadK * 0.12;
+      rz = reloadK * 0.46 + weapon.sprintK * 0.16;
+    }
     gunHolder.position.set(px, py, pz);
     gunHolder.rotation.set(rx, ry, rz, 'YXZ');
     gunHolder.updateWorldMatrix(false, true);
@@ -2121,11 +2188,30 @@ function updateThirdPersonGun(dt) {
     // Right hand on the grip.
     targetR.set(def.rightHand[0], def.rightHand[1], def.rightHand[2]);
     gunHolder.localToWorld(targetR);
-    // Left hand on the handguard (or on the magazine while reloading).
+    // Left hand on the handguard. If the character's arm cannot reach that far along
+    // the gun, slide the support hand back toward the grip so it always touches the weapon.
     if (def.leftHand) {
       const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
-      targetL.set(def.leftHand[0], def.leftHand[1], def.leftHand[2]);
+      const lhx = def.leftHand[0], lhy = def.leftHand[1], lhz = def.leftHand[2];
+      const rhx = def.rightHand[0], rhy = def.rightHand[1], rhz = def.rightHand[2];
+      targetL.set(lhx, lhy, lhz);
       gunHolder.localToWorld(targetL);
+      const shoulder = rig.bones.lArm.getWorldPosition(ik.v0);
+      const fore = rig.bones.lFore.getWorldPosition(ik.v1);
+      const handB = rig.bones.lHand.getWorldPosition(ik.v2);
+      const reach = shoulder.distanceTo(fore) + fore.distanceTo(handB);
+      const maxReach = reach * 0.985;
+      if (targetL.distanceTo(shoulder) > maxReach) {
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 9; i++) {
+          const mid = (lo + hi) * 0.5;
+          targetL.set(lhx + (rhx - lhx) * mid, lhy + (rhy - lhy) * mid, lhz + (rhz - lhz) * mid);
+          gunHolder.localToWorld(targetL);
+          if (targetL.distanceTo(shoulder) <= maxReach) hi = mid; else lo = mid;
+        }
+        targetL.set(lhx + (rhx - lhx) * hi, lhy + (rhy - lhy) * hi, lhz + (rhz - lhz) * hi);
+        gunHolder.localToWorld(targetL);
+      }
       if (reloadK > 0.02) {
         ik.tA.set(0.02, -0.17, -0.01);
         gunHolder.localToWorld(ik.tA);
@@ -2170,10 +2256,12 @@ const decals = [];
 const sparks = [];
 const shells = [];
 const puffs = [];
+const blasts = [];
 let decalIdx = 0;
 let sparkIdx = 0;
 let shellIdx = 0;
 let puffIdx = 0;
+let blastIdx = 0;
 
 function setupEffects() {
   const tracerGeo = new THREE.BoxGeometry(0.014, 0.014, 1);
@@ -2236,6 +2324,17 @@ function setupEffects() {
     sp.visible = false;
     scene.add(sp);
     puffs.push({ sprite: sp, life: 0, max: 0.5, size: 0.4, opacity: 0.4, vel: new THREE.Vector3() });
+  }
+
+  // Purple monster explosion cores: short-lived additive glow spheres.
+  const blastGeo = new THREE.SphereGeometry(1, 18, 12);
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xb45cff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const mesh = new THREE.Mesh(blastGeo, mat);
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    blasts.push({ mesh, life: 0, max: 0.34, radius: 4.5 });
   }
 
   // Ambient particles: dust/embers, snow, rain, fireflies and neon motes.
@@ -2372,11 +2471,12 @@ function updateDust(dt = 0.016) {
   geo.attributes.position.needsUpdate = true;
 }
 
-function spawnPuff(pos, size = 0.4, life = 0.5, opacity = 0.4) {
+function spawnPuff(pos, size = 0.4, life = 0.5, opacity = 0.4, color = 0xd8cfc0) {
   if (!puffs.length) return;
   const p = puffs[puffIdx++ % puffs.length];
   p.sprite.position.copy(pos);
   p.sprite.material.rotation = Math.random() * 6.28;
+  p.sprite.material.color.setHex(color);
   p.sprite.material.opacity = opacity;
   p.sprite.scale.setScalar(size);
   p.sprite.visible = true;
@@ -2753,7 +2853,7 @@ function modeNoteText() {
   if (gameMode === 'endless') tail = 'Zombies keep coming and get stronger over time. How long can you last?';
   else if (gameMode === 'nightmare') tail = 'Every round adds more and stronger zombies. They hit hard, so keep moving and aim for heads.';
   else tail = 'Each round adds more and slightly stronger zombies. Round 1 is easy, then it builds up.';
-  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Zombie modes work on every map.`;
+  return `${head}: ${tail} Zombies chase you and hit in melee only. Headshots deal extra damage. Monsters: the big yellow one is slow but deals 2x damage; the purple one moves at normal speed and explodes on touch or death (40 damage, or 30 if you are under 40 HP); the small orange-red one is fast with normal damage. Zombie modes work on every map.`;
 }
 function updateModeUi() {
   for (const c of modeCards) c.classList.toggle('active', c.dataset.mode === gameMode);
@@ -3004,7 +3104,12 @@ function clearCombatEffects() {
     p.sprite.visible = false;
     if (p.sprite.material) p.sprite.material.opacity = 0;
   }
-  decalIdx = 0; sparkIdx = 0; shellIdx = 0; puffIdx = 0;
+  for (const b of blasts) {
+    b.life = 0;
+    b.mesh.visible = false;
+    if (b.mesh.material) b.mesh.material.opacity = 0;
+  }
+  decalIdx = 0; sparkIdx = 0; shellIdx = 0; puffIdx = 0; blastIdx = 0;
   if (activeFlash) { activeFlash.visible = false; activeFlash = null; }
   flashT = 0;
   if (muzzleLight) muzzleLight.intensity = 0;
@@ -3032,6 +3137,7 @@ function resetMatchState() {
   zombieKills = 0;
   zombieSerial = 0;
   zombieModelSerial = 0;
+  zombieKindSerial = 0;
   wave = 0; waveTotal = 0; waveSpawned = 0; waveKilled = 0;
   waveHp = 70; waveDmg = 7; waveSpeed = 1.15; waveMaxAlive = 5;
   waveBreak = 0; waveSpawnT = 0; waveActive = false;
@@ -3325,7 +3431,7 @@ function playEnemyAction(e, name, fade = 0.2, once = false) {
   const prev = e.actions[e.current];
   next.reset();
   next.enabled = true;
-  next.setEffectiveTimeScale(1);
+  next.setEffectiveTimeScale(name === 'Walk' ? (e.zAnimMul || 1) : 1);
   next.setEffectiveWeight(1);
   if (once) { next.setLoop(THREE.LoopOnce, 1); next.clampWhenFinished = true; }
   else next.setLoop(THREE.LoopRepeat, Infinity);
@@ -3371,24 +3477,38 @@ function enemyStep(e, stepX, stepZ, px, pz, minDist = 1.4) {
   return false;
 }
 
-// Zombies mix the three Quaternius zombie models. Armed bots use the other soldier
-// model, so they never look the same as the player.
-function charGltfForEnemy(zombieMode) {
+// Pick the next monster type: runner, bomber, brute in rotation, so every zombie mode
+// shows all three types early and keeps a clear mix at every wave.
+function pickZombieKind() {
+  const id = ZOMBIE_KIND_CYCLE[zombieKindSerial % ZOMBIE_KIND_CYCLE.length];
+  zombieKindSerial += 1;
+  return id;
+}
+
+// Each monster type uses a different Quaternius zombie body for a different silhouette:
+// chubby = big yellow brute, basic = purple bomber, arm = small runner.
+function charGltfForEnemy(zombieMode, kindId = null) {
   if (zombieMode && charGltfs.zombies.length) {
-    const g = charGltfs.zombies[zombieModelSerial % charGltfs.zombies.length];
+    let idx = zombieModelSerial % charGltfs.zombies.length;
+    if (kindId === 'brute') idx = 1;
+    else if (kindId === 'bomber') idx = 0;
+    else if (kindId === 'runner') idx = 2;
     zombieModelSerial += 1;
-    return g;
+    return charGltfs.zombies[idx % charGltfs.zombies.length];
   }
   return charGltfs[charChoice === 'man' ? 'woman' : 'man'] || charGltfs.man;
 }
 
-function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, team = null) {
+function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, team = null, zombieKind = null) {
   const root = new THREE.Group();
-  const gltf = charGltfForEnemy(zombieMode);
+  const kindId = zombieMode ? (ZOMBIE_KINDS[zombieKind] ? zombieKind : pickZombieKind()) : null;
+  const kind = kindId ? ZOMBIE_KINDS[kindId] : null;
+  const gltf = charGltfForEnemy(zombieMode, kindId);
   const model = skeletonClone(gltf.scene);
   const mats = [];
-  // Zombies keep their own painted colours. Red team bots get a warm tint, blue team bots a cool tint.
+  // Zombie monsters are strongly tinted yellow, purple or orange-red. Bots keep their own colours with a team tint.
   const tint = zombieMode ? null : team === 'blue' ? new THREE.Color(0.62, 0.72, 1.0) : new THREE.Color(0.86, 0.5, 0.44);
+  const kindColor = kind ? new THREE.Color(kind.color) : null;
   model.traverse((o) => {
     if (o.isMesh || o.isSkinnedMesh) {
       o.castShadow = !isTouch && !zombieMode;
@@ -3397,7 +3517,12 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, tea
       const list = Array.isArray(o.material) ? o.material : [o.material];
       const cloned = list.map((m) => {
         const c = m.clone();
-        if (tint && c.color) c.color.multiply(tint);
+        if (zombieMode && kind && c.color) c.color.lerp(kindColor, kind.tintMix);
+        else if (tint && c.color) c.color.multiply(tint);
+        if (zombieMode && kind && c.emissive) {
+          c.emissive.setHex(kind.emissive);
+          c.emissiveIntensity = kind.emissiveIntensity;
+        }
         c.envMapIntensity = 0.8;
         mats.push({ m: c, em: c.emissive ? c.emissive.getHex() : 0, ei: c.emissiveIntensity || 0 });
         return c;
@@ -3405,7 +3530,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, tea
       o.material = Array.isArray(o.material) ? cloned : cloned[0];
     }
   });
-  if (zombieMode) model.scale.setScalar(ZOMBIE_SCALE);
+  if (zombieMode) model.scale.setScalar(ZOMBIE_SCALE * (kind ? kind.scale : 1));
   root.add(model);
   const hand = findRigBones(model).rHand;
   const botGunIdx = team ? (team === 'blue' ? 0 : 1) : sandboxMode ? pickBotGunIndex() : 1;
@@ -3448,6 +3573,7 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, tea
     wp: 0, waitT: Math.random() * 2, current: '', flashT: 0,
     sandbox: !!sandboxMode,
     zombie: !!zombieMode, modelName: gltf.variant || '', spawnK: 0, deathT: 0, deathFall: 0, deathSink: 0,
+    zType: kindId || null, zLabel: kind ? kind.label : '', zScale: kind ? kind.scale : 1, zAnimMul: kind ? kind.animMul : 1, exploded: false,
     zDmg: 8, zSpeed: 1.2, zAtk: 0, zWind: 0, zStagger: 0, zSide: 1, zSideT: 0,
     beh: zombieMode ? 'rush' : sandboxMode ? botBeh : 'patrol',
     team: team || null,
@@ -3463,6 +3589,16 @@ function createEnemy(spawnDef, idx, sandboxMode = false, zombieMode = false, tea
     botSound: team ? (team === 'blue' ? 'm4' : 'ak') : sandboxMode ? botGunTune.sound : 'ak',
     bfScanT: 0, bfTarget: null, bfGoal: null, bfGoalT: 0, ring: null,
   };
+  if (zombieMode && kind) {
+    // Coloured ring under each monster so the type is clear even in low light or at range.
+    const ringMat = new THREE.MeshBasicMaterial({ color: kind.ring, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.48, 24), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    ring.scale.setScalar(kind.scale * 1.08);
+    root.add(ring);
+    e.ring = ring;
+  }
   if (team) {
     // Team ring under the bot: blue for friendly, red for enemy.
     const ringMat = new THREE.MeshBasicMaterial({ color: team === 'blue' ? 0x3f8cff : 0xff4a3a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
@@ -3614,25 +3750,29 @@ function enemyShoot(e, dist) {
   playShot(e.botSound || 'ak', 0.32);
 }
 
-function applyEnemyHit(e, dmg, isHead, point) {
+function applyEnemyHit(e, dmg, isHead, point, silent = false) {
   if (e.dead) return;
   e.hp -= dmg;
   e.flash = 1;
   e.hitT = 0.22;
   e.alerted = true;
   e.reactT = Math.min(e.reactT, e.sandbox ? 0.15 : 0.55);
-  hits += 1;
-  hitMarkerT = 0.22;
-  hitMarkerEl.classList.toggle('head', !!isHead);
-  hitMarkerEl.classList.remove('kill');
-  playHit();
+  if (!silent) {
+    hits += 1;
+    hitMarkerT = 0.22;
+    hitMarkerEl.classList.toggle('head', !!isHead);
+    hitMarkerEl.classList.remove('kill');
+    playHit();
+  }
   if (e.hp <= 0) {
     e.hp = 0;
     e.dead = true;
-    hitMarkerT = 0.3;
-    hitMarkerEl.classList.add('kill');
-    view.shake = Math.min(1, view.shake + 0.12);
-    addScore(100 + (isHead ? 50 : 0), isHead ? 'HEADSHOT KILL' : 'KILL');
+    if (!silent) {
+      hitMarkerT = 0.3;
+      hitMarkerEl.classList.add('kill');
+      view.shake = Math.min(1, view.shake + 0.12);
+      addScore(100 + (isHead ? 50 : 0), isHead ? 'HEADSHOT KILL' : 'KILL');
+    }
     e.deathT = 2.2;
     e.deathFall = 0;
     e.deathSink = 0;
@@ -3640,7 +3780,7 @@ function applyEnemyHit(e, dmg, isHead, point) {
     e.flashSprite.visible = false;
     playEnemyAction(e, 'Death', 0.1, true);
     // Small death burst: a few sparks, a puff of dust, and a short flash.
-    spawnDeathBurst(e.x, e.y, e.z, e.zombie ? 0xa8e66a : 0xff8a4a);
+    spawnDeathBurst(e.x, e.y, e.z, e.zombie ? ((ZOMBIE_KINDS[e.zType] || {}).fx || 0xa8e66a) : 0xff8a4a);
     const left = enemies.filter((x) => !x.dead).length;
     if (e.team) {
       e.respawn = 5;
@@ -3654,7 +3794,7 @@ function applyEnemyHit(e, dmg, isHead, point) {
       waveKilled += 1;
       e.respawn = 99999;
       const tag = isHead ? 'Headshot! Zombie down.' : 'Zombie down.';
-      if (left === 0 || zombieKills % 3 === 0) showToast(`${tag} ${left} left.`, 1200);
+      if (!silent && (left === 0 || zombieKills % 3 === 0)) showToast(`${tag} ${left} left.`, 1200);
     } else if (e.sandbox) {
       sandboxKills += 1;
       e.respawn = sandbox.botsRespawn ? 10.0 : 99999;
@@ -3665,18 +3805,29 @@ function applyEnemyHit(e, dmg, isHead, point) {
       showToast(isHead ? `Headshot! Hostile down. ${left} left.` : `Hostile down. ${left} left.`, 1400);
       if (left === 0) showToast('Area clear! Hostiles return in 10 seconds.', 2600);
     }
-    gunGameOnKill();
+    // Purple monster: exploding on death can also hurt the player if they are close.
+    if (e.zombie && e.zType === 'bomber') explodeBomber(e);
+    if (!silent) gunGameOnKill();
   }
 }
 
 function updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist) {
+  const scale = e.zScale || 1;
+  const stopDist = 1.25 * scale;
+  const attackDist = 1.9 * scale;
   if (e.zStagger > 0) e.zStagger -= dt;
   const toYaw = Math.atan2(dx, dz);
+  // Purple monster: explodes as soon as it touches the player.
+  if (e.zType === 'bomber' && playerAlive && dist <= BOMBER_TOUCH_RADIUS * scale) {
+    explodeBomber(e);
+    applyEnemyHit(e, e.hp + 9999, false, null, true);
+    return;
+  }
   if (e.zWind > 0) {
     // Melee windup: freeze, then swipe if the player is still close.
     e.zWind -= dt;
     e.yaw = turnToward(e.yaw, toYaw, dt * 2.2);
-    if (e.zWind <= 0 && playerAlive && dist < 2.25) {
+    if (e.zWind <= 0 && playerAlive && dist < 2.25 * scale) {
       applyPlayerDamage(e.zDmg);
       e.zAtk = 0.5;
     }
@@ -3685,13 +3836,13 @@ function updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist) {
   if (e.zAtk > 0) {
     e.zAtk -= dt;
     e.yaw = turnToward(e.yaw, toYaw, dt * 4);
-    if (dist > 1.95 && playerAlive) {
+    if (dist > 1.95 * scale && playerAlive) {
       const sp = e.zSpeed * dt;
       const side = Math.sin(elapsed * 1.3 + e.id) * 0.35;
       const sx = dx / Math.max(0.001, dist) + (-dz / Math.max(0.001, dist)) * side;
       const sz = dz / Math.max(0.001, dist) + (dx / Math.max(0.001, dist)) * side;
       const sl = Math.hypot(sx, sz) || 1;
-      const moved = enemyStep(e, (sx / sl) * sp, (sz / sl) * sp, px, pz, 1.55);
+      const moved = enemyStep(e, (sx / sl) * sp, (sz / sl) * sp, px, pz, 1.55 * scale);
       playEnemyAction(e, moved ? 'Walk' : 'Fight Idle', 0.22);
     } else {
       playEnemyAction(e, 'Fight Idle', 0.2);
@@ -3703,7 +3854,7 @@ function updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist) {
     return;
   }
   e.yaw = turnToward(e.yaw, toYaw, dt * 4.2);
-  if (dist <= 1.9) {
+  if (dist <= attackDist) {
     e.zWind = 0.38;
     playEnemyAction(e, 'Punch', 0.08, true);
     return;
@@ -3717,20 +3868,77 @@ function updateZombieAI(e, dt, px, pz, playerAlive, dx, dz, dist) {
   let sx = vx + -vz * side, sz = vz + vx * side;
   const sl = Math.hypot(sx, sz) || 1;
   sx = (sx / sl) * sp; sz = (sz / sl) * sp;
-  let moved = e.zStagger <= 0 && enemyStep(e, sx, sz, px, pz, 1.25);
+  let moved = e.zStagger <= 0 && enemyStep(e, sx, sz, px, pz, stopDist);
   if (!moved && e.zStagger <= 0) {
     e.zSide *= -1;
-    moved = enemyStep(e, (vx + vz * 0.6 * e.zSide) * sp, (vz - vx * 0.6 * e.zSide) * sp, px, pz, 1.25);
+    moved = enemyStep(e, (vx + vz * 0.6 * e.zSide) * sp, (vz - vx * 0.6 * e.zSide) * sp, px, pz, stopDist);
   }
   playEnemyAction(e, moved ? 'Walk' : 'Fight Idle', 0.25);
 }
 
-function applyZombieStats(e, hp, dmg, speed) {
+// Purple monster explosion: 40 damage in the blast radius, but only 30 if the
+// player had under 40 HP before the blast.
+function explodeBomber(e) {
+  if (!e || e.exploded) return 0;
+  e.exploded = true;
+  const scale = e.zScale || 1;
+  const bx = e.x, bz = e.z, by = e.y + 0.8 * scale;
+  let dmg = 0;
+  const dist = Math.hypot(player.pos.x - bx, player.pos.z - bz);
+  if (started && player.downT <= 0 && dist <= BOMBER_BLAST_RADIUS) {
+    dmg = player.hp < 40 ? 30 : 40;
+    applyPlayerDamage(dmg);
+    if (started) {
+      view.shake = Math.min(1, view.shake + 0.5 + 0.3 * (1 - Math.min(1, dist / BOMBER_BLAST_RADIUS)));
+      showToast(`PURPLE MONSTER EXPLODED! -${dmg} HP`, 1500);
+    }
+  }
+  spawnExplosionFx(bx, by, bz, BOMBER_BLAST_RADIUS);
+  playDropLand();
+  return dmg;
+}
+
+function spawnExplosionFx(x, y, z, radius = BOMBER_BLAST_RADIUS) {
+  for (let i = 0; i < 18; i++) {
+    if (!sparks.length) break;
+    const s = sparks[sparkIdx++ % sparks.length];
+    const a = Math.random() * Math.PI * 2;
+    const sp = 3.0 + Math.random() * 4.5;
+    s.mesh.position.set(x + Math.cos(a) * 0.35, y + (Math.random() - 0.3) * 0.5, z + Math.sin(a) * 0.35);
+    s.vel.set(Math.cos(a) * sp, 1.2 + Math.random() * 4.2, Math.sin(a) * sp);
+    s.life = s.max = 0.28 + Math.random() * 0.22;
+    s.mesh.material.opacity = 1;
+    s.mesh.material.color.setHex(i % 3 === 0 ? 0xf0c8ff : 0xb45cff);
+    s.mesh.visible = true;
+    s.mesh.lookAt(eV1.copy(s.mesh.position).add(s.vel));
+  }
+  for (let i = 0; i < 8; i++) {
+    spawnPuff(eV1.set(x + (Math.random() - 0.5) * 1.4, y + (Math.random() - 0.3) * 0.8, z + (Math.random() - 0.5) * 1.4), 0.75 + Math.random() * 0.6, 0.55 + Math.random() * 0.25, 0.55, 0x9c5cff);
+  }
+  if (blasts.length) {
+    const b = blasts[blastIdx++ % blasts.length];
+    b.mesh.position.set(x, y, z);
+    b.mesh.scale.setScalar(0.35);
+    b.mesh.material.opacity = 0.62;
+    b.mesh.material.color.setHex(0xb45cff);
+    b.mesh.visible = true;
+    b.life = b.max;
+    b.radius = radius;
+  }
+}
+
+function applyZombieStats(e, hp, dmg, speed, kindId = null) {
+  const kind = ZOMBIE_KINDS[kindId] || ZOMBIE_KINDS[e.zType] || ZOMBIE_KINDS.runner;
   e.zombie = true;
-  e.maxHp = Math.max(1, Math.round(hp));
+  e.zType = kind.id;
+  e.zLabel = kind.label;
+  e.zScale = kind.scale;
+  e.zAnimMul = kind.animMul;
+  e.exploded = false;
+  e.maxHp = Math.max(1, Math.round(hp * kind.hpMul));
   e.hp = e.maxHp;
-  e.zDmg = dmg;
-  e.zSpeed = speed;
+  e.zDmg = +(dmg * kind.dmgMul).toFixed(2);
+  e.zSpeed = +Math.min(kind.maxSpeed, speed * kind.speedMul).toFixed(2);
   e.beh = 'rush';
   e.sight = 60;
   e.alerted = true;
@@ -3839,7 +4047,7 @@ function reviveZombie(e, def, stats) {
   e.hitT = 0; e.flash = 0; e.zAtk = 0.7; e.zWind = 0; e.zStagger = 0; e.zSideT = 0;
   e.spawnK = 1;
   e.current = '';
-  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed, e.zType);
   e.root.visible = true;
   e.root.rotation.set(0, 0, 0);
   e.root.position.set(e.x, 0, e.z);
@@ -3848,7 +4056,7 @@ function reviveZombie(e, def, stats) {
   setEnemyFlash(e, 0);
   e.bar.group.visible = false;
   playEnemyAction(e, 'Pick Up', 0.05);
-  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+  spawnRespawnFx(e.x, e.z, (ZOMBIE_KINDS[e.zType] || {}).ring || 0x8fe6ff);
 }
 
 function spawnZombieAtNext(stats) {
@@ -3857,12 +4065,12 @@ function spawnZombieAtNext(stats) {
   if (dead) { reviveZombie(dead, def, stats); return dead; }
   zombieSerial += 1;
   const e = createEnemy(def, 500 + zombieSerial, false, true);
-  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed, e.zType);
   e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
   e.spawnK = 1;
   e.root.position.set(e.x, -0.9, e.z);
   e.root.scale.setScalar(0.75);
-  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+  spawnRespawnFx(e.x, e.z, (ZOMBIE_KINDS[e.zType] || {}).ring || 0x8fe6ff);
   playEnemyAction(e, 'Pick Up', 0.05);
   return e;
 }
@@ -3873,7 +4081,7 @@ function setupZombieMode() {
   enemyRoot.name = 'Enemies';
   scene.add(enemyRoot);
   enemies.length = 0;
-  zombieKills = 0; zombieSerial = 0;
+  zombieKills = 0; zombieSerial = 0; zombieKindSerial = 0;
   wave = 0; waveTotal = 0; waveSpawned = 0; waveKilled = 0;
   waveActive = false; waveBreak = 1.2; waveSpawnT = 0;
   endlessT = -6; endlessNext = 1.0;
@@ -3884,13 +4092,13 @@ function spawnWaveZombie(stats) {
   const def = pickZombieSpawn(enemies);
   zombieSerial += 1;
   const e = createEnemy(def, 500 + zombieSerial, false, true);
-  applyZombieStats(e, stats.hp, stats.dmg, stats.speed);
+  applyZombieStats(e, stats.hp, stats.dmg, stats.speed, e.zType);
   e.waveMob = true;
   e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
   e.spawnK = 1;
   e.root.position.set(e.x, -0.9, e.z);
   e.root.scale.setScalar(0.75);
-  spawnRespawnFx(e.x, e.z, 0x8fe6ff);
+  spawnRespawnFx(e.x, e.z, (ZOMBIE_KINDS[e.zType] || {}).ring || 0x8fe6ff);
   playEnemyAction(e, 'Pick Up', 0.05);
   return e;
 }
@@ -5718,6 +5926,19 @@ function updateEffects(dt) {
         const k = p.life / p.max;
         p.sprite.material.opacity = p.opacity * k;
         p.sprite.scale.setScalar(p.size * (1 + (1 - k) * 1.8));
+      }
+    }
+  }
+  for (const b of blasts) {
+    if (b.life > 0) {
+      b.life -= dt;
+      if (b.life <= 0) {
+        b.mesh.visible = false;
+      } else {
+        const k = 1 - b.life / b.max;
+        const q = 1 - Math.pow(1 - k, 2);
+        b.mesh.scale.setScalar(0.35 + (b.radius - 0.35) * q);
+        b.mesh.material.opacity = 0.62 * (1 - k) * (1 - k);
       }
     }
   }
@@ -8097,13 +8318,14 @@ function updateCamera(dt, sprinting) {
     // Aiming zooms the third-person camera in toward the held gun.
     const adsDist = weapon.def.id === 'sniper' ? 1.5 : 2.0;
     const dist = weapon.drawn ? THREE.MathUtils.lerp(cam.dist, Math.min(cam.dist, adsDist), ads) : cam.dist;
-    const rx = Math.cos(cam.yaw);
-    const rz = -Math.sin(cam.yaw);
-    desiredTarget.set(player.pos.x + rx * shoulder + Math.sin(cam.yaw) * ads * 0.22, player.pos.y + 1.42 - ads * 0.04, player.pos.z + rz * shoulder + Math.cos(cam.yaw) * ads * 0.22);
+    const viewYaw = cam.yaw + dbgOrbit;
+    const rx = Math.cos(viewYaw);
+    const rz = -Math.sin(viewYaw);
+    desiredTarget.set(player.pos.x + rx * shoulder + Math.sin(viewYaw) * ads * 0.22, player.pos.y + 1.42 - ads * 0.04, player.pos.z + rz * shoulder + Math.cos(viewYaw) * ads * 0.22);
     cam.target.lerp(desiredTarget, 1 - Math.exp(-11 * dt));
     const cp = Math.cos(cam.pitch);
     const sp = Math.sin(cam.pitch);
-    camDir.set(Math.sin(cam.yaw) * cp, sp, Math.cos(cam.yaw) * cp);
+    camDir.set(Math.sin(viewYaw) * cp, sp, Math.cos(viewYaw) * cp);
     // Camera collision: shorten the boom to the first wall between player and camera.
     let wantDist = dist;
     if (collisionMeshes.length) {
@@ -8570,6 +8792,19 @@ window.__nightfall = {
       fps: fpsEl.textContent,
     };
   },
+  spawnZombie(kind = 'runner', x = null, z = null) {
+    if (!isZombieMode()) return -1;
+    const def = (Number.isFinite(x) && Number.isFinite(z)) ? { x, z, patrol: [[x, z]] } : pickZombieSpawn(enemies);
+    zombieSerial += 1;
+    const e = createEnemy(def, 500 + zombieSerial, false, true, null, ZOMBIE_KINDS[kind] ? kind : undefined);
+    applyZombieStats(e, waveHp || 70, waveDmg || 7, waveSpeed || 1.15, e.zType);
+    e.yaw = Math.atan2(player.pos.x - e.x, player.pos.z - e.z);
+    e.root.position.set(e.x, 0, e.z);
+    e.spawnK = 0;
+    e.waveMob = false;
+    return enemies.indexOf(e);
+  },
+  setOrbit(rad) { dbgOrbit = Number(rad) || 0; return dbgOrbit; },
   teleport(x, z, yaw = cam.yaw) {
     player.pos.set(x, 0, z);
     clampPlayerToMap();
@@ -8721,7 +8956,12 @@ window.__nightfall = {
       waveHp, waveDmg, waveSpeed, waveMaxAlive,
       nextWave: isZombieMode() && gameMode !== 'endless' ? waveParams(waveActive ? wave : wave + 1) : null,
       endlessT: +endlessT.toFixed(1), endlessCap: Math.min(16, 4 + Math.max(0, Math.floor(endlessT / 45))), kills: zombieKills,
-      zombies: enemies.filter((e) => e.zombie).map((e) => ({ model: e.modelName, hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead, x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible, dmg: e.zDmg, speed: +e.zSpeed.toFixed(2) })),
+      zombies: enemies.filter((e) => e.zombie).map((e) => ({
+        model: e.modelName, type: e.zType, label: e.zLabel || '', hp: Math.round(e.hp), maxHp: e.maxHp, dead: e.dead,
+        x: +e.x.toFixed(2), z: +e.z.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), visible: e.root.visible,
+        dmg: e.zDmg, speed: +e.zSpeed.toFixed(2), scale: +(e.zScale || 1).toFixed(2), exploded: !!e.exploded,
+        touch: e.zType === 'bomber' ? +(BOMBER_TOUCH_RADIUS * (e.zScale || 1)).toFixed(2) : 0,
+      })),
       bots: enemies.filter((e) => !e.zombie).map((e) => ({ model: e.modelName, hp: Math.round(e.hp), dead: e.dead, respawn: +e.respawn.toFixed(2), spawnK: +e.spawnK.toFixed(2), deathT: +e.deathT.toFixed(2), tiltX: +e.root.rotation.x.toFixed(2), y: +e.root.position.y.toFixed(2), visible: e.root.visible })),
     };
   },
@@ -8739,7 +8979,7 @@ window.__nightfall = {
       parent: tm && gunHolder && tm.parent === gunHolder ? 'hand' : tm && backHolder && tm.parent === backHolder ? 'back' : 'none',
       gunHolderVisible: !!(gunHolder && gunHolder.visible), backVisible: !!(backHolder && backHolder.visible),
       slungVisible: !!(slungRifle && slungRifle.visible), slungFound: !!slungRifle,
-      ads: +weapon.ads.toFixed(2), fov: +camera.fov.toFixed(1), camDist: +camera.position.distanceTo(cam.target).toFixed(2),
+      ads: +weapon.ads.toFixed(2), aimK: +(weapon.tpAim || 0).toFixed(2), fov: +camera.fov.toFixed(1), camDist: +camera.position.distanceTo(cam.target).toFixed(2),
       scoped: document.body.classList.contains('scoped'), viewRootVisible: !!(viewRoot && viewRoot.visible),
     };
   },
