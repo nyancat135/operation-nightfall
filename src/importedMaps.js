@@ -146,29 +146,6 @@ function buildCollisionMesh(id, grid) {
   return mesh;
 }
 
-function addFlag(group, id, x, z, r) {
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.36, metalness: 0.82 });
-  const baseMat = new THREE.MeshStandardMaterial({ color: 0x6a6e75, roughness: 0.8 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 0.34, 14), baseMat);
-  base.position.set(x, 0.17, z); base.castShadow = base.receiveShadow = true; group.add(base);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 6.6, 8), poleMat);
-  pole.position.set(x, 3.4, z); pole.castShadow = true; group.add(pole);
-  const top = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({
-    color: 0xffd27a, roughness: 0.35, metalness: 0.4, emissive: 0xffb040, emissiveIntensity: 0.6,
-  }));
-  top.position.set(x, 6.82, z); group.add(top);
-  const clothMat = new THREE.MeshStandardMaterial({ color: 0xcfd3d8, roughness: 0.82, side: THREE.DoubleSide });
-  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.4), clothMat);
-  cloth.position.set(x + 1.25, 5.75, z); cloth.name = `bf_flag_${id}`; group.add(cloth);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
-  const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.18, r, 48), ringMat);
-  ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.06, z); group.add(ring);
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xcfd3d8, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 14, 10, 1, true), beaconMat);
-  beacon.position.set(x, 7.06, z); group.add(beacon);
-  return { id, x, z, y: 0, r, cloth, clothMat, ring, ringMat, beacon, beaconMat };
-}
-
 const VISUAL = {
   resoforge: {
     name: 'Resoforge Arena', sub: 'RESOFORGE ARENA',
@@ -178,7 +155,6 @@ const VISUAL = {
       sunIntensity: 0.86, sunColor: 0xb9caff, sunDir: [-0.38, 0.78, 0.36], skyExposure: 0.95, sky: 'night', ambient: 'dust', exposure: 1.19,
       hemi: { sky: 0x8fa3d8, ground: 0x2b2622, intensity: 0.8 }, fill: { color: 0x7fa8ff, intensity: 0.52 },
     },
-    flagR: 4.2,
     lights: [
       { x: -12, y: 14.4, z: -34, color: 0xffc48a, intensity: 120, distance: 36 },
       { x: 12, y: 14.4, z: -34, color: 0xffc48a, intensity: 120, distance: 36 },
@@ -198,7 +174,6 @@ const VISUAL = {
       sunIntensity: 3.55, sunColor: 0xffe3bd, sunDir: [-0.46, 0.64, 0.4], skyExposure: 1.04, sky: 'day', ambient: 'dust', exposure: 1.04,
       hemi: { sky: 0xb8d0ff, ground: 0x6c6254, intensity: 0.92 }, fill: { color: 0x9bb6ff, intensity: 0.48 },
     },
-    flagR: 5.0,
     lights: [
       { x: 16, y: 10.8, z: 16, color: 0xffc37a, intensity: 52, distance: 30 },
       { x: -24, y: 10.8, z: 4, color: 0xffc37a, intensity: 52, distance: 30 },
@@ -217,7 +192,6 @@ const VISUAL = {
       sunIntensity: 3.2, sunColor: 0xffe8c4, sunDir: [-0.42, 0.7, 0.34], skyExposure: 1.0, sky: 'day', ambient: 'dust', exposure: 1.05,
       hemi: { sky: 0xbdd4f5, ground: 0x6a5c4e, intensity: 0.9 }, fill: { color: 0xa4baff, intensity: 0.42 },
     },
-    flagR: 4.4,
     lights: [
       { x: -20.5, y: 11.2, z: 24.5, color: 0xffd29a, intensity: 56, distance: 30 },
       { x: 20.5, y: 11.2, z: 24.5, color: 0xffd29a, intensity: 56, distance: 30 },
@@ -274,7 +248,8 @@ export function buildImportedMap(id) {
   const collisionMesh = buildCollisionMesh(id, grid);
   group.add(collisionMesh);
 
-  const flags = (meta.flags || []).map((f) => addFlag(group, f.id, f.x, f.z, style.flagR || 3.5));
+  // Battlefield capture flags exist only on the Battlefield map. Imported maps build none.
+  const flags = [];
   const enemySpawns = (meta.enemySpawns || []).map((s) => ({
     ...s, patrol: (s.patrol || [[s.x, s.z]]).map((p) => [...p]),
   }));
@@ -285,7 +260,7 @@ export function buildImportedMap(id) {
     spawn: { ...meta.spawn },
     enemySpawns, enemyCount: style.enemyCount,
     blueSpawns: meta.blueSpawns, redSpawns: meta.redSpawns,
-    flags, pickups, battlefield: true,
+    flags, pickups,
     lights: style.lights,
     group, collisionMesh, grid,
     ...style.atmosphere,

@@ -2843,17 +2843,17 @@ const MAP_INFO = {
   },
   resoforge: {
     name: 'Resoforge Arena', sub: 'RESOFORGE ARENA', hostile: true,
-    lede: 'Enter the Resoforge Arena, a neon-lit close-quarters warehouse by Space_One (ResoForge). Classic firefights, zombie modes and a full Battlefield match with flags A, B and C all work here.',
+    lede: 'Enter the Resoforge Arena, a neon-lit close-quarters warehouse by Space_One (ResoForge). Classic firefights and zombie modes all work here.',
     toast: 'RESOFORGE ARENA · Hostiles hold the warehouse lanes. Use crates and shelves for cover and press P for the map menu.',
   },
   industrial: {
     name: 'Industrial Zone', sub: 'INDUSTRIAL ZONE', hostile: true,
-    lede: 'Drop into the Industrial Zone by novikto, a wide low-poly island factory complex. Fight through the yard, roads and workshops in Classic, zombie modes or Battlefield.',
+    lede: 'Drop into the Industrial Zone by novikto, a wide low-poly island factory complex. Fight through the yard, roads and workshops in Classic or zombie modes.',
     toast: 'INDUSTRIAL ZONE · Hostiles patrol the factory yard. Use the buildings for cover and press P for the map menu.',
   },
   tdm: {
     name: 'FPS TDM Arena', sub: 'FPS TDM ARENA', hostile: true,
-    lede: 'Enter the FPS TDM Arena by Riyan, a brick-and-concrete team deathmatch map with tight lanes, a raised centre and two open ends. Play Classic, zombie modes or Battlefield with flags A, B and C.',
+    lede: 'Enter the FPS TDM Arena by Riyan, a brick-and-concrete team deathmatch map with tight lanes, a raised centre and two open ends. Play Classic or zombie modes.',
     toast: 'FPS TDM ARENA · Hostiles patrol the brick lanes. Use the pillars and crates for cover and press P for the map menu.',
   },
   gungame: {
@@ -3006,10 +3006,17 @@ function modeNoteText() {
 function updateModeUi() {
   const mpNow = isMultiplayer();
   const onGgMap = selectedMapId === 'gungame' && !mpNow;
-  const onBfMap = (selectedMapId === 'battlefield' || IMPORTED_MAP_IDS.includes(selectedMapId)) && !mpNow;
+  const onBfMap = selectedMapId === 'battlefield' && !mpNow;
+  // Battlefield mode exists only on the Battlefield map. If an old saved state or a
+  // direct call asks for Battlefield on another map, fall back to Classic on that map.
+  if (gameMode === 'battlefield' && !onBfMap && !mpNow) {
+    gameMode = 'classic';
+    lastSpMode = 'classic';
+    try { localStorage.setItem(MODE_KEY, 'classic'); } catch (e) { /* ignore */ }
+  }
   for (const c of modeCards) {
     const m = c.dataset.mode;
-    const show = onGgMap ? m === 'gungame' : selectedMapId === 'battlefield' ? m === 'battlefield' : onBfMap ? (m !== 'gungame') : (m !== 'gungame' && m !== 'battlefield');
+    const show = onGgMap ? m === 'gungame' : onBfMap ? m === 'battlefield' : (m !== 'gungame' && m !== 'battlefield');
     c.classList.toggle('hidden', !show);
     c.classList.toggle('active', show && m === gameMode);
   }
@@ -3208,6 +3215,11 @@ function updateMapUi() {
   if (!mpNow) {
     if (selectedMapId === 'battlefield') gameMode = 'battlefield';
     else if (selectedMapId === 'gungame') gameMode = 'gungame';
+    else if (gameMode === 'battlefield') {
+      gameMode = 'classic';
+      lastSpMode = 'classic';
+      try { localStorage.setItem(MODE_KEY, 'classic'); } catch (e) { /* ignore */ }
+    }
   }
   if (spRecordLine) {
     const safeMap = isMapId(selectedMapId) ? selectedMapId : 'compound';
@@ -3377,7 +3389,15 @@ function clearMapContent() {
 }
 
 function loadMap(id) {
-  if (gameMode === 'battlefield' && !(id === 'battlefield' || IMPORTED_MAP_IDS.includes(id))) { id = 'battlefield'; selectedMapId = 'battlefield'; }
+  // The Battlefield map is Battlefield-only, and Battlefield mode runs only on that map.
+  if (id === 'battlefield' && gameMode !== 'multiplayer') { gameMode = 'battlefield'; selectedMapId = 'battlefield'; }
+  if (gameMode === 'battlefield' && id !== 'battlefield') {
+    gameMode = 'classic';
+    lastSpMode = 'classic';
+    selectedMapId = isMapId(id) ? id : 'compound';
+    id = selectedMapId;
+    try { localStorage.setItem(MODE_KEY, 'classic'); } catch (e) { /* ignore */ }
+  }
   if (gameMode === 'gungame') { id = 'gungame'; selectedMapId = 'gungame'; }
   if (!isMapId(id)) id = 'compound';
   // Fully clear the old match first: enemies, pickups, effects, score, waves and timers.
@@ -3437,9 +3457,7 @@ function loadMap(id) {
       setupSandbox(m);
     } else {
       applyMapAtmosphere(m);
-      if (gameMode === 'battlefield' && m.battlefield) {
-        setupBattlefield(m);
-      } else if (isZombieMode()) {
+      if (isZombieMode()) {
         if (gameMode === 'gungame') setupGunGame({ enemySpawns: currentMapSpawns });
         else setupZombieMode();
       } else {
@@ -4732,6 +4750,7 @@ function bfEquip(idx, silent = false) {
 
 function setupBattlefield(m) {
   bfClear();
+  if (currentMapId !== 'battlefield' || gameMode !== 'battlefield') return;
   bf.active = true;
   bf.blue = 0; bf.red = 0; bf.won = null; bf.wonOpen = false; bf.trickleT = 0; bf.kills = 0; bf.deaths = 0;
   bf.carried = [BF_PISTOL, -1];
@@ -6406,9 +6425,15 @@ function prepareSingleplayerMenu() {
   updateMikuMapUi();
   if (!isMapId(selectedMapId)) selectedMapId = 'compound';
   if (gameMode === 'gungame') selectedMapId = 'gungame';
-  else if (gameMode === 'battlefield' && !IMPORTED_MAP_IDS.includes(selectedMapId)) selectedMapId = 'battlefield';
+  // Battlefield mode is valid only on the Battlefield map. An old saved state or deep
+  // link with Battlefield on another map falls back to Classic on that map.
+  if (gameMode === 'battlefield' && selectedMapId !== 'battlefield') {
+    gameMode = 'classic';
+    lastSpMode = 'classic';
+    try { localStorage.setItem(MODE_KEY, 'classic'); } catch (e) { /* ignore */ }
+  }
+  if (selectedMapId === 'battlefield') gameMode = 'battlefield';
   else if (selectedMapId === 'gungame') gameMode = 'gungame';
-  else if (selectedMapId === 'battlefield') gameMode = 'battlefield';
   spStep = 'maps';
   if (assetsReady) loadMap(selectedMapId);
   updateMapUi();
@@ -8370,6 +8395,11 @@ function showStartToast() {
 
 function startMatchFromMenu() {
   if (!assetsReady || started) return;
+  if (gameMode === 'battlefield' && selectedMapId !== 'battlefield') {
+    gameMode = 'classic';
+    lastSpMode = 'classic';
+    try { localStorage.setItem(MODE_KEY, 'classic'); } catch (e) { /* ignore */ }
+  }
   if (gameMode === 'gungame') selectedMapId = 'gungame';
   // Always build the match fresh, even when mode and map did not change.
   loadMap(selectedMapId);
@@ -8480,7 +8510,7 @@ for (const c of modeCards) {
     const mode = c.dataset.mode;
     if (!GAME_MODES[mode] || mode === 'multiplayer') return;
     if (selectedMapId === 'gungame' && mode !== 'gungame') return;
-    const bfOk = selectedMapId === 'battlefield' || IMPORTED_MAP_IDS.includes(selectedMapId);
+    const bfOk = selectedMapId === 'battlefield';
     if (selectedMapId === 'battlefield' && mode !== 'battlefield') return;
     if (mode === 'gungame' && selectedMapId !== 'gungame') return;
     if (mode === 'battlefield' && !bfOk) return;
