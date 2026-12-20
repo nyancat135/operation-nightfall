@@ -34,7 +34,7 @@ jobs:
             src/gunModels.js src/gunKit.js src/importedMaps.js src/importedMapData.js \
             desktop/main.cjs desktop/server.cjs desktop/package.json desktop/build-windows.sh desktop/README-WINDOWS.txt \
             src/medkit.js src/supply.js src/textures.js src/audio.js src/style.css src/theme-ron.css \
-            tools/build_grid.mjs tools/glb.mjs tools/bake_guns.py tools/bake_sketchfab_chars.py tools/bake_military_man.py tools/build_imported_maps.py \
+            tools/build_grid.mjs tools/glb.mjs tools/bake_guns.py tools/bake_sketchfab_chars.py tools/bake_military_man.py tools/bake_zombie.py tools/build_imported_maps.py \
             public/sw.js public/manifest.webmanifest public/icon.svg \
             public/icons/icon-192.png public/icons/icon-512.png \
             public/icons/icon-maskable-512.png public/icons/apple-touch-icon.png \
@@ -64,14 +64,14 @@ jobs:
               [ -n "$f" ] && fetch "$f"
             done < site/tools_chars.txt
           fi
-          # New for the PC version: 00amza weapon pack, the Sketchfab maps and their icons/textures.
+          # New for the PC version: 00amza weapon pack, the two Sketchfab maps and their icons/textures.
           fetchFrom site/new_assets.txt site/new_assets.txt
           if [ -f site/new_assets.txt ]; then
             while IFS= read -r f; do
               [ -n "$f" ] && fetch "$f"
             done < site/new_assets.txt
           fi
-          git rm -q --ignore-unmatch public/assets/player.glb || true
+          git rm -q --ignore-unmatch public/assets/player.glb public/assets/chars/zombie_a.glb public/assets/chars/zombie_b.glb public/assets/chars/zombie_c.glb || true
 
       - name: Commit fetched files
         run: |

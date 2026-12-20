@@ -1,5 +1,5 @@
 /* Operation Nightfall service worker: caches the game so it runs offline after the first load. */
-const VERSION = 'nightfall-v28';
+const VERSION = 'nightfall-v29';
 const CORE = [
   '/',
   '/index.html',
@@ -25,9 +25,7 @@ const CORE = [
   '/assets/chars/chunli.glb',
   '/assets/chars/military_man.glb',
   '/assets/chars/enemy_soldier.glb',
-  '/assets/chars/zombie_a.glb',
-  '/assets/chars/zombie_b.glb',
-  '/assets/chars/zombie_c.glb',
+  '/assets/chars/zombie_pirat.glb',
   '/assets/collision.glb',
   '/assets/grid.json',
   '/assets/poster.png',
@@ -41,6 +39,7 @@ const CORE = [
   '/assets/chars/CHUNLI_LICENSE.txt',
   '/assets/chars/MILITARY_MAN_LICENSE.txt',
   '/assets/chars/FOREST_SOLDIER_LICENSE.txt',
+  '/assets/chars/ZOMBIE_PIRAT_LICENSE.txt',
 ];
 
 async function precache() {
