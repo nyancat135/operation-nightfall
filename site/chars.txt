@@ -10,3 +10,4 @@ assets/chars/military_man.glb
 assets/chars/soldier_f.glb
 assets/chars/soldier_m.glb
 assets/chars/zombie_pirat.glb
+assets/chars/HATSUNE_MIKU_LICENSE.txt

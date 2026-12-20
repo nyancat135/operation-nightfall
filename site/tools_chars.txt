@@ -11,3 +11,4 @@ tools/quaternius_chars/zombie_arm.gltf
 tools/quaternius_chars/zombie_basic.gltf
 tools/quaternius_chars/zombie_chubby.gltf
 tools/quaternius_chars/zombie_license.txt
+tools/bake_miku.py
