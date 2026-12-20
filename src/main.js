@@ -38,9 +38,7 @@ const ASSETS = {
   charMilitary: `${BASE}assets/chars/military_man.glb`,
   charEnemy: `${BASE}assets/chars/enemy_soldier.glb`,
   zombies: [
-    `${BASE}assets/chars/zombie_a.glb`,
-    `${BASE}assets/chars/zombie_b.glb`,
-    `${BASE}assets/chars/zombie_c.glb`,
+    `${BASE}assets/chars/zombie_pirat.glb`,
   ],
   grid: `${BASE}assets/grid.json`,
   collision: `${BASE}assets/collision.glb`,
@@ -74,22 +72,24 @@ const HAND_LOOKS = {
   chunli: { skin: '#e8bd99', skinShade: '#bd8f6f', sleeve: '#23438c', forearm: '#e8bd99', cuff: '#17181c' },
   military: { skin: '#c18a74', skinShade: '#937062', sleeve: '#5a5844', forearm: '#5a5844', cuff: '#39362d' },
 };
-const ZOMBIE_SCALE = 1.15;
+// The piRat / GrimZu Zombie model is 1.80 m tall; 0.862 x 1.16 gives a 1.80 m
+// normal purple zombie, keeping the three monster heights close to v28.
+const ZOMBIE_SCALE = 0.862;
 // Three monster types for the zombie modes. Big yellow hits twice as hard and is slow;
 // purple runs at normal speed and explodes on touch or death; small orange-red is fast
 // with normal damage. Colours, sizes, rings and FX make them easy to tell apart.
 const ZOMBIE_KINDS = {
   brute: {
     id: 'brute', label: 'Big Yellow', color: 0xffe22e, emissive: 0x7a5800, emissiveIntensity: 0.42,
-    ring: 0xffe22e, tintMix: 0.98, scale: 1.62, hpMul: 1.5, dmgMul: 2.0, speedMul: 0.6, maxSpeed: 1.6, animMul: 0.8, fx: 0xffe22e,
+    ring: 0xffe22e, tintMix: 0.62, scale: 1.62, hpMul: 1.5, dmgMul: 2.0, speedMul: 0.6, maxSpeed: 1.6, animMul: 0.8, fx: 0xffe22e,
   },
   bomber: {
     id: 'bomber', label: 'Purple', color: 0x9d4dff, emissive: 0x4a148c, emissiveIntensity: 0.5,
-    ring: 0xb566ff, tintMix: 0.95, scale: 1.16, hpMul: 1.0, dmgMul: 1.0, speedMul: 1.0, maxSpeed: 2.4, animMul: 1.0, fx: 0xc06bff,
+    ring: 0xb566ff, tintMix: 0.58, scale: 1.16, hpMul: 1.0, dmgMul: 1.0, speedMul: 1.0, maxSpeed: 2.4, animMul: 1.0, fx: 0xc06bff,
   },
   runner: {
     id: 'runner', label: 'Small', color: 0xff4426, emissive: 0x5a1600, emissiveIntensity: 0.4,
-    ring: 0xff5432, tintMix: 0.96, scale: 0.72, hpMul: 0.6, dmgMul: 1.0, speedMul: 1.65, maxSpeed: 3.3, animMul: 1.35, fx: 0xff6a3a,
+    ring: 0xff5432, tintMix: 0.62, scale: 0.72, hpMul: 0.6, dmgMul: 1.0, speedMul: 1.65, maxSpeed: 3.3, animMul: 1.35, fx: 0xff6a3a,
   },
 };
 const ZOMBIE_KIND_CYCLE = ['runner', 'bomber', 'brute'];
@@ -593,7 +593,6 @@ const extraMapAssets = new Map();
 const charGltfs = { man: null, woman: null, chunli: null, military: null, miku: null, enemy: null, zombies: [] };
 let mikuUnlocked = readMikuCookie();
 let charChoice = 'man';
-let zombieModelSerial = 0;
 let zombieKindSerial = 0;
 let gunLocalMatrix = null;
 const gunLocalCache = new Map();
@@ -1084,7 +1083,7 @@ function loadAll() {
       chunliGltf.variant = 'chunli';
       militaryGltf.variant = 'military_man';
       enemyGltf.variant = 'enemy_soldier';
-      const zNames = ['zombie_basic', 'zombie_chubby', 'zombie_arm'];
+      const zNames = ['zombie_pirat'];
       zombieGltfs.forEach((g, i) => { g.variant = zNames[i] || `zombie_${i}`; });
       charGltfs.man = manGltf;
       charGltfs.woman = womanGltf;
@@ -3318,7 +3317,6 @@ function resetMatchState() {
   sandboxTotal = 0;
   zombieKills = 0;
   zombieSerial = 0;
-  zombieModelSerial = 0;
   zombieKindSerial = 0;
   wave = 0; waveTotal = 0; waveSpawned = 0; waveKilled = 0;
   waveHp = 70; waveDmg = 7; waveSpeed = 1.15; waveMaxAlive = 5;
@@ -3670,17 +3668,10 @@ function pickZombieKind() {
   return id;
 }
 
-// Each monster type uses a different Quaternius zombie body for a different silhouette:
-// chubby = big yellow brute, basic = purple bomber, arm = small runner.
+// All three monster types use the piRat / GrimZu Zombie model; kind colour,
+// glow, ground ring and scale keep the types distinct.
 function charGltfForEnemy(zombieMode, kindId = null) {
-  if (zombieMode && charGltfs.zombies.length) {
-    let idx = zombieModelSerial % charGltfs.zombies.length;
-    if (kindId === 'brute') idx = 1;
-    else if (kindId === 'bomber') idx = 0;
-    else if (kindId === 'runner') idx = 2;
-    zombieModelSerial += 1;
-    return charGltfs.zombies[idx % charGltfs.zombies.length];
-  }
+  if (zombieMode && charGltfs.zombies.length) return charGltfs.zombies[0];
   // Human enemies and bots use the Forest soldier model in Classic, Battlefield and Gun Game.
   return charGltfs.enemy || charGltfs[charChoice === 'man' ? 'woman' : 'man'] || charGltfs.man;
 }

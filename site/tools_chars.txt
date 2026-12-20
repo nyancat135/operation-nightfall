@@ -2,6 +2,7 @@ tools/bake_chars.py
 tools/operator_source.glb
 tools/bake_sketchfab_chars.py
 tools/bake_military_man.py
+tools/bake_zombie.py
 tools/quaternius_chars/men_license.txt
 tools/quaternius_chars/men_swat.gltf
 tools/quaternius_chars/women_license.txt
