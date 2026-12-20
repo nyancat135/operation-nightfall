@@ -97,9 +97,9 @@ const BOMBER_BLAST_RADIUS = 4.5;
 const BOMBER_TOUCH_RADIUS = 1.55;
 const WALK_SPEED = 2.5;
 const SPRINT_SPEED = 6.3;
-const PLAYER_RADIUS = 0.25;
+const PLAYER_RADIUS = 0.30;
 const GRAVITY = 15.0;
-const JUMP_VELOCITY = 6.5;
+const JUMP_VELOCITY = 7.0;
 const STEP_UP = 0.22;
 const CAM_MIN_PITCH = -0.2;
 const CAM_MAX_PITCH = 1.12;
@@ -226,7 +226,8 @@ const kbList = $('#kbList');
 const uiEditBar = $('#uiEditBar');
 
 const params = new URLSearchParams(window.location.search);
-const isTouch = window.matchMedia('(pointer: coarse)').matches;
+const isTouch = window.matchMedia('(pointer: coarse)').matches || ((navigator.maxTouchPoints || 0) > 0 && window.matchMedia('(hover: none)').matches);
+const isTouchDevice = isTouch || ((navigator.maxTouchPoints || 0) > 0 && !window.matchMedia('(any-pointer: fine)').matches);
 const NOLOCK = params.has('nolock');
 const LOWFX = params.has('lowfx');
 const NOADAPT = params.has('hq');
@@ -270,9 +271,9 @@ const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.4 },
-    uGrain: { value: 0.014 },
-    uSharp: { value: 0.4 },
+    uVignette: { value: 0.32 },
+    uGrain: { value: 0.010 },
+    uSharp: { value: 0.55 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
   },
   vertexShader: /* glsl */ `
@@ -294,7 +295,7 @@ const GradeShader = {
       vec2 uv = vUv;
       vec2 d = uv - 0.5;
       float r2 = dot(d, d);
-      vec2 ca = d * r2 * 0.0032;
+      vec2 ca = d * r2 * 0.0018;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + ca).r;
       col.g = texture2D(tDiffuse, uv).g;
@@ -306,11 +307,11 @@ const GradeShader = {
         texture2D(tDiffuse, uv - vec2(0.0, uTexel.y)).rgb
       ) * 0.25;
       col += (col - nb) * (uSharp + 0.14);
-      col = (col - 0.5) * 1.14 + 0.5;
+      col = (col - 0.5) * 1.16 + 0.5;
       col = clamp(col, 0.0, 1.0);
       col = col * col * (3.0 - 2.0 * col) * 0.2 + col * 0.8;
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(l), col, 1.2);
+      col = mix(vec3(l), col, 1.26);
       col += vec3(-0.016, 0.006, 0.028) * (1.0 - smoothstep(0.0, 0.42, l));
       col += vec3(0.030, 0.013, -0.018) * smoothstep(0.50, 1.0, l);
       float vig = smoothstep(0.86, 0.24, length(d) * 1.12);
@@ -363,7 +364,7 @@ function setupPost() {
         gtaoPass = null;
       }
     }
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.36, 0.62, 0.82);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.30, 0.52, 0.86);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     gradePass = new ShaderPass(GradeShader);
@@ -2877,9 +2878,9 @@ const MAP_INFO = {
   },
 };
 const COMPOUND_ATMOSPHERE = {
-  fog: { color: 0xd27c48, density: 0.0058 },
-  sunIntensity: 3.45, sunColor: 0xffb066, skyExposure: 1.0, sky: 'sunset', ambient: 'dust', exposure: 1.06,
-  hemi: { sky: 0x9fb7ff, ground: 0x5a3d2a, intensity: 0.58 },
+  fog: { color: 0xd27c48, density: 0.0042 },
+  sunIntensity: 3.65, sunColor: 0xffb066, skyExposure: 1.0, sky: 'sunset', ambient: 'dust', exposure: 1.12,
+  hemi: { sky: 0x9fb7ff, ground: 0x5a3d2a, intensity: 0.66 },
   fill: { color: 0x7f9cff, intensity: 0.55 },
 };
 
@@ -6290,7 +6291,7 @@ function showToast(text, ms = 8000) {
 }
 
 function isPortraitPhone() {
-  return isTouch && window.innerHeight > window.innerWidth;
+  return isTouchDevice && window.innerHeight > window.innerWidth;
 }
 
 function updateOrientationGate() {
@@ -6305,7 +6306,7 @@ function updateOrientationGate() {
 }
 
 function lockLandscape() {
-  if (!isTouch) return;
+  if (!isTouchDevice) return;
   try {
     const el = document.documentElement;
     const req = el.requestFullscreen?.();
@@ -6527,7 +6528,7 @@ function pollGamepad() {
     if (pad.active) {
       pad.index = -1;
       setPadConnected(false);
-      if (inputMode.current === 'pad') setInputMode(isTouch ? 'touch' : 'kbm');
+      if (inputMode.current === 'pad') setInputMode(isTouchDevice ? 'touch' : 'kbm');
     }
     return;
   }
@@ -7467,6 +7468,10 @@ function setInputMode(mode) {
   document.body.classList.add(`input-${mode}`);
   updateShortHint();
   if (mode === 'pad' && typeof releaseTouchControls === 'function') releaseTouchControls();
+  if (mode === 'touch' && started && !isPortraitPhone()) {
+    touchUI.classList.remove('hidden');
+    touchUI.setAttribute('aria-hidden', 'false');
+  }
   void changed;
 }
 function applyUiScale() {
@@ -7936,6 +7941,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === b.maps) { openMapMenu(); return; }
   if (e.code === b.settings) { openSettings(); return; }
+  const emoteKey = e.code === b.emotes || ((e.key || '').toLowerCase() === 'b' && !e.ctrlKey && !e.metaKey && !e.altKey);
 
   if (emoteMenuOpen) {
     if (e.code === 'Tab') {
@@ -7943,7 +7949,7 @@ window.addEventListener('keydown', (e) => {
       moveEmoteFocus(e.shiftKey ? 'ArrowLeft' : 'ArrowRight');
       return;
     }
-    if (e.code === 'Escape' || e.code === b.emotes) {
+    if (e.code === 'Escape' || emoteKey) {
       e.preventDefault();
       closeEmoteMenu();
       return;
@@ -7985,12 +7991,18 @@ window.addEventListener('keydown', (e) => {
   if (gameMode === 'battlefield' && e.code === 'KeyE' && bfTryPickup()) return;
   if (e.code === b.prevWeapon) cycleWeapon(-1);
   if (e.code === b.nextWeapon) cycleWeapon(1);
-  if (e.code === b.emotes) toggleEmoteMenu();
+  if (emoteKey) toggleEmoteMenu();
   if (e.code === 'Escape' && emote) { emote = null; updateEmoteButtons(); }
+  let gunPicked = false;
   for (let i = 0; i < WEAPON_DEFS.length; i++) {
     const k = b['slot' + (i + 1)];
     if (!k) continue;
-    if (e.code === k || (k.startsWith('Digit') && e.code === 'Numpad' + k.slice(5))) { selectWeapon(i); break; }
+    if (e.code === k || (k.startsWith('Digit') && e.code === 'Numpad' + k.slice(5))) { selectWeapon(i); gunPicked = true; break; }
+  }
+  // Number keys always pick guns, even if a saved keybind is missing or was changed.
+  if (!gunPicked && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const num = digitFromEvent(e);
+    if (num >= 1 && num <= WEAPON_DEFS.length) selectWeapon(num - 1);
   }
   for (let i = 0; i < QUICK_EMOTES.length; i++) {
     if (e.code === b['emote' + (i + 1)]) {
@@ -8029,7 +8041,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 function requestLock() {
-  if (isTouch || NOLOCK) return;
+  if (isTouchDevice || NOLOCK) return;
   try {
     const p = canvas.requestPointerLock?.();
     if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -8072,6 +8084,9 @@ appEl.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') {
     // Touch drags work on the scene and on HUD areas, but never on buttons.
     if (e.target && e.target.closest && e.target.closest('button, input, select, textarea, a, label')) return;
+    // A touch stick must work even if a mouse pointer lock was active.
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    try { appEl.setPointerCapture(e.pointerId); } catch { /* pointer capture is optional */ }
     const vw = window.innerWidth;
     const moveZone = settings.stickSide === 'left' ? e.clientX < vw * 0.45 : e.clientX > vw * 0.58;
     if (moveZone && !touchJoy.active) {
@@ -8114,10 +8129,7 @@ appEl.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (document.pointerLockElement === canvas) {
-    applyLook(e.movementX, e.movementY, settings.mouseSens);
-    return;
-  }
+  // Touch events always come first: pointer lock must never freeze the stick or look drag.
   if (e.pointerType === 'touch') {
     if (touchJoy.active && e.pointerId === touchJoy.id) {
       let dx = e.clientX - touchJoy.ox;
@@ -8152,6 +8164,10 @@ window.addEventListener('pointermove', (e) => {
     }
     return;
   }
+  if (document.pointerLockElement === canvas) {
+    applyLook(e.movementX, e.movementY, settings.mouseSens);
+    return;
+  }
   if (drag && e.pointerId === drag.id) {
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
@@ -8164,6 +8180,7 @@ window.addEventListener('pointermove', (e) => {
 
 function endPointer(e) {
   if (e.pointerType === 'touch') {
+    try { if (appEl.hasPointerCapture?.(e.pointerId)) appEl.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     if (touchJoy.active && e.pointerId === touchJoy.id) {
       touchJoy.active = false;
       touchJoy.id = null;
@@ -8298,17 +8315,17 @@ pickupPromptEl?.addEventListener('click', (e) => {
   pickupPromptEl.blur();
 });
 
-if (isTouch) {
-  touchJump.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    queueJump();
-  });
-  touchSprint.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    sprintTouch = !sprintTouch;
-    touchSprint.classList.toggle('active', sprintTouch);
-  });
-}
+// Bind touch buttons for every device: hybrid laptops and tablets can switch to touch at any time.
+touchJump.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  queueJump();
+});
+touchSprint.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  touchSprint.blur();
+  sprintTouch = !sprintTouch;
+  touchSprint.classList.toggle('active', sprintTouch);
+});
 
 // FIRE / ADS buttons use pointer events, so drag-aim also works on touch laptops and test browsers.
 touchFireBtn.addEventListener('pointerdown', (e) => {
@@ -8366,7 +8383,7 @@ function startMatchFromMenu() {
   overlay.classList.add('gone');
   hud.classList.remove('hidden');
   hud.setAttribute('aria-hidden', 'false');
-  if (isTouch) {
+  if (isTouchDevice) {
     lockLandscape();
     touchUI.classList.remove('hidden');
     touchUI.setAttribute('aria-hidden', 'false');
@@ -8402,7 +8419,7 @@ function restartAfterGameOver() {
   overlay.classList.add('gone');
   hud.classList.remove('hidden');
   hud.setAttribute('aria-hidden', 'false');
-  if (isTouch) {
+  if (isTouchDevice) {
     lockLandscape();
     touchUI.classList.remove('hidden');
     touchUI.setAttribute('aria-hidden', 'false');
@@ -8583,7 +8600,7 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
   const sandboxRules = isSandboxMap() && !isMultiplayer();
   const lowG = sandboxRules && sandbox.lowGravity;
   const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (sandboxRules ? sandbox.speed / 100 : 1);
-  const accel = player.grounded ? 13 : 4.5;
+  const accel = player.grounded ? 13 : 6.5;
   player.vel.x = THREE.MathUtils.damp(player.vel.x, tmpWish.x * speedTarget, accel, dt);
   player.vel.z = THREE.MathUtils.damp(player.vel.z, tmpWish.z * speedTarget, accel, dt);
   if (!moving) {
@@ -8649,11 +8666,14 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
         break;
       }
     }
-    if (blockedX) player.vel.x = 0;
-    if (blockedZ) player.vel.z = 0;
+    // Keep forward speed while airborne against low cover: the jump can carry
+    // the player over a barricade as soon as the feet clear its top.
+    if (blockedX && player.grounded) player.vel.x = 0;
+    if (blockedZ && player.grounded) player.vel.z = 0;
   }
   clampPlayerToMap();
 
+  const prevY = player.pos.y;
   const gh = supportHeight(player.pos.x, player.pos.z, player.pos.y);
   if (player.grounded) {
     if (gh < player.pos.y - 0.35) {
@@ -8666,13 +8686,18 @@ function updatePlayer(dt, moving, sprinting, firingHeld) {
   } else {
     player.vy -= GRAVITY * (lowG ? 0.42 : 1) * dt;
     player.pos.y += player.vy * dt;
-    if (player.pos.y <= gh && player.vy <= 0) {
+    // Swept landing: catch a low top crossed during this frame, so a fast fall
+    // lands on the barricade instead of dropping through it at low FPS.
+    const ghLand = player.vy <= 0
+      ? Math.max(gh, supportHeight(player.pos.x, player.pos.z, prevY + 0.05))
+      : gh;
+    if (player.pos.y <= ghLand && player.vy <= 0) {
       const landV = -player.vy;
-      player.pos.y = gh;
+      player.pos.y = ghLand;
       player.vy = 0;
       player.grounded = true;
       coyoteT = COYOTE_TIME;
-      if (landV > 4.0) spawnPuff(tmpV1.set(player.pos.x, gh + 0.12, player.pos.z), 0.5, 0.45, 0.3);
+      if (landV > 4.0) spawnPuff(tmpV1.set(player.pos.x, ghLand + 0.12, player.pos.z), 0.5, 0.45, 0.3);
     }
   }
 
@@ -8971,7 +8996,7 @@ function renderFrame(dt) {
 
   elapsed += dt;
 
-  if (settingsOpen || uiEditMode || ggWinOpen || mp.linkLost) {
+  if (settingsOpen || uiEditMode || ggWinOpen || mp.linkLost || isPortraitPhone()) {
     // Paused: keep drawing the scene, but do not simulate the fight.
     updateCamera(dt, false);
     updateEffects(dt);
@@ -9693,7 +9718,7 @@ window.__nightfall = {
 /* ------------------------------------------------------------------ */
 setupPost();
 applySettings();
-setInputMode(isTouch ? 'touch' : 'kbm');
+setInputMode(isTouchDevice ? 'touch' : 'kbm');
 setupEffects();
 updateProgress();
 onResize();

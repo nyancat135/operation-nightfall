@@ -26,6 +26,7 @@ A third-person shooter demo for the browser with modern PBR graphics. It runs on
 - 36 emote animations, plus a **Medkit** button with a real item animation: in first person you hold an open olive medkit box, take a pill from the blister and raise it to your mouth, then lift the brown bottle and drink; in third person the operator holds the box at the chest and brings the pill and bottle to the face. The lid opens and closes, there are sound cues, and a green heal ring plays. Each life has 2 medkits (max 2), each one heals 55 HP over 2.8 seconds. Medkits restock from supply drops and at the start of each new match. Using a medkit does not switch view and keeps the gun drawn (firing and aiming are locked for the 2.8 s). On touch screens the medkit has its own on-screen button (icon, MEDKIT label, count) instead of the bottom HUD button.
 - Supply drops in Zombie Waves and Nightmare: after every third wave clear a crate falls in with a parachute, beam, ground ring and floating marker. Walk up to the crate and it opens by itself: you get ammo for every gun, and medkits if you have used at least one medkit since you last spawned (never more than 2 medkits). The crate sinks away after about 15 seconds.
 - Graphics: PBR detail maps (albedo detail, normal map and roughness map) generated in the browser for concrete, plaster, asphalt, metal, wood, fabric, polymer, rubber, sand, snow, rock, dirt, leaf and camo; world-space UVs on the maps; rounded high-detail medkit, supply crate and hand models with merged meshes to keep draw calls low; instanced ground cover (grass tufts, rocks, snow lumps); ACES Filmic tone mapping, a 4096 shadow map with a tighter shadow camera that follows the player, stronger ground-truth ambient occlusion (radius 0.7, 24 samples, 3 rings, 16 Poisson samples, blend 1.3), anisotropic 8x filtering on map and gun textures, rounded bloom and colour grading, and SMAA anti-aliasing on desktop. The new maps add dense 512 px base-colour and normal textures (Industrial Zone), procedural bump detail and warm/cool lamp pools (Resoforge Arena), concrete-water base and sun shadows. The ambient occlusion pass skips sprites and transparent effects, so muzzle smoke and flashes never show a black square when you start shooting. On touch screens ambient occlusion and anti-aliasing are skipped, the shadow map is smaller, and the game steps quality down automatically if the frame rate drops.
+- **v30 fixes:** the touch stick now uses pointer capture and is handled before mouse pointer lock, so pushing the stick left, right or back moves in that exact direction; touch button handlers also work on hybrid devices. Player radius is 0.30 m, jumps reach 1.63 m, jump momentum is kept against low cover, and landing uses a swept check so the player lands on a barricade instead of falling through it. Sandbag walls (Dune Outpost), concrete/stone barriers and Frost ramparts can be jumped over at walking speed. Tall obstacles keep their real height (up to 20 m) and the whole Central Station footprint is solid, so tall buildings and other objects cannot be walked or jumped through. Sector 7 spawn moved to a clear spot beside the station view. Menus show only "Created by Nyan_Cat"; the full third-party licence text stays in the Credits & licences panel. Press B to open the emote chooser and 1–7 to select guns. Phone play is locked to landscape and pauses in portrait. Colour grading, bloom, fog and exposure were tuned for a clearer, sharper image.
 - "Randomized deploy" option: picks a random map and shuffles enemy positions.
 
 ## How to play
@@ -51,11 +52,11 @@ Open the live link. The whole interface uses a dark Ready or Not inspired tactic
 | Look | Mouse |
 | Fire / Aim | Left mouse button / Right mouse button (you can hold right to aim and press left to fire) |
 | Reload / Draw or holster | R / G |
-| Pick a gun | 1 - 5 |
-| Pick a knife | 6 - 7 |
-| Emotes / Emote menu | B / V |
+| Emote menu (choose an emote) | B |
+| Pick a gun | 1 - 5 (number keys) |
+| Pick a knife | 6 - 7 (number keys) |
 | Medkit | K |
-| First or third person | V (hold the View button on screen) |
+| First or third person | V |
 | Maps / Settings / HUD / Wave | P / O / H / Z |
 
 ### Controller
@@ -64,7 +65,7 @@ Pair the controller by Bluetooth, then press a button. Left stick moves, right s
 
 ### Phone and tablet
 
-The game uses landscape mode. On a phone in portrait mode a short "rotate your phone" note is shown. Touch sticks and buttons appear in landscape.
+The game runs only in landscape on phones and tablets. In portrait mode a full-screen "rotate your phone" gate pauses the game and hides the menus and touch controls; turn the phone sideways to continue. On touch devices the Deploy tap also tries to enter full screen and lock landscape. Touch sticks and buttons appear only in landscape. Push the left stick in any direction to move that way, and press JUMP to clear sandbag walls and stone barriers.
 
 Hold **FIRE** and slide the same thumb to aim: the view and the gun turn with the drag. The left stick moves, the right side of the screen looks around, and **AIM** toggles zoom. When you are near a gun, a large **TAP** pickup button shows above the bottom controls; tap it to take the gun.
 

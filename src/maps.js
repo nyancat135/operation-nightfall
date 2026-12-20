@@ -311,7 +311,8 @@ function makeKit(mats, opts = {}) {
     const top = new Float32Array(N);
     for (const s of solids) {
       if (s.base >= 1.95 || s.top <= 0.04) continue;
-      const h = Math.min(3.0, s.top);
+      // Keep real building heights so a jump from cover can never cross a tall wall.
+      const h = Math.min(20.0, s.top);
       const ix0 = Math.max(0, Math.floor((s.x - s.w / 2 - X0) / CELL));
       const ix1 = Math.min(NX - 1, Math.floor((s.x + s.w / 2 - X0) / CELL));
       const iy0 = Math.max(0, Math.floor((-s.z - s.d / 2 - Y0) / CELL));
@@ -326,7 +327,7 @@ function makeKit(mats, opts = {}) {
     const topCm = new Array(N);
     let blocked = '';
     for (let i = 0; i < N; i++) {
-      const cm = Math.min(300, Math.round(top[i] * 100));
+      const cm = Math.min(2000, Math.round(top[i] * 100));
       topCm[i] = cm;
       blocked += cm > 30 ? '1' : '0';
     }

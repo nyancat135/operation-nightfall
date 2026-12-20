@@ -2,7 +2,7 @@
 // Each cell stores the top height (cm) of solid geometry that occupies the
 // player's body zone (ground + 0.04 m .. ground + 1.95 m). Low cover such as
 // sandbags and stone barricades gets its real top height, so the player can
-// jump over it. Tall walls are capped at 3.0 m and always block.
+// jump over it. Tall walls keep their real height (capped at 20 m) and always block.
 import fs from 'node:fs';
 import { getMeshes } from './glb.mjs';
 
@@ -13,7 +13,7 @@ const { nx, ny, cell, x0, y0, ground, spawn, bounds } = old;
 const N = nx * ny;
 const top = new Float32Array(N);
 const CLEAR = 1.95;      // geometry fully above this height is overhead and ignored
-const TALL = 3.0;        // cap for tall obstacles
+const TALL = 20.0;       // cap for tall obstacles (higher than any jump)
 const MIN_H = 0.04;      // ignore flat ground-level geometry
 
 const gh = (ix, iy) => ground[iy * nx + ix] * 0.01;
@@ -86,14 +86,15 @@ for (const m of meshes) {
 }
 
 // The Central Station is an open tunnel in the mesh, but the arch has a closed
-// gate. Block the tunnel so the middle building cannot be walked through.
+// gate. Block its entire footprint (tunnel and side halls) at full building
+// height so the middle building can never be walked or jumped through.
 let stationBlocked = 0;
 for (let iy = 0; iy < ny; iy++) {
   const z = -(y0 + (iy + 0.5) * cell);
-  if (z < -15.0 || z > -2.2) continue;
+  if (z < -15.0 || z > -1.6) continue;
   for (let ix = 0; ix < nx; ix++) {
     const x = x0 + (ix + 0.5) * cell;
-    if (x < -3.1 || x > 3.1) continue;
+    if (x < -6.75 || x > 6.75) continue;
     const idx = iy * nx + ix;
     if (top[idx] < TALL) { top[idx] = TALL; stationBlocked++; }
   }
@@ -104,7 +105,7 @@ const topCm = new Array(N);
 let blockedStr = '';
 let tall = 0, low = 0, free = 0;
 for (let i = 0; i < N; i++) {
-  const cm = Math.min(300, Math.round(top[i] * 100));
+  const cm = Math.min(2000, Math.round(top[i] * 100));
   topCm[i] = cm;
   blockedStr += cm > 30 ? '1' : '0';
   if (cm > 160) tall++; else if (cm > 30) low++; else free++;
