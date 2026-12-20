@@ -4684,6 +4684,9 @@ const bfRedFillEl = $('#bfRedFill');
 const bfGoalEl = $('#bfGoal');
 const bfFlagEls = [...document.querySelectorAll('.bf-flag')];
 const bfMarkersEl = $('#bfMarkers');
+const bfFlagPos = new THREE.Vector3();
+const bfFlagDir = new THREE.Vector3();
+const bfCamDir = new THREE.Vector3();
 const pickupPromptEl = $('#pickupPrompt');
 const pickupTextEl = $('#pickupText');
 const pickupKeyEl = $('#pickupKey');
@@ -4708,7 +4711,7 @@ function bfState() {
       blueText: bfBlueScoreEl ? bfBlueScoreEl.textContent : '', redText: bfRedScoreEl ? bfRedScoreEl.textContent : '',
       promptVisible: !!(pickupPromptEl && !pickupPromptEl.classList.contains('hidden')), promptText: pickupTextEl ? pickupTextEl.textContent : '',
       promptKey: pickupKeyEl ? pickupKeyEl.textContent : '',
-      markers: bf.markerEls.length,
+      markers: bf.markerEls.filter((el) => el.style.display !== 'none').length,
     },
   };
 }
@@ -4977,7 +4980,9 @@ function updateBattlefieldHud() {
     el.classList.toggle('blue', owner === 'blue');
     el.classList.toggle('red', owner === 'red');
   }
-  // Objective markers over the flags (screen space).
+  // Objective markers: each letter sits on its flag pole, just above the pole with the
+  // flag. Hide it when the flag is off-screen, behind the camera, or off the map; never
+  // clamp it to the screen edge (that left A/B/C floating in the void).
   if (bfMarkersEl) {
     if (bf.markerEls.length !== bf.flags.length) {
       bfMarkersEl.innerHTML = '';
@@ -4990,23 +4995,28 @@ function updateBattlefieldHud() {
       });
     }
     const w = window.innerWidth, h = window.innerHeight;
+    const mapClamp = getMapClamp();
+    camera.getWorldDirection(bfCamDir);
     for (let i = 0; i < bf.flags.length; i++) {
       const f = bf.flags[i];
       const el = bf.markerEls[i];
-      tmpV1.set(f.x, f.y + 7.6, f.z);
-      const dist = Math.hypot(player.pos.x - f.x, player.pos.z - f.z);
-      tmpV1.project(camera);
-      const behind = tmpV1.z > 1;
+      const inMap = !mapClamp || (f.x >= mapClamp.minX && f.x <= mapClamp.maxX && f.z >= mapClamp.minZ && f.z <= mapClamp.maxZ);
+      const poleTop = (f.y || 0) + 6.6;
+      bfFlagPos.set(f.x, poleTop + 0.75, f.z);
+      bfFlagDir.copy(bfFlagPos).sub(camera.position);
+      const inFront = bfFlagDir.dot(bfCamDir) > 0.1;
+      tmpV1.copy(bfFlagPos).project(camera);
       const sx = (tmpV1.x * 0.5 + 0.5) * w;
       const sy = (-tmpV1.y * 0.5 + 0.5) * h;
-      const cx = Math.max(26, Math.min(w - 26, sx));
-      const cy = Math.max(60, Math.min(h - 60, sy));
-      el.style.transform = `translate(${cx.toFixed(0)}px, ${cy.toFixed(0)}px) translate(-50%, -50%)`;
-      el.style.opacity = behind ? '0.55' : '1';
+      const visible = inMap && inFront && tmpV1.z >= -1 && tmpV1.z <= 1 && sx >= 0 && sx <= w && sy >= 0 && sy <= h;
+      el.style.display = visible ? '' : 'none';
+      if (!visible) continue;
+      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%)`;
+      el.style.opacity = '1';
       el.classList.toggle('blue', f.owner === 'blue');
       el.classList.toggle('red', f.owner === 'red');
       const dEl = el.lastChild;
-      const dtxt = `${Math.round(dist)}m`;
+      const dtxt = `${Math.round(Math.hypot(player.pos.x - f.x, player.pos.z - f.z))}m`;
       if (dEl.textContent !== dtxt) dEl.textContent = dtxt;
     }
   }
