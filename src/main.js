@@ -694,6 +694,7 @@ const cam = {
   dist: 4.9,
   arm: CAM_MAX_DIST,
   target: new THREE.Vector3(0, 1.35, 0),
+  anchor: new THREE.Vector3(0, 1.42, 0),
   fov: 58,
 };
 
@@ -743,6 +744,7 @@ const touchLook = { active: false, id: null, x: 0, y: 0 };
 const touchFireAim = { active: false, id: null, x: 0, y: 0 };
 let drag = null;
 let dragRight = null;
+let lockGuardAt = 0;
 
 /* Gamepad (standard mapping: Xbox, DualShock / DualSense, most Bluetooth pads) */
 const PAD_DEADZONE = 0.18;
@@ -971,6 +973,7 @@ function resetPlayer() {
   cam.dist = 4.9;
   cam.arm = CAM_MAX_DIST;
   cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
+  cam.anchor.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
   view.fpPitch = 0;
   weapon.reloading = 0;
   weapon.tpAim = 0;
@@ -1562,6 +1565,13 @@ function selectWeapon(i) {
     return;
   }
   if (!sandboxLoadoutAllowed(i)) return;
+  if (isMultiplayer()) {
+    if (!mpSlotAllowed(i)) {
+      if (mp.active) showToast(`MULTIPLAYER LOADOUT · ${mpLoadoutName()}`, 1500);
+      return;
+    }
+    i = slotWeaponIndex(i);
+  }
   if (weapon.index === i && weapon.drawn) return;
   weapon.index = i;
   weapon.reloading = 0;
@@ -1624,6 +1634,15 @@ function cycleWeapon(dir) {
     return;
   }
   const n = WEAPON_DEFS.length;
+  if (isMultiplayer() && mp.settings.loadout !== 'all') {
+    let curSlot = weapon.index;
+    if (mp.settings.loadout === 'pistols' && weapon.index >= 7 && weapon.index <= 12) curSlot = weapon.index - 7;
+    for (let k = 1; k <= n; k++) {
+      const s = ((curSlot + dir * k) % n + n) % n;
+      if (mpSlotAllowed(s)) { selectWeapon(s); return; }
+    }
+    return;
+  }
   const next = (weapon.index + dir + n) % n;
   selectWeapon(next);
 }
@@ -1643,6 +1662,7 @@ function setFirstPerson(on, silent = false) {
     cam.pitch = 0.2;
     cam.arm = cam.dist;
     cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
+    cam.anchor.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
   }
   if (playerRoot) playerRoot.visible = !on;
   if (contactShadow) contactShadow.visible = !on;
@@ -1714,7 +1734,7 @@ function tryFire() {
     return;
   }
   a.mag -= 1;
-  if (isSandboxMap() && sandbox.infiniteAmmo) { a.mag = def.magSize; a.reserve = def.reserve; }
+  if (infiniteAmmoOn()) { a.mag = def.magSize; a.reserve = def.reserve; }
   weapon.shotsFired += 1;
   if (currentMapId === 'compound' && Math.hypot(player.pos.x - rangeBooth.x, player.pos.z - rangeBooth.z) < 24) {
     rangeShots += 1;
@@ -1990,7 +2010,10 @@ function updateWeapons(dt) {
   if (weapon.drawT > 0) weapon.drawT = Math.max(0, weapon.drawT - dt);
   if (weapon.swing > 0) weapon.swing = Math.max(0, weapon.swing - dt);
   if (weapon.cycle > 0) weapon.cycle = Math.max(0, weapon.cycle - dt);
-  if (weapon.recoilBackP !== 0) {
+  // Recoil recovery never fights active aim: while the player turns the view, the kick stays
+  // where the shot left it; it eases back only when the aim is steady.
+  const aimingNow = Math.abs(lookDelta.x) + Math.abs(lookDelta.y) > 0.0005;
+  if (weapon.recoilBackP !== 0 && !aimingNow) {
     // Ease the recoil back toward the target: aiming down sights settles a little faster.
     const settle = weapon.ads > 0.5 ? 9 : 6;
     const step = weapon.recoilBackP * (1 - Math.exp(-settle * dt));
@@ -1999,7 +2022,7 @@ function updateWeapons(dt) {
     if (view.first) view.fpPitch = THREE.MathUtils.clamp(view.fpPitch - step, FP_MIN_PITCH, FP_MAX_PITCH);
     else cam.pitch = THREE.MathUtils.clamp(cam.pitch - step, CAM_MIN_PITCH, CAM_MAX_PITCH);
   }
-  if (weapon.recoilBackY !== 0) {
+  if (weapon.recoilBackY !== 0 && !aimingNow) {
     const stepY = Math.sign(weapon.recoilBackY) * Math.min(Math.abs(weapon.recoilBackY), dt * 0.35);
     weapon.recoilBackY -= stepY;
     cam.yaw -= stepY;
@@ -3051,7 +3074,7 @@ let endlessT = 0, endlessNext = 0;
 function modeNoteText() {
   if (gameMode === 'classic') return '';
   if (gameMode === 'battlefield') return 'BATTLEFIELD: Blue team (you and friendly bots) vs Red team (enemy bots) on a big open war map. You start with a pistol only. Find guns on crates and tables, capture flags A, B and C, and be the first team to reach 30 points. Kills give 1 point, a captured flag gives 2, and each flag you hold gives 1 point every 6 seconds.';
-  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. Classic rules, first person only. One life each — no respawn — and the first kill wins.';
+  if (gameMode === 'multiplayer') return 'MULTIPLAYER (1 VS 1): Two real players only, no bots. Pick a map, then CREATE ROOM and share the 5-letter code, or type your friend\'s code and JOIN ROOM. The host sees player 2 join, can still change the map and match rules (kills to win, minimum 3; low gravity; infinite ammo; fast movement; weapons; no HUD), then presses START MATCH. The guest sees the host\'s map and rules. First person only. First to the kill goal wins; after a death you respawn.';
   if (gameMode === 'gungame') return 'GUN GAME: Every kill gives you the next gun, from pistols to sniper rifles. Clear all 40 guns to win. This mode uses its own Gun Game Arena map. Zombies keep coming — and you have one life, so a single death ends the run.';
   const head = gameMode === 'nightmare' ? 'NIGHTMARE' : gameMode === 'endless' ? 'ZOMBIE ENDLESS' : 'ZOMBIE WAVES';
   let tail;
@@ -3094,6 +3117,7 @@ function updateModeUi() {
   if (gameMode !== 'battlefield' && bf.wonOpen) { bf.wonOpen = false; hideGunGameWin(); }
   if (mpEls.panel) mpEls.panel.classList.toggle('hidden', gameMode !== 'multiplayer');
   if (mpEls.mapName) mpEls.mapName.textContent = (MAP_INFO[isMapId(selectedMapId) ? selectedMapId : 'compound'] || MAP_INFO.compound).name.toUpperCase();
+  updateMpLobbyUi();
   if (gameMode !== 'multiplayer') {
     if (mp.net || mp.active || mp.wonOpen) mpCloseAll();
     if (ggWinMenuBtn && ggWinMenuBtn.textContent !== 'CHANGE MODE / MAP') ggWinMenuBtn.textContent = 'CHANGE MODE / MAP';
@@ -3120,6 +3144,16 @@ function waveParams(n) {
 }
 
 function isSandboxMap() { return currentMapId === 'sandbox'; }
+// Match rules shared by Sandbox Yard options and the 1v1 host settings.
+function lowGravityOn() {
+  return (isSandboxMap() && !isMultiplayer() && sandbox.lowGravity) || (isMultiplayer() && mp.active && mp.settings.lowGravity);
+}
+function infiniteAmmoOn() {
+  return (isSandboxMap() && !isMultiplayer() && sandbox.infiniteAmmo) || (isMultiplayer() && mp.active && mp.settings.infiniteAmmo);
+}
+function speedRuleMul() {
+  return (isSandboxMap() && !isMultiplayer() ? sandbox.speed / 100 : 1) * (isMultiplayer() && mp.active && mp.settings.fastMove ? 1.4 : 1);
+}
 function sandboxLoadoutAllowed(i) {
   if (!isSandboxMap() || isMultiplayer()) return true;
   return (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all).includes(i);
@@ -3164,9 +3198,43 @@ function sandboxAtmosphere() {
   atm.ambient = w === 'rain' ? 'rain' : w === 'snow' ? 'snow' : (w === 'fog' ? 'dust' : (sandbox.timeOfDay === 'night' ? 'fireflies' : 'dust'));
   return atm;
 }
+/* Multiplayer loadout rules: slot mapping, allowed slots and slot labels with gun pictures. */
+function mpLoadoutName() {
+  const lo = isMultiplayer() ? mp.settings.loadout : 'all';
+  return lo === 'snipers' ? 'SNIPERS ONLY' : lo === 'pistols' ? 'PISTOLS ONLY' : 'ALL WEAPONS';
+}
+function mpSlotAllowed(slot) {
+  if (!isMultiplayer()) return true;
+  const lo = mp.settings.loadout;
+  if (lo === 'snipers') return slot === 4;
+  if (lo === 'pistols') return slot >= 0 && slot <= 5;
+  return true;
+}
+// In a "pistols only" room, slots 1-6 pick PISTOL 1-6 from the 00amza pack.
+function slotWeaponIndex(slot) {
+  if (isMultiplayer() && mp.settings.loadout === 'pistols' && slot >= 0 && slot <= 5) return 7 + slot;
+  return slot;
+}
+function slotWeaponDef(slot) { return ALL_WEAPON_DEFS[slotWeaponIndex(slot)] || WEAPON_DEFS[0]; }
+function refreshWeaponSlotLabels() {
+  for (const b of document.querySelectorAll('#weaponSlots .wslot')) {
+    const i = Number(b.dataset.slot);
+    const def = slotWeaponDef(i);
+    const img = b.querySelector('.wslot-icon');
+    const nm = b.querySelector('.wslot-name');
+    if (img && def.icon) {
+      if (img.getAttribute('src') !== def.icon) img.src = def.icon;
+      img.onerror = () => { if (def.iconFallback && img.getAttribute('src') !== def.iconFallback) img.src = def.iconFallback; };
+    }
+    if (nm) nm.textContent = def.short || def.name;
+    b.title = `${def.name} (${i + 1})`;
+  }
+  updateWeaponLockUi();
+}
 function updateWeaponLockUi() {
   const bfMode = gameMode === 'battlefield';
-  const allowed = isSandboxMap() && !isMultiplayer() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all) : null;
+  const allowed = isSandboxMap() && !isMultiplayer() ? (SANDBOX_LOADOUTS[sandbox.loadout] || SANDBOX_LOADOUTS.all)
+    : (isMultiplayer() && mp.active ? [0, 1, 2, 3, 4, 5, 6].filter(mpSlotAllowed) : null);
   for (const b of document.querySelectorAll('#weaponSlots .wslot')) {
     const i = Number(b.dataset.slot);
     const locked = bfMode ? (i > 1 || (i === 1 && bf.carried[1] < 0)) : (!!allowed && !allowed.includes(i));
@@ -3246,6 +3314,65 @@ function updateMikuMapUi() {
 function mapInfo(id) {
   return MAP_INFO[id] || MAP_INFO.compound;
 }
+/* ------------------------------------------------------------------ */
+/* Sector 7 tunnel: the Central Station vault hall is walkable          */
+/* ------------------------------------------------------------------ */
+let compoundStationCol = null;
+// Collision boxes for the Central Station that match the visible vault: open front arch,
+// open hall floor, stepped vault ceiling, side walls, closed back grille and the upper tower.
+function compoundStationCollision() {
+  if (compoundStationCol) return compoundStationCol;
+  const g = new THREE.Group();
+  g.name = 'compound_station_collision';
+  const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const addBox = (x0, x1, y0, y1, z0, z1) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    g.add(m);
+  };
+  // Front facade wall around the open arch (|x| < 3 stays open).
+  addBox(-6.8, -3.0, 0.2, 5.3, -2.8, -2.3);
+  addBox(3.0, 6.8, 0.2, 5.3, -2.8, -2.3);
+  addBox(-3.0, 3.0, 5.05, 5.5, -2.8, -2.3);
+  // Closed back wall (the grille end).
+  addBox(-6.8, 6.8, 0.2, 5.3, -14.8, -14.3);
+  // Side walls of the vault.
+  addBox(-3.3, -2.95, 0.2, 5.3, -14.5, -2.5);
+  addBox(2.95, 3.3, 0.2, 5.3, -14.5, -2.5);
+  // Vault ceiling steps toward the sides.
+  for (const sx of [-1, 1]) {
+    addBox(sx > 0 ? 2.5 : -2.95, sx > 0 ? 2.95 : -2.5, 3.4, 5.3, -14.5, -2.5);
+    addBox(sx > 0 ? 2.0 : -2.5, sx > 0 ? 2.5 : -2.0, 4.2, 5.3, -14.5, -2.5);
+    addBox(sx > 0 ? 1.5 : -2.0, sx > 0 ? 2.0 : -1.5, 4.6, 5.3, -14.5, -2.5);
+    addBox(sx > 0 ? 1.0 : -1.5, sx > 0 ? 1.5 : -1.0, 4.9, 5.3, -14.5, -2.5);
+  }
+  addBox(-1.0, 1.0, 5.0, 5.3, -14.5, -2.5);
+  // Upper tower and outer side walls above the hall.
+  addBox(-6.5, 6.5, 5.3, 10.5, -14.5, -2.5);
+  addBox(-6.8, -6.5, 0.2, 5.3, -14.5, -2.5);
+  addBox(6.5, 6.8, 0.2, 5.3, -14.5, -2.5);
+  g.updateMatrixWorld(true);
+  compoundStationCol = g.children.slice();
+  return compoundStationCol;
+}
+// Open the grid cells of the Central Station tunnel hall so the player can walk in from the
+// plaza arch (z about -1.5) to the back gate (z about -14.5), x from -2.7 to 2.7.
+function openCompoundTunnel() {
+  if (!grid) return;
+  const a = cellIndex(-2.7, 1.6), b = cellIndex(2.7, 14.4);
+  if (a < 0 || b < 0) return;
+  const ix0 = a % grid.nx, ix1 = b % grid.nx;
+  const iy0 = Math.floor(a / grid.nx), iy1 = Math.floor(b / grid.nx);
+  for (let iy = iy0; iy <= iy1; iy++) {
+    for (let ix = ix0; ix <= ix1; ix++) {
+      const idx = iy * grid.nx + ix;
+      if (idx < 0 || idx >= topH.length) continue;
+      topH[idx] = 0;
+      blocked[idx] = 0;
+    }
+  }
+}
+
 function ensureMap2() {
   if (!map2Assets) map2Assets = buildOutpost();
   return map2Assets;
@@ -3466,9 +3593,15 @@ function loadMap(id) {
     mapRoot = a.mapGltf.scene;
     scene.add(mapRoot);
     collisionRoot = a.collisionGltf.scene;
-    for (const mesh of map1CollisionMeshes) collisionMeshes.push(mesh);
+    // The original Central Station proxy has invisible grille bars in the tunnel arch and solid
+    // boxes inside the hall; use simple boxes that match the real vault instead.
+    for (const mesh of map1CollisionMeshes) {
+      if (!/central[_\s-]?station/i.test(mesh.name || '')) collisionMeshes.push(mesh);
+    }
+    for (const mesh of compoundStationCollision()) collisionMeshes.push(mesh);
     applyMapAtmosphere(COMPOUND_ATMOSPHERE);
     setupGrid(a.gridData);
+    openCompoundTunnel();
     setupTargets();
     setupRange();
     if (isZombieMode()) {
@@ -5283,25 +5416,106 @@ function updateBattlefieldBot(e, dt) {
 /* ------------------------------------------------------------------ */
 /* Multiplayer 1v1: rooms, sync, hit feedback, rematch, reconnect      */
 /* ------------------------------------------------------------------ */
-const MP_GOAL = 1;
-const MP_DEFAULT_STATUS = 'Create a room and share the 5-letter code. Your friend types the code and joins. No bots, first person only. One life each, no respawn — the first kill wins.';
+const MP_DEFAULT_STATUS = 'Create a room and share the 5-letter code. Your friend types the code and joins. You can still change the map and match settings in the room, then press START MATCH. No bots, first person only.';
+const MP_KILLS_MIN = 3;
+const MP_KILLS_MAX = 25;
+const MP_SETTINGS_DEFAULT = { kills: 5, lowGravity: false, infiniteAmmo: false, fastMove: false, loadout: 'all', noHud: false };
 const mp = {
   net: null, role: null, method: 'cloud', code: '', active: false, linked: false, linkLost: false, weak: false,
   myScore: 0, theirScore: 0, won: null, wonOpen: false, rematchAsked: false, rematchGot: false,
   pellets: [], lastStateT: 0, lastRecvT: 0, rtt: 0, pingT: 0, feedT: 0,
   remote: null, myChar: 'man', theirChar: 'man', spawns: null, waitAct: 'cancel', manualOffer: '', manualReply: '',
+  // V36 lobby + match rules (host sets them; the guest sees them).
+  lobby: false, guestJoined: false, dead: false, respawnT: 0,
+  settings: { kills: 5, lowGravity: false, infiniteAmmo: false, fastMove: false, loadout: 'all', noHud: false },
 };
 const mpEls = {
   panel: $('#mpPanel'), mapName: $('#mpMapName'), create: $('#mpCreate'), codeInput: $('#mpCodeInput'), join: $('#mpJoin'),
   status: $('#mpStatus'), manualToggle: $('#mpManualToggle'), manualBox: $('#mpManualBox'), manualInput: $('#mpManualInput'), manualJoin: $('#mpManualJoin'),
+  lobby: $('#mpLobby'), lobbyCode: $('#mpLobbyCode'), lobbyCopy: $('#mpLobbyCopy'), lobbyGuest: $('#mpLobbyGuest'), lobbyMap: $('#mpLobbyMap'),
+  killsMinus: $('#mpKillsMinus'), killsPlus: $('#mpKillsPlus'), killsVal: $('#mpKillsVal'), lowGrav: $('#mpLowGrav'), infAmmo: $('#mpInfAmmo'),
+  fastMove: $('#mpFastMove'), noHud: $('#mpNoHud'), loadout: $('#mpLoadout'), start: $('#mpStart'), lobbyClose: $('#mpLobbyClose'),
   bar: $('#mpBar'), myScore: $('#mpMyScore'), theirScore: $('#mpTheirScore'), myFill: $('#mpMyFill'), theirFill: $('#mpTheirFill'),
   goal: $('#mpGoal'), meta: $('#mpMeta'), feed: $('#mpFeed'),
   wait: $('#mpWait'), waitTitle: $('#mpWaitTitle'), waitText: $('#mpWaitText'), waitRoomRow: $('#mpWaitRoomRow'), waitRoomCode: $('#mpWaitRoomCode'),
   waitCopy: $('#mpWaitCopy'), waitCodeBox: $('#mpWaitCodeBox'), waitCodeLabel: $('#mpWaitCodeLabel'), waitCode: $('#mpWaitCode'), waitCopyBox: $('#mpWaitCopyBox'),
   waitInputRow: $('#mpWaitInputRow'), waitInputLabel: $('#mpWaitInputLabel'), waitInput: $('#mpWaitInput'), waitConnect: $('#mpWaitConnect'),
-  waitMsg: $('#mpWaitMsg'), waitCancel: $('#mpWaitCancel'),
+  waitMsg: $('#mpWaitMsg'), waitInfo: $('#mpWaitInfo'), waitCancel: $('#mpWaitCancel'),
   lost: $('#mpLost'), lostText: $('#mpLostText'), retry: $('#mpRetry'), leave: $('#mpLeave'),
 };
+
+function mpSanitizeSettings(s) {
+  const o = s && typeof s === 'object' ? s : {};
+  const k = Math.round(+o.kills);
+  return {
+    kills: Number.isFinite(k) ? Math.max(MP_KILLS_MIN, Math.min(MP_KILLS_MAX, k)) : MP_SETTINGS_DEFAULT.kills,
+    lowGravity: !!o.lowGravity,
+    infiniteAmmo: !!o.infiniteAmmo,
+    fastMove: !!o.fastMove,
+    loadout: o.loadout === 'snipers' || o.loadout === 'pistols' ? o.loadout : 'all',
+    noHud: !!o.noHud,
+  };
+}
+mp.settings = mpSanitizeSettings(MP_SETTINGS_DEFAULT);
+function mpGoal() { return mp.settings.kills; }
+// Readable list of the host's match rules (guest lobby, HUD and win screen).
+function mpSettingsLines(mapId) {
+  const s = mp.settings;
+  const id = isMapId(mapId || currentMapId) ? (mapId || currentMapId) : 'compound';
+  const parts = [`First to ${s.kills} kills`];
+  if (s.lowGravity) parts.push('Low gravity');
+  if (s.infiniteAmmo) parts.push('Infinite ammo');
+  if (s.fastMove) parts.push('Fast movement');
+  if (s.loadout === 'snipers') parts.push('Snipers only');
+  else if (s.loadout === 'pistols') parts.push('Pistols only');
+  if (s.noHud) parts.push('No HUD');
+  return `MAP: ${(MAP_INFO[id] || MAP_INFO.compound).name.toUpperCase()}\n${parts.join(' · ')}`;
+}
+function mpApplySettingsUi() {
+  if (mpEls.killsVal) mpEls.killsVal.textContent = String(mp.settings.kills);
+  if (mpEls.killsMinus) mpEls.killsMinus.disabled = mp.settings.kills <= MP_KILLS_MIN;
+  if (mpEls.killsPlus) mpEls.killsPlus.disabled = mp.settings.kills >= MP_KILLS_MAX;
+  if (mpEls.lowGrav) mpEls.lowGrav.checked = mp.settings.lowGravity;
+  if (mpEls.infAmmo) mpEls.infAmmo.checked = mp.settings.infiniteAmmo;
+  if (mpEls.fastMove) mpEls.fastMove.checked = mp.settings.fastMove;
+  if (mpEls.noHud) mpEls.noHud.checked = mp.settings.noHud;
+  if (mpEls.loadout) mpEls.loadout.value = mp.settings.loadout;
+}
+// Host lobby view: shown inside the multiplayer panel while the host waits for player 2.
+function updateMpLobbyUi() {
+  const show = gameMode === 'multiplayer' && mp.lobby && mp.role === 'host';
+  if (mpEls.lobby) mpEls.lobby.classList.toggle('hidden', !show);
+  if (!show) return;
+  if (mpEls.lobbyCode) mpEls.lobbyCode.textContent = mp.code || '-----';
+  const joined = !!mp.guestJoined;
+  if (mpEls.lobbyGuest) {
+    const names = { man: 'SOLDIER', woman: 'SOLDIER', chunli: 'CHUN-LI', military: 'MILITARY MAN', miku: 'HATSUNE MIKU' };
+    mpEls.lobbyGuest.textContent = joined ? `✓ PLAYER 2 JOINED · ${names[mp.theirChar] || 'PLAYER 2'}` : 'PLAYER 2: WAITING…';
+    mpEls.lobbyGuest.classList.toggle('joined', joined);
+    mpEls.lobbyGuest.classList.toggle('waiting', !joined);
+  }
+  if (mpEls.lobbyMap) {
+    const nm = (MAP_INFO[isMapId(selectedMapId) ? selectedMapId : 'compound'] || MAP_INFO.compound).name.toUpperCase();
+    mpEls.lobbyMap.innerHTML = `MAP: <b>${nm}</b> <span>— click a map card to change it</span>`;
+  }
+  const canStart = joined && !!(mp.net && mp.net.open);
+  if (mpEls.start) {
+    mpEls.start.disabled = !canStart;
+    mpEls.start.textContent = canStart ? 'START MATCH' : (joined ? 'CONNECTING…' : 'WAITING FOR PLAYER 2…');
+  }
+  mpApplySettingsUi();
+}
+function mpSendLobby() {
+  if (mp.role !== 'host' || !mp.lobby) return;
+  mpSend({ t: 'lobby', map: currentMapId, settings: mp.settings });
+}
+function mpLobbyChanged() {
+  if (mp.role !== 'host' || !mp.lobby) return;
+  mpApplySettingsUi();
+  updateMpLobbyUi();
+  if (mp.guestJoined) mpSetStatus(`PLAYER 2 JOINED · ${mpGoal()} KILLS TO WIN · PRESS START MATCH`, 'good');
+  mpSendLobby();
+}
 
 function mpSetStatus(text, cls = '') {
   if (!mpEls.status) return;
@@ -5320,6 +5534,10 @@ function mpWaitShow(title, text, opts = {}) {
   mpEls.waitInputRow.classList.toggle('hidden', !opts.inputRow);
   mpEls.waitMsg.textContent = '';
   mpEls.waitMsg.classList.remove('good');
+  if (mpEls.waitInfo) {
+    mpEls.waitInfo.classList.toggle('hidden', !opts.info);
+    if (opts.info) mpEls.waitInfo.textContent = opts.info;
+  }
   mpEls.waitCancel.textContent = opts.cancel || 'CANCEL';
   mp.waitAct = opts.act || 'cancel';
   if (opts.codeLabel) mpEls.waitCodeLabel.textContent = opts.codeLabel;
@@ -5336,6 +5554,7 @@ function mpHideWait() {
   if (!mpEls.wait) return;
   mpEls.wait.classList.add('hidden');
   mpEls.wait.setAttribute('aria-hidden', 'true');
+  if (mpEls.waitInfo) mpEls.waitInfo.classList.add('hidden');
 }
 
 function mpWaitMsg(text, good = false) {
@@ -5384,10 +5603,13 @@ function mpNewNet() {
 
 function mpResetMatchState() {
   mp.active = false; mp.linked = false; mp.linkLost = false; mp.weak = false;
+  mp.lobby = false; mp.guestJoined = false; mp.dead = false; mp.respawnT = 0;
   mp.myScore = 0; mp.theirScore = 0; mp.won = null; mp.wonOpen = false; mp.rematchAsked = false; mp.rematchGot = false;
   mp.pellets.length = 0; mp.lastStateT = 0; mp.lastRecvT = performance.now(); mp.rtt = 0; mp.pingT = 0; mp.feedT = 0;
   mp.spawns = null; mp.manualOffer = ''; mp.manualReply = '';
   mpClearRemote();
+  document.body.classList.remove('mp-nohud');
+  updateMpLobbyUi();
   if (mpEls.feed) mpEls.feed.classList.add('hidden');
 }
 
@@ -5395,12 +5617,14 @@ function mpCreateRoom() {
   if (!assetsReady || gameMode !== 'multiplayer') return;
   mpResetMatchState();
   mp.role = 'host'; mp.method = 'cloud'; mp.myChar = charChoice;
+  mp.lobby = true; mp.guestJoined = false;
+  mp.settings = mpSanitizeSettings(mp.settings);
   const net = mpNewNet();
   net.host(makeRoomCode());
   mp.code = net.code;
-  mpEls.waitRoomCode.textContent = mp.code;
-  mpWaitShow('WAITING FOR PLAYER 2', 'Share this room code with your friend. The match starts when they join.', { room: true, cancel: 'CANCEL', act: 'cancel' });
-  mpWaitMsg('Opening room…');
+  mpHideWait();
+  mpApplySettingsUi();
+  updateMpLobbyUi();
   mpSetStatus(`OPENING ROOM ${mp.code}…`);
   mpEls.manualBox.classList.add('hidden');
 }
@@ -5411,6 +5635,7 @@ function mpJoinRoom() {
   if (code.length !== 5) { mpSetStatus('Type the 5-letter room code first.', 'bad'); mpEls.codeInput.focus(); return; }
   mpResetMatchState();
   mp.role = 'guest'; mp.method = 'cloud'; mp.myChar = charChoice; mp.code = code;
+  mp.lobby = true; mp.guestJoined = false;
   const net = mpNewNet();
   net.join(code);
   mpWaitShow('JOINING ROOM', `Looking for room ${code}…`, { cancel: 'CANCEL', act: 'cancel' });
@@ -5474,6 +5699,13 @@ function mpOnNetStatus(state, text) {
   if (state === 'hosting') {
     mp.code = text || mp.code;
     if (mp.active) { mpWaitMsg('Room is open again. Waiting for the other player…', true); return; }
+    if (mp.lobby && mp.role === 'host') {
+      // Host lobby: stay in the menu, show the room code, player 2 status and the settings.
+      updateMpLobbyUi();
+      if (mp.guestJoined) mpSetStatus(`PLAYER 2 JOINED · ROOM ${mp.code}`, 'good');
+      else mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, 'good');
+      return;
+    }
     if (mpEls.waitRoomCode) mpEls.waitRoomCode.textContent = mp.code;
     mpWaitMsg('Room is open. Waiting for player 2…', true);
     mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, 'good');
@@ -5482,6 +5714,7 @@ function mpOnNetStatus(state, text) {
     mpSetStatus(`LOOKING FOR ROOM ${mp.code}…`);
   } else if (state === 'notfound') {
     if (mp.active) { mpWaitMsg('The host is not back yet. Press RECONNECT again in a moment.'); return; }
+    mp.lobby = false;
     mpHideWait();
     mpSetStatus(`Room ${mp.code} was not found. Check the code and try again.`, 'bad');
     if (mp.net) { mp.net.dispose(false); mp.net = null; }
@@ -5517,15 +5750,24 @@ function mpOnOpen() {
     mpHideLost();
     mpWaitShow('RECONNECTING', 'Linked again. Syncing the match…', { cancel: 'LEAVE MATCH', act: 'leave' });
     mpWaitMsg('Connected. Syncing…', true);
-    if (mp.role === 'host') mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, resume: true });
+    if (mp.role === 'host') mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, settings: mp.settings, resume: true });
     return;
   }
   if (mp.role === 'host') {
-    mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, resume: false });
-    mpWaitMsg('Player 2 joined! Starting the match…', true);
-    mpSetStatus('PLAYER 2 JOINED · STARTING…', 'good');
+    // Player 2 is connected. Do not start the match yet: the host sees the lobby, can still
+    // change the map and settings, and presses START MATCH when ready.
+    mp.guestJoined = false;
+    mpSend({ t: 'hello', map: currentMapId, char: mp.myChar, settings: mp.settings, resume: false });
+    if (mp.method === 'manual') { mp.lobby = true; mpHideWait(); }
+    if (mp.lobby) {
+      updateMpLobbyUi();
+      mpSetStatus(`PLAYER 2 CONNECTED · ROOM ${mp.code} · GETTING READY…`, 'good');
+    } else {
+      mpWaitMsg('Player 2 connected. Getting ready…', true);
+      mpSetStatus('PLAYER 2 CONNECTED · GETTING READY…', 'good');
+    }
   } else {
-    mpWaitMsg('Connected! Waiting for the host to start…', true);
+    mpWaitMsg('Connected! Reading the room settings…', true);
     mpSetStatus('CONNECTED · WAITING FOR THE HOST…', 'good');
   }
 }
@@ -5534,12 +5776,19 @@ function mpOnClosed(info) {
   const reason = (info && info.reason) || 'closed';
   if (!mp.active) {
     mp.linked = false;
-    if (mp.role === 'host' && mp.method === 'cloud' && mp.net) {
-      mpWaitMsg('Player 2 left. Share the room code again.', false);
-      mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, '');
+    if (mp.role === 'host' && mp.net) {
+      mp.guestJoined = false;
+      if (mp.lobby) {
+        updateMpLobbyUi();
+        mpSetStatus(`PLAYER 2 LEFT · ROOM ${mp.code} IS STILL OPEN · WAITING FOR PLAYER 2`, '');
+      } else {
+        mpWaitMsg('Player 2 left. Share the room code again.', false);
+        mpSetStatus(`ROOM ${mp.code} IS OPEN · WAITING FOR PLAYER 2`, '');
+      }
     } else if (mp.role === 'guest') {
+      mp.lobby = false;
       mpHideWait();
-      mpSetStatus('The connection closed. Try to join again.', 'bad');
+      mpSetStatus('The host closed the room or the connection closed. Try to join again.', 'bad');
     }
     return;
   }
@@ -5587,9 +5836,31 @@ function mpOnMessage(msg) {
     case 'hello': {
       if (mp.role !== 'guest') return;
       mp.theirChar = parseCharId(msg.char);
+      if (msg.settings) mp.settings = mpSanitizeSettings(msg.settings);
       if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
       mpSend({ t: 'ready', char: mp.myChar, resume: !!msg.resume });
-      if (msg.resume) mpWaitMsg('Syncing the match…', true);
+      if (msg.resume) { mpWaitMsg('Syncing the match…', true); break; }
+      if (!mp.active) {
+        // Guest lobby: show the host's map and rules while the host gets ready. The host
+        // starts the match with START MATCH; the guest sees the settings change live.
+        mp.lobby = true;
+        mpHideLost();
+        mpWaitShow('IN THE ROOM · WAITING FOR HOST', 'You joined the room. The host can still change the map and match settings. The match starts when the host presses START MATCH.', {
+          cancel: 'LEAVE ROOM', act: 'leave', info: mpSettingsLines(currentMapId),
+        });
+        mpWaitMsg('Connected. The host\'s settings are shown below.', true);
+        mpSetStatus('CONNECTED · WAITING FOR THE HOST TO START', 'good');
+      }
+      break;
+    }
+    case 'lobby': {
+      if (mp.role !== 'guest' || mp.active) return;
+      if (msg.settings) mp.settings = mpSanitizeSettings(msg.settings);
+      if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
+      if (mp.lobby && mpEls.wait && !mpEls.wait.classList.contains('hidden') && mpEls.waitInfo) {
+        mpEls.waitInfo.textContent = mpSettingsLines(currentMapId);
+        mpEls.waitInfo.classList.remove('hidden');
+      }
       break;
     }
     case 'ready': {
@@ -5597,10 +5868,15 @@ function mpOnMessage(msg) {
       mp.theirChar = parseCharId(msg.char);
       if (msg.resume && mp.active) {
         const sp = mp.spawns || { host: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, guest: { x: spawn.x, y: groundHeight(spawn.x, spawn.z), z: spawn.z }, hostYaw: 0, guestYaw: 0 };
-        mpSend({ t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: true, hs: mp.myScore, gs: mp.theirScore });
+        mpSend({ t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: true, hs: mp.myScore, gs: mp.theirScore, settings: mp.settings });
         mpResumeMatch();
       } else {
-        mpHostStart();
+        // Player 2 is in the room. Stay in the lobby; the host presses START MATCH.
+        mp.guestJoined = true;
+        mpSendLobby();
+        updateMpLobbyUi();
+        mpSetStatus(`PLAYER 2 JOINED · ${mpGoal()} KILLS TO WIN · PRESS START MATCH`, 'good');
+        showToast('Player 2 joined the room. Change the map or settings, then press START MATCH.', 2600);
       }
       break;
     }
@@ -5628,9 +5904,11 @@ function mpOnMessage(msg) {
 
 function mpHostStart() {
   if (mp.role !== 'host' || !mp.net || !mp.net.open) return;
+  if (!mp.guestJoined) { mpSetStatus('Wait for player 2 to join first.', 'bad'); return; }
   const sp = mpPickSpawns();
   mp.spawns = sp;
-  const msg = { t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: false, hs: 0, gs: 0 };
+  mp.settings = mpSanitizeSettings(mp.settings);
+  const msg = { t: 'start', map: currentMapId, host: sp.host, guest: sp.guest, hostYaw: sp.hostYaw, guestYaw: sp.guestYaw, hostChar: mp.myChar, guestChar: mp.theirChar, resume: false, hs: 0, gs: 0, settings: mp.settings };
   mpSend(msg);
   mpApplyStart(msg);
 }
@@ -5662,7 +5940,8 @@ function mpPickSpawns() {
 function mpApplyStart(msg) {
   if (!msg) return;
   if (msg.map && msg.map !== currentMapId && isMapId(msg.map)) { loadMap(msg.map); updateMapUi(); }
-  mp.active = true; mp.linked = true; mp.linkLost = false; mp.weak = false;
+  if (msg.settings) mp.settings = mpSanitizeSettings(msg.settings);
+  mp.active = true; mp.linked = true; mp.linkLost = false; mp.weak = false; mp.lobby = false; mp.guestJoined = false;
   mp.won = null; mp.wonOpen = false; mp.rematchAsked = false; mp.rematchGot = false;
   mp.myChar = charChoice;
   const hostChar = parseCharId(msg.hostChar);
@@ -5703,16 +5982,22 @@ function mpBeginMatch() {
   player.yaw = myYaw; cam.yaw = myYaw - Math.PI; cam.pitch = 0.05; view.fpPitch = 0;
   cam.target.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
   if (playerRoot) { playerRoot.position.copy(player.pos); playerRoot.rotation.y = player.yaw; }
-  weapon.index = 0; weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.cooldown = 0; weapon.ads = 0; weapon.autoReloadAt = 0; weapon.swing = 0;
+  mp.dead = false; mp.respawnT = 0;
+  // Loadout: start with the first allowed slot (all: M4, snipers: sniper, pistols: PISTOL 1).
+  weapon.index = slotWeaponIndex(mp.settings.loadout === 'snipers' ? 4 : 0);
+  weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.cooldown = 0; weapon.ads = 0; weapon.autoReloadAt = 0; weapon.swing = 0;
   mpRefillAmmo();
   updateWeaponModels();
+  refreshWeaponSlotLabels();
+  document.body.classList.toggle('mp-nohud', !!mp.settings.noHud);
+  updateMpLobbyUi();
   if (mixer) playAction('Idle', { fade: 0.1 });
   mp.pellets.length = 0; mp.lastStateT = 0; mp.lastRecvT = performance.now(); mp.rtt = 0; mp.pingT = 0;
   mpSetupRemote();
   mpUpdateRemote(0, true);
-  mpPushFeed('MATCH STARTED · ONE LIFE · FIRST KILL WINS', false);
+  mpPushFeed(`MATCH STARTED · FIRST TO ${mpGoal()} KILLS`, false);
   updateMpHud();
-  showToast('MULTIPLAYER 1 VS 1 · One life each, no respawn. First kill wins. No bots. Good luck!', 4000);
+  showToast(`MULTIPLAYER 1 VS 1 · ${mpSettingsLines(currentMapId).replace('\n', ' · ')}. No bots. Good luck!`, 4000);
   requestLock();
   canvas.focus({ preventScroll: true });
 }
@@ -5725,8 +6010,12 @@ function mpResumeMatch() {
   setFirstPerson(true, true);
   player.downT = 0; document.body.classList.remove('down'); player.hp = player.maxHp; player.lastDamage = -10; damageFlash = 0;
   mpRefillAmmo();
+  mp.dead = false; mp.respawnT = 0;
   weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0;
   updateWeaponModels();
+  refreshWeaponSlotLabels();
+  document.body.classList.toggle('mp-nohud', !!mp.settings.noHud);
+  updateMpLobbyUi();
   mp.lastRecvT = performance.now(); mp.lastStateT = 0;
   mpSetupRemote();
   mpSendState(true);
@@ -5736,8 +6025,8 @@ function mpResumeMatch() {
 }
 
 function mpRefillAmmo() {
-  for (let i = 0; i < WEAPON_DEFS.length; i++) {
-    const d = WEAPON_DEFS[i];
+  for (let i = 0; i < ALL_WEAPON_DEFS.length; i++) {
+    const d = ALL_WEAPON_DEFS[i];
     ammo[i].mag = d.magSize || 0;
     ammo[i].reserve = d.reserve || 0;
   }
@@ -5747,6 +6036,8 @@ function mpRefillAmmo() {
 
 function mpOnLocalRespawn() {
   if (!mp.active) return;
+  mp.dead = false; mp.respawnT = 0; player.downT = 0;
+  document.body.classList.remove('down');
   const sp = mp.spawns;
   if (sp) {
     const mine = mp.role === 'host' ? sp.host : sp.guest;
@@ -5758,8 +6049,12 @@ function mpOnLocalRespawn() {
     }
   }
   mpRefillAmmo();
-  weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.autoReloadAt = 0;
+  let curSlot = weapon.index;
+  if (mp.settings.loadout === 'pistols' && weapon.index >= 7 && weapon.index <= 12) curSlot = weapon.index - 7;
+  if (!mpSlotAllowed(curSlot)) weapon.index = slotWeaponIndex(mp.settings.loadout === 'snipers' ? 4 : 0);
+  weapon.drawn = true; weapon.drawT = DRAW_TIME; weapon.reloading = 0; weapon.autoReloadAt = 0; weapon.ads = 0;
   updateWeaponModels();
+  refreshWeaponSlotLabels();
   mpFaceOpponent();
   mpSendState();
   updateMpHud();
@@ -5788,6 +6083,7 @@ function mpRematchRequest() {
 function mpRematch() {
   hideGunGameWin(); ggWinOpen = false;
   mp.wonOpen = false; mp.won = null; mp.rematchAsked = false; mp.rematchGot = false;
+  mp.dead = false; mp.respawnT = 0;
   mp.myScore = 0; mp.theirScore = 0;
   mp.pellets.length = 0;
   if (mp.role === 'host') mpHostStart();
@@ -5807,8 +6103,11 @@ function mpCloseAll() {
   if (mp.net) { try { mp.net.dispose(true); } catch (e) { /* ignore */ } mp.net = null; }
   mp.active = false; mp.linked = false; mp.linkLost = false; mp.weak = false; mp.wonOpen = false; mp.won = null;
   mp.role = null; mp.code = ''; mp.pellets.length = 0; mp.rematchAsked = false; mp.rematchGot = false;
+  mp.lobby = false; mp.guestJoined = false; mp.dead = false; mp.respawnT = 0;
+  document.body.classList.remove('mp-nohud');
   mpClearRemote();
   mpHideWait(); mpHideLost();
+  updateMpLobbyUi();
   if (ggWinOpen) { ggWinOpen = false; hideGunGameWin(); }
   if (ggWinAgainBtn) ggWinAgainBtn.textContent = 'PLAY AGAIN';
   if (ggWinMenuBtn) ggWinMenuBtn.textContent = 'CHANGE MODE / MAP';
@@ -5822,6 +6121,7 @@ function mpCancelRoom() {
 
 function updateMpHud() {
   const on = gameMode === 'multiplayer' && mp.active;
+  document.body.classList.toggle('mp-nohud', on && !!mp.settings.noHud);
   if (mpEls.bar) {
     mpEls.bar.classList.toggle('hidden', !on);
     mpEls.bar.setAttribute('aria-hidden', on ? 'false' : 'true');
@@ -5832,9 +6132,9 @@ function updateMpHud() {
   }
   if (mpEls.myScore && mpEls.myScore.textContent !== String(mp.myScore)) mpEls.myScore.textContent = String(mp.myScore);
   if (mpEls.theirScore && mpEls.theirScore.textContent !== String(mp.theirScore)) mpEls.theirScore.textContent = String(mp.theirScore);
-  if (mpEls.myFill) mpEls.myFill.style.width = `${Math.min(100, Math.round((mp.myScore / MP_GOAL) * 100))}%`;
-  if (mpEls.theirFill) mpEls.theirFill.style.width = `${Math.min(100, Math.round((mp.theirScore / MP_GOAL) * 100))}%`;
-  if (mpEls.goal) mpEls.goal.textContent = 'ONE LIFE · FIRST KILL WINS · 1 VS 1';
+  if (mpEls.myFill) mpEls.myFill.style.width = `${Math.min(100, Math.round((mp.myScore / mpGoal()) * 100))}%`;
+  if (mpEls.theirFill) mpEls.theirFill.style.width = `${Math.min(100, Math.round((mp.theirScore / mpGoal()) * 100))}%`;
+  if (mpEls.goal) mpEls.goal.textContent = `FIRST TO ${mpGoal()} KILLS · 1 VS 1 · ${mpLoadoutName()}`;
   if (mpEls.meta) {
     const role = mp.role === 'host' ? 'HOST' : 'GUEST';
     let link;
@@ -5862,6 +6162,17 @@ function updateMultiplayer(dt) {
     if (mp.feedT <= 0 && mpEls.feed) mpEls.feed.classList.add('hidden');
   }
   if (mp.linkLost) return;
+  // Respawn after a short wait: a 1v1 is first to N kills (minimum 3), so a death is not the end.
+  if (mp.dead && !mp.wonOpen && mp.respawnT > 0) {
+    mp.respawnT -= dt;
+    if (mp.respawnT <= 0) {
+      mp.dead = false; mp.respawnT = 0;
+      player.downT = 0; player.hp = player.maxHp; player.lastDamage = elapsed;
+      document.body.classList.remove('down');
+      mpOnLocalRespawn();
+      showToast('RESPAWNED · FIGHT ON!', 1400);
+    }
+  }
   mpUpdateRemote(dt);
   mp.lastStateT += dt;
   if (mp.lastStateT >= 0.05) mpSendState();
@@ -5898,7 +6209,7 @@ function mpOnState(msg) {
     r.root.rotation.y = r.yaw;
   }
   if (typeof msg.w === 'number') mpSetRemoteGun(msg.w);
-  if (typeof msg.sc === 'number' && msg.sc !== mp.theirScore) { mp.theirScore = Math.max(0, Math.min(MP_GOAL, msg.sc | 0)); updateMpHud(); }
+  if (typeof msg.sc === 'number' && msg.sc !== mp.theirScore) { mp.theirScore = Math.max(0, Math.min(mpGoal(), msg.sc | 0)); updateMpHud(); }
   if (down && !r.dead) {
     r.dead = true; r.deathT = 0;
     playRemoteAction('Death', 0.1, true);
@@ -5916,7 +6227,7 @@ function mpOnState(msg) {
 function mpSetRemoteGun(idx) {
   const r = mp.remote;
   if (!r || !r.gunHolder) return;
-  const i = Math.max(0, Math.min(WEAPON_DEFS.length - 1, idx | 0));
+  const i = Math.max(0, Math.min(ALL_WEAPON_DEFS.length - 1, idx | 0));
   if (r.gunIdx === i) return;
   r.gunIdx = i;
   while (r.gunHolder.children.length) r.gunHolder.remove(r.gunHolder.children[0]);
@@ -6059,7 +6370,7 @@ function mpFlushShot(def) {
 
 function mpOnShot(msg) {
   if (!mp.active || !mp.remote) return;
-  const def = WEAPON_DEFS.find((d) => d.id === msg.w);
+  const def = ALL_WEAPON_DEFS.find((d) => d.id === msg.w);
   if (!def) return;
   const rays = Array.isArray(msg.rays) ? msg.rays.slice(0, 16) : [];
   const maxR = Math.max(1, +msg.r || def.range || 120);
@@ -6130,16 +6441,17 @@ function mpApplyLocalDamage(dmg, head, def) {
   if (player.hp <= 0) {
     player.hp = 0;
     player.downT = 99999;
+    // First to N kills: a death starts a short respawn wait. The match ends only when a
+    // player reaches the kill goal (the winner sends the 'win' message).
+    mp.dead = true; mp.respawnT = 2.2;
     document.body.classList.add('down');
     releaseTouchControls();
     mouseFire = false; mouseAds = false; touchFire = false; adsTouch = false;
     for (const k of Object.keys(keys)) keys[k] = false;
     if (emoteMenuOpen) closeEmoteMenu(false);
     mpSend({ t: 'hit', head: !!head, kill: true });
-    mpPushFeed(head ? 'YOU WERE KILLED · HEADSHOT' : 'YOU WERE KILLED', true);
+    mpPushFeed(head ? 'YOU WERE KILLED · HEADSHOT · RESPAWNING…' : 'YOU WERE KILLED · RESPAWNING…', true);
     mpSendState();
-    // No respawn in multiplayer: the first death loses the match.
-    if (!mp.wonOpen) mpWin(false);
   } else {
     mpSend({ t: 'hit', head: !!head, kill: false });
   }
@@ -6158,17 +6470,19 @@ function mpOnHitAck(msg) {
     hitMarkerT = 0.3;
     hitMarkerEl.classList.add('kill');
     view.shake = Math.min(1, view.shake + 0.12);
-    mp.myScore = Math.min(MP_GOAL, mp.myScore + 1);
-    mpPushFeed(msg.head ? 'HEADSHOT KILL · +1' : 'KILL · +1', false);
+    mp.myScore = Math.min(mpGoal(), mp.myScore + 1);
+    const need = Math.max(0, mpGoal() - mp.myScore);
+    const tag = msg.head ? 'HEADSHOT KILL' : 'KILL';
+    mpPushFeed(need === 0 ? `${tag} · MATCH WON ${mp.myScore}–${mp.theirScore}` : `${tag} · +1 · ${need} TO WIN`, false);
     mpSendState();
     updateMpHud();
-    if (!mp.wonOpen) mpWin(true);
+    if (!mp.wonOpen && mp.myScore >= mpGoal()) mpWin(true);
   }
 }
 
 function mpOnKnife(msg) {
   if (!mp.active || player.downT > 0 || mp.wonOpen || mp.linkLost) return;
-  const def = WEAPON_DEFS.find((d) => d.id === msg.w);
+  const def = ALL_WEAPON_DEFS.find((d) => d.id === msg.w);
   if (!def) return;
   playKnife();
   const origin = new THREE.Vector3(+msg.o?.[0] || 0, +msg.o?.[1] || 0, +msg.o?.[2] || 0);
@@ -6206,9 +6520,9 @@ function mpWin(iWon) {
 function mpRefreshWinText() {
   const iWon = mp.won === 'me';
   const mapName = (MAP_INFO[currentMapId] || MAP_INFO.compound).name.toUpperCase();
-  if (winKickerEl) winKickerEl.textContent = `MULTIPLAYER 1 VS 1 · ${mapName} · NO RESPAWN`;
+  if (winKickerEl) winKickerEl.textContent = `MULTIPLAYER 1 VS 1 · ${mapName} · FIRST TO ${mpGoal()} KILLS`;
   if (winTitleEl) winTitleEl.textContent = iWon ? 'YOU WIN!' : 'YOU LOSE';
-  if (winSubEl) winSubEl.textContent = iWon ? `You got the first kill. One life each, no respawn. Final score ${mp.myScore} — ${mp.theirScore}.` : `Your rival got the first kill. One life each, no respawn. Final score ${mp.myScore} — ${mp.theirScore}.`;
+  if (winSubEl) winSubEl.textContent = iWon ? `You reached ${mpGoal()} kills first. Final score ${mp.myScore} — ${mp.theirScore}.` : `Your rival reached ${mpGoal()} kills first. Final score ${mp.myScore} — ${mp.theirScore}.`;
   if (winStatL1El) winStatL1El.textContent = 'YOUR KILLS';
   if (winStatL2El) winStatL2El.textContent = 'RIVAL KILLS';
   if (ggWinScoreEl) ggWinScoreEl.textContent = String(mp.myScore);
@@ -6230,6 +6544,16 @@ mpEls.waitCopyBox?.addEventListener('click', () => mpCopyText(mpEls.waitCode.val
 mpEls.waitConnect?.addEventListener('click', () => { if (mp.role === 'host' && mp.method === 'manual') mpManualHostConnect(); else mpManualJoin(); });
 mpEls.retry?.addEventListener('click', () => mpReconnect());
 mpEls.leave?.addEventListener('click', () => mpLeaveToMenu());
+mpEls.lobbyCopy?.addEventListener('click', () => mpCopyText(mp.code, mpEls.lobbyCopy));
+mpEls.lobbyClose?.addEventListener('click', () => { mpCancelRoom(); mpEls.lobbyClose.blur(); });
+mpEls.start?.addEventListener('click', () => { if (mp.role === 'host') mpHostStart(); mpEls.start.blur(); });
+mpEls.killsMinus?.addEventListener('click', () => { mp.settings.kills = Math.max(MP_KILLS_MIN, mp.settings.kills - 1); mpLobbyChanged(); });
+mpEls.killsPlus?.addEventListener('click', () => { mp.settings.kills = Math.min(MP_KILLS_MAX, mp.settings.kills + 1); mpLobbyChanged(); });
+mpEls.lowGrav?.addEventListener('change', () => { mp.settings.lowGravity = !!mpEls.lowGrav.checked; mpLobbyChanged(); });
+mpEls.infAmmo?.addEventListener('change', () => { mp.settings.infiniteAmmo = !!mpEls.infAmmo.checked; mpLobbyChanged(); });
+mpEls.fastMove?.addEventListener('change', () => { mp.settings.fastMove = !!mpEls.fastMove.checked; mpLobbyChanged(); });
+mpEls.noHud?.addEventListener('change', () => { mp.settings.noHud = !!mpEls.noHud.checked; mpLobbyChanged(); });
+mpEls.loadout?.addEventListener('change', () => { mp.settings.loadout = mpEls.loadout.value; mpLobbyChanged(); });
 
 function openMapMenu() {
   if (!started || settingsOpen || uiEditMode) return;
@@ -8110,7 +8434,7 @@ window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
 
-window.addEventListener('blur', () => {
+function dropAllHeldInput() {
   for (const k of Object.keys(keys)) keys[k] = false;
   drag = null;
   dragRight = null;
@@ -8118,7 +8442,12 @@ window.addEventListener('blur', () => {
   mouseAds = false;
   touchFire = false;
   adsTouch = false;
-});
+  // A touch drag can lose its pointerup when the tab or app loses focus: release the touch
+  // stick and look drag too, so the camera never stays stuck or ignores the next touch.
+  releaseTouchControls();
+}
+window.addEventListener('blur', dropAllHeldInput);
+document.addEventListener('visibilitychange', () => { if (document.hidden) dropAllHeldInput(); });
 
 // Active input detection: touch, mouse or keyboard, and controller (in pollGamepad).
 window.addEventListener('pointerdown', (e) => {
@@ -8147,22 +8476,35 @@ function requestLock() {
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   document.body.classList.toggle('locked', locked);
-  if (!locked) {
+  if (locked) {
+    // The browser can send one large cursor-warp movement right after locking.
+    lockGuardAt = performance.now();
+    drag = null;
+    dragRight = null;
+  } else {
     mouseFire = false;
     mouseAds = false;
+    drag = null;
     dragRight = null;
   }
 });
 
+// Smooth ADS look-speed blend: the turn speed changes with the zoom, with no sudden step.
+function adsLookFactor() {
+  const ads = THREE.MathUtils.clamp(weapon.ads || 0, 0, 1);
+  if (ads <= 0.001) return 1;
+  let target;
+  if (view.first && weapon.def.scope) target = Math.max(0.24, camera.fov / Math.max(1, settings.fov)) * 0.9;
+  else if (view.first) target = 0.72;
+  else target = 0.62;
+  const k = ads * ads * (3 - 2 * ads);
+  return 1 + (target - 1) * k;
+}
+
 function applyLook(dx, dy, sens = 1) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
   if (settings.invertY) dy = -dy;
-  let adsSens = 1;
-  if (weapon.ads > 0.5) {
-    if (view.first && weapon.def.scope) adsSens = Math.max(0.24, camera.fov / Math.max(1, settings.fov)) * 0.9;
-    else if (view.first) adsSens = 0.72;
-    else adsSens = 0.62;
-  }
-  const s = sens * adsSens;
+  const s = sens * adsLookFactor();
   cam.yaw -= dx * 0.0025 * s;
   if (view.first) {
     view.fpPitch = THREE.MathUtils.clamp(view.fpPitch - dy * 0.0021 * s, FP_MIN_PITCH, FP_MAX_PITCH);
@@ -8259,7 +8601,11 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   if (document.pointerLockElement === canvas) {
-    applyLook(e.movementX, e.movementY, settings.mouseSens);
+    // Drop the cursor-warp jump right after the lock engages, and guard against spikes.
+    if (performance.now() - lockGuardAt < 90) return;
+    const mx = THREE.MathUtils.clamp(e.movementX || 0, -260, 260);
+    const my = THREE.MathUtils.clamp(e.movementY || 0, -260, 260);
+    applyLook(mx, my, settings.mouseSens);
     return;
   }
   if (drag && e.pointerId === drag.id) {
@@ -8268,7 +8614,8 @@ window.addEventListener('pointermove', (e) => {
     drag.x = e.clientX;
     drag.y = e.clientY;
     drag.moved += Math.abs(dx) + Math.abs(dy);
-    applyLook(dx, dy, 1.7 * settings.mouseSens);
+    // Same turn speed as pointer lock, so switching between drag and lock feels the same.
+    applyLook(dx, dy, settings.mouseSens);
   }
 });
 
@@ -8343,7 +8690,7 @@ window.addEventListener('mousemove', (e) => {
   const dy = e.clientY - dragRight.y;
   dragRight.x = e.clientX;
   dragRight.y = e.clientY;
-  if (e.buttons & 2) applyLook(dx, dy, 1.7 * settings.mouseSens);
+  if (e.buttons & 2) applyLook(dx, dy, settings.mouseSens);
 });
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) mouseFire = false;
@@ -8558,9 +8905,12 @@ for (const c of mapCards) {
     const id = isMapId(c.dataset.map) ? c.dataset.map : 'compound';
     if (gameMode === 'multiplayer') {
       // Multiplayer: pick a map and stay on the room panel; Gun Game Arena is single-player only.
+      // The host can change the map while waiting in the room; the guest sees the new map live.
       selectedMapId = id === 'gungame' || id === 'battlefield' ? 'compound' : id;
       loadMap(selectedMapId);
       updateMapUi();
+      mpSendLobby();
+      updateMpLobbyUi();
       c.blur();
       return;
     }
@@ -8702,9 +9052,8 @@ let fpsFrames = 0;
 let stepDustT = 0;
 
 function updatePlayer(dt, moving, sprinting, firingHeld) {
-  const sandboxRules = isSandboxMap() && !isMultiplayer();
-  const lowG = sandboxRules && sandbox.lowGravity;
-  const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * (sandboxRules ? sandbox.speed / 100 : 1);
+  const lowG = lowGravityOn();
+  const speedTarget = (sprinting ? SPRINT_SPEED : WALK_SPEED) * speedRuleMul();
   const accel = player.grounded ? 13 : 6.5;
   player.vel.x = THREE.MathUtils.damp(player.vel.x, tmpWish.x * speedTarget, accel, dt);
   player.vel.z = THREE.MathUtils.damp(player.vel.z, tmpWish.z * speedTarget, accel, dt);
@@ -8850,8 +9199,15 @@ function updateCamera(dt, sprinting) {
     const viewYaw = cam.yaw + dbgOrbit;
     const rx = Math.cos(viewYaw);
     const rz = -Math.sin(viewYaw);
-    desiredTarget.set(player.pos.x + rx * shoulder + Math.sin(viewYaw) * ads * 0.22, player.pos.y + 1.42 - ads * 0.04, player.pos.z + rz * shoulder + Math.cos(viewYaw) * ads * 0.22);
-    cam.target.lerp(desiredTarget, 1 - Math.exp(-11 * dt));
+    // Smooth only the follow point (player movement). The yaw-dependent shoulder and ADS
+    // offsets are added fresh each frame, so turning the camera is 1:1 and never lags behind.
+    desiredTarget.set(player.pos.x, player.pos.y + 1.42, player.pos.z);
+    cam.anchor.lerp(desiredTarget, 1 - Math.exp(-16 * dt));
+    cam.target.set(
+      cam.anchor.x + rx * shoulder + Math.sin(viewYaw) * ads * 0.22,
+      cam.anchor.y - ads * 0.04,
+      cam.anchor.z + rz * shoulder + Math.cos(viewYaw) * ads * 0.22
+    );
     const cp = Math.cos(cam.pitch);
     const sp = Math.sin(cam.pitch);
     camDir.set(Math.sin(viewYaw) * cp, sp, Math.cos(viewYaw) * cp);
@@ -8859,13 +9215,16 @@ function updateCamera(dt, sprinting) {
     let wantDist = dist;
     if (collisionMeshes.length) {
       raycaster.set(cam.target, camDir);
-      raycaster.near = 0.05;
+      raycaster.near = 0.25;
       raycaster.far = dist + 0.3;
       const hits = raycaster.intersectObjects(collisionMeshes, false);
       if (hits.length) wantDist = Math.max(0.55, hits[0].distance - 0.28);
     }
-    // Snap in at once when blocked, ease back out when clear.
-    cam.arm = wantDist < cam.arm ? wantDist : THREE.MathUtils.damp(cam.arm, wantDist, 5, dt);
+    // Ease the boom in both directions: a fast ease in keeps the view clear of walls without a
+    // one-frame jump, and a slower ease out when the wall is gone. A small step limit stops
+    // single-frame ray hits from popping the camera while turning past cover.
+    const armNext = THREE.MathUtils.damp(cam.arm, wantDist, wantDist < cam.arm ? 26 : 7, dt);
+    cam.arm = THREE.MathUtils.clamp(armNext, cam.arm - 0.9, cam.arm + 0.9);
     const armDist = Math.min(dist, cam.arm);
     camera.position.set(
       cam.target.x + camDir.x * armDist,
@@ -8970,7 +9329,7 @@ function updateHud(dt, moving, sprinting) {
     } else if (gameMode === 'battlefield') {
       txt = `BATTLEFIELD · BLUE ${bf.blue} — ${bf.red} RED · FIRST TO ${BF_GOAL}`;
     } else if (gameMode === 'multiplayer') {
-      txt = `MULTIPLAYER 1 VS 1 · YOU ${mp.myScore} — ${mp.theirScore} RIVAL · ONE LIFE · FIRST KILL WINS`;
+      txt = `MULTIPLAYER 1 VS 1 · YOU ${mp.myScore} — ${mp.theirScore} RIVAL · FIRST TO ${mpGoal()} KILLS`;
     } else if (isZombieMode()) {
       const alive = enemies.filter((e) => e.zombie && !e.dead).length;
       if (gameMode === 'endless') {
@@ -9009,6 +9368,7 @@ function updateHud(dt, moving, sprinting) {
     const iconSrc = def.icon || '';
     if (iconSrc) {
       if (weaponIconEl.getAttribute('src') !== iconSrc) weaponIconEl.src = iconSrc;
+      weaponIconEl.onerror = () => { if (def.iconFallback && weaponIconEl.getAttribute('src') !== def.iconFallback) weaponIconEl.src = def.iconFallback; };
       if (weaponIconEl.style.visibility) weaponIconEl.style.visibility = '';
     } else if (weaponIconEl.style.visibility !== 'hidden') weaponIconEl.style.visibility = 'hidden';
   }
@@ -9042,7 +9402,8 @@ function updateHud(dt, moving, sprinting) {
   hitsEl.textContent = `HITS ${hits}`;
   if (btnInspect) btnInspect.classList.toggle('active', weapon.inspectT > 0);
   weaponPanel.classList.toggle('holstered', !weapon.drawn);
-  const activeSlot = gameMode === 'battlefield' ? bf.carried.indexOf(weapon.index) : weapon.index;
+  let activeSlot = gameMode === 'battlefield' ? bf.carried.indexOf(weapon.index) : weapon.index;
+  if (isMultiplayer() && mp.settings.loadout === 'pistols' && weapon.index >= 7 && weapon.index <= 12) activeSlot = weapon.index - 7;
   for (let i = 0; i < weaponSlotButtons.length; i++) {
     weaponSlotButtons[i].classList.toggle('active', i === activeSlot);
   }
@@ -9127,14 +9488,10 @@ function renderFrame(dt) {
     padStrafe = left[0];
     padFwd = -left[1];
     if (right[0] || right[1]) {
-      cam.yaw -= right[0] * PAD_LOOK_YAW * dt;
-      if (view.first) {
-        view.fpPitch = THREE.MathUtils.clamp(view.fpPitch - right[1] * PAD_LOOK_PITCH * dt, FP_MIN_PITCH, FP_MAX_PITCH);
-      } else {
-        cam.pitch = THREE.MathUtils.clamp(cam.pitch + right[1] * PAD_LOOK_PITCH * dt, CAM_MIN_PITCH, CAM_MAX_PITCH);
-      }
-      lookDelta.x += right[0] * 900 * dt;
-      lookDelta.y += right[1] * 900 * dt;
+      // The right stick uses the same look path as mouse and touch: sensitivity, invert Y,
+      // smooth ADS slowdown and the viewmodel sway all match. A light expo curve gives fine aim.
+      const expo = (v) => v * (0.65 + 0.35 * v * v);
+      applyLook(expo(right[0]) * (PAD_LOOK_YAW / 0.0025) * dt, expo(right[1]) * (PAD_LOOK_PITCH / 0.0021) * dt, settings.mouseSens);
     }
   }
 
@@ -9200,6 +9557,7 @@ let lastTime = performance.now();
 let perfAcc = 0;
 let perfFrames = 0;
 let perfStage = 0;
+let perfSlow = 0;
 
 function loop(now) {
   requestAnimationFrame(loop);
@@ -9214,7 +9572,12 @@ function loop(now) {
       const fps = perfFrames / perfAcc;
       perfAcc = 0;
       perfFrames = 0;
-      if (fps < 26) {
+      // Only lower the graphics step after two slow windows in a row, so one short dip
+      // (for example while turning the camera fast) does not cause a visible quality pop.
+      if (fps < 24) perfSlow += 1;
+      else if (fps > 32) perfSlow = 0;
+      if (fps < 24 && perfSlow >= 2) {
+        perfSlow = 0;
         if (perfStage === 0 && gtaoPass) {
           perfStage = 1;
           gtaoPass.enabled = false;
@@ -9783,6 +10146,8 @@ window.__nightfall = {
     const r = mp.remote;
     return {
       mode: gameMode, role: mp.role, method: mp.method, code: mp.code, active: mp.active, linked: mp.linked, linkLost: mp.linkLost,
+      lobby: mp.lobby, guestJoined: mp.guestJoined, settings: { ...mp.settings }, goal: mpGoal(), dead: mp.dead, respawnT: +mp.respawnT.toFixed(2),
+      lobbyUi: { visible: !!(mpEls.lobby && !mpEls.lobby.classList.contains('hidden')), code: mpEls.lobbyCode ? mpEls.lobbyCode.textContent : '', guest: mpEls.lobbyGuest ? mpEls.lobbyGuest.textContent : '', joinedClass: !!(mpEls.lobbyGuest && mpEls.lobbyGuest.classList.contains('joined')), startDisabled: mpEls.start ? mpEls.start.disabled : null, startText: mpEls.start ? mpEls.start.textContent : '', map: mpEls.lobbyMap ? mpEls.lobbyMap.textContent : '', killsVal: mpEls.killsVal ? mpEls.killsVal.textContent : '', waitInfo: mpEls.waitInfo && !mpEls.waitInfo.classList.contains('hidden') ? mpEls.waitInfo.textContent : '' },
       myScore: mp.myScore, theirScore: mp.theirScore, won: mp.won, wonOpen: mp.wonOpen, rematchAsked: mp.rematchAsked, rematchGot: mp.rematchGot,
       rtt: mp.rtt, myChar: mp.myChar, theirChar: mp.theirChar, map: currentMapId,
       spawns: mp.spawns ? { host: mp.spawns.host, guest: mp.spawns.guest } : null,
@@ -9795,6 +10160,10 @@ window.__nightfall = {
     };
   },
   mpCreate() { mpCreateRoom(); },
+  mpHostSettings(patch = {}) { if (mp.role !== 'host') return null; mp.settings = mpSanitizeSettings({ ...mp.settings, ...patch }); mpLobbyChanged(); return { ...mp.settings }; },
+  mpStart() { mpHostStart(); return mp.active; },
+  refreshWeaponSlots() { refreshWeaponSlotLabels(); return weaponSlotButtons.map((b) => ({ title: b.title, name: b.querySelector('.wslot-name')?.textContent, icon: b.querySelector('.wslot-icon')?.getAttribute('src'), active: b.classList.contains('active'), locked: b.classList.contains('locked') })); },
+  tunnelCheck(x, z) { return { free: isFreeAt(x, z, 0.35, 0), top: topAt(x, z), ground: groundHeight(x, z), blocked: blocked[cellIndex(x, -z)] }; },
   mpJoin(code) { if (mpEls.codeInput) mpEls.codeInput.value = normalizeCode(code); mpJoinRoom(); },
   mpManualHost() { return mpManualStart(); },
   mpManualGuest(code) { if (mpEls.manualInput) mpEls.manualInput.value = code; return mpManualJoin(); },
@@ -9831,6 +10200,7 @@ window.__nightfall = {
 /* ------------------------------------------------------------------ */
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
+refreshWeaponSlotLabels();
 setupPost();
 applySettings();
 setInputMode(isTouchDevice ? 'touch' : 'kbm');
