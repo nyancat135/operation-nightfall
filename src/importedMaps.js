@@ -140,7 +140,7 @@ function buildCollisionMesh(id, grid) {
   floor.translate(x0 + fw / 2, -0.1, -(y0 + fd / 2));
   geos.push(floor);
   const merged = mergeGeometries(geos, false);
-  const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
   mesh.name = `${id}_collision`;
   mesh.frustumCulled = false;
   return mesh;

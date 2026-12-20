@@ -302,7 +302,7 @@ function makeKit(mats, opts = {}) {
       groundGeo.rotateX(-Math.PI / 2);
     }
     colGeos.push(groundGeo);
-    const collisionMesh = new THREE.Mesh(mergeGeometries(colGeos, false), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    const collisionMesh = new THREE.Mesh(mergeGeometries(colGeos, false), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
     collisionMesh.name = `${meta.id}_collision`;
     collisionMesh.frustumCulled = false;
     group.add(collisionMesh);

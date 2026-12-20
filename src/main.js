@@ -781,7 +781,7 @@ function isFreeAt(x, z, r, y = 0) {
   const pts = [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [d, d], [-d, d], [d, -d], [-d, -d]];
   for (let i = 0; i < pts.length; i++) {
     const idx = cellIndex(x + pts[i][0], by + pts[i][1]);
-    if (idx < 0 || topH[idx] > limit) return false;
+    if (idx < 0 || blocked[idx] || topH[idx] > limit) return false;
   }
   return true;
 }
@@ -931,6 +931,10 @@ function setupGrid(data) {
     for (let i = 0; i < data.top.length; i++) topH[i] = data.top[i] * 0.01;
   } else {
     for (let i = 0; i < topH.length; i++) topH[i] = blocked[i] ? 3.0 : 0;
+  }
+  // A blocked cell is solid even when its top height is 0 (imported maps use this for void cells).
+  for (let i = 0; i < topH.length; i++) {
+    if (blocked[i] && topH[i] <= 0.3) topH[i] = Math.max(topH[i], 3.0);
   }
   applyBorderWalls();
   spawn.x = data.spawn[0];
@@ -1165,6 +1169,11 @@ function setupCollision(gltf) {
   collisionRoot.traverse((obj) => {
     if (obj.isMesh) {
       obj.frustumCulled = false;
+      // Raycasts from either side of a wall must hit: collision boxes are invisible and double-sided.
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m && m.side !== THREE.DoubleSide) { m.side = THREE.DoubleSide; m.needsUpdate = true; }
+      }
       collisionMeshes.push(obj);
     }
   });
@@ -3318,13 +3327,51 @@ function mapInfo(id) {
 /* Sector 7 tunnel: the Central Station vault hall is walkable          */
 /* ------------------------------------------------------------------ */
 let compoundStationCol = null;
+let compoundGateVisual = null;
+let compoundGateCol = null;
+// Closed gate at the Sector 7 south entrance so the map edge is solid from both sides.
+function compoundSouthGate() {
+  if (!compoundGateVisual) {
+    const g = new THREE.Group();
+    g.name = 'compound_south_gate';
+    const mat = new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.55, metalness: 0.65 });
+    const parts = [];
+    const gz = 24.12;
+    for (let x = -4.2; x <= 4.21; x += 0.6) parts.push([x, 1.85, gz, 0.1, 3.6, 0.1]);
+    for (const y of [0.3, 1.85, 3.45]) parts.push([0, y, gz, 8.6, 0.14, 0.14]);
+    for (const x of [-4.25, 4.25]) parts.push([x, 2.0, gz, 0.22, 4.0, 0.22]);
+    for (const [x, y, z, w, h, d] of parts) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    g.updateMatrixWorld(true);
+    compoundGateVisual = g;
+  }
+  return compoundGateVisual;
+}
+function compoundSouthGateCollision() {
+  if (compoundGateCol) return compoundGateCol;
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(8.8, 4.0, 0.3),
+    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide })
+  );
+  m.position.set(0, 2.0, 24.12);
+  m.name = 'compound_south_gate_collision';
+  m.frustumCulled = false;
+  m.updateMatrixWorld(true);
+  compoundGateCol = m;
+  return m;
+}
 // Collision boxes for the Central Station that match the visible vault: open front arch,
 // open hall floor, stepped vault ceiling, side walls, closed back grille and the upper tower.
 function compoundStationCollision() {
   if (compoundStationCol) return compoundStationCol;
   const g = new THREE.Group();
   g.name = 'compound_station_collision';
-  const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
   const addBox = (x0, x1, y0, y1, z0, z1) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
@@ -3602,6 +3649,10 @@ function loadMap(id) {
     applyMapAtmosphere(COMPOUND_ATMOSPHERE);
     setupGrid(a.gridData);
     openCompoundTunnel();
+    addGridBlock(0, 24.25, 8.25, 0.25, 4.0);
+    const southGate = compoundSouthGate();
+    if (southGate.parent !== mapRoot) mapRoot.add(southGate);
+    collisionMeshes.push(compoundSouthGateCollision());
     setupTargets();
     setupRange();
     if (isZombieMode()) {

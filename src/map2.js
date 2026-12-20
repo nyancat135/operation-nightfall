@@ -120,6 +120,10 @@ export function buildOutpost() {
   solid('adobe', -26, 0, 0.7, 52.6, wallH);
   solid('adobe', -15, 26, 22.6, 0.7, wallH);
   solid('adobe', 15, 26, 22.6, 0.7, wallH);
+  // Closed gate across the south entrance: solid collision from both sides.
+  solids.push({ x: 0, z: 26, w: 8.0, d: 0.5, top: wallH, base: 0 });
+  for (let gx = -3.3; gx <= 3.31; gx += 0.55) box('metalDark', gx, 1.55, 26, 0.12, 2.9, 0.12);
+  for (const gy of [0.45, 1.55, 2.65]) box('metalDark', 0, gy, 26, 8.0, 0.14, 0.16);
   // Gate towers
   for (const sx of [-1, 1]) {
     solid('adobeLight', sx * 5.2, 26, 2.6, 2.6, 5.6);
@@ -508,7 +512,7 @@ export function buildOutpost() {
   groundGeo.rotateX(-Math.PI / 2);
   colGeos.push(groundGeo);
   const colMerged = mergeGeometries(colGeos, false);
-  const collisionMesh = new THREE.Mesh(colMerged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  const collisionMesh = new THREE.Mesh(colMerged, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
   collisionMesh.name = 'outpost_collision';
   collisionMesh.frustumCulled = false;
   group.add(collisionMesh);
