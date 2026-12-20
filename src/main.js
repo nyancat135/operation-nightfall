@@ -35,6 +35,7 @@ const ASSETS = {
   charWoman: `${BASE}assets/chars/soldier_f.glb`,
   charMiku: `${BASE}assets/chars/miku.glb`,
   charChunli: `${BASE}assets/chars/chunli.glb`,
+  charMilitary: `${BASE}assets/chars/military_man.glb`,
   charEnemy: `${BASE}assets/chars/enemy_soldier.glb`,
   zombies: [
     `${BASE}assets/chars/zombie_a.glb`,
@@ -51,7 +52,7 @@ const ASSETS = {
 const CHAR_KEY = 'nightfall_character_v1';
 const MIKU_COOKIE = 'nightfall_miku';
 const MIKU_PROMO_CODE = 'miku4';
-const GAME_CHARS = ['man', 'woman', 'chunli', 'miku'];
+const GAME_CHARS = ['man', 'woman', 'chunli', 'military', 'miku'];
 // Secret character unlock lives in a browser cookie only (one year, path /).
 function readMikuCookie() {
   try {
@@ -61,7 +62,7 @@ function readMikuCookie() {
 function writeMikuCookie() {
   document.cookie = `${MIKU_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
 }
-function parseCharId(v) { return v === 'woman' ? 'woman' : v === 'chunli' ? 'chunli' : v === 'miku' ? 'miku' : 'man'; }
+function parseCharId(v) { return v === 'woman' ? 'woman' : v === 'chunli' ? 'chunli' : v === 'military' ? 'military' : v === 'miku' ? 'miku' : 'man'; }
 // Miku's guns (all of them) get their own skin and sound set; other characters and guns keep the normal ones.
 function isMikuGun(def) { return charChoice === 'miku' && !!def && def.type === 'gun'; }
 function mikuGunSound(def) { return `${def.sound}_miku`; }
@@ -71,6 +72,7 @@ const HAND_LOOKS = {
   woman: { skin: '#e8c6a8', skinShade: '#c49f80', sleeve: '#2a2a2c', forearm: '#e8c6a8', cuff: '#1e1e20' },
   miku: { skin: '#f3d2be', skinShade: '#cfa98f', sleeve: '#8d939a', forearm: '#f3d2be', cuff: '#35c3ba' },
   chunli: { skin: '#e8bd99', skinShade: '#bd8f6f', sleeve: '#23438c', forearm: '#e8bd99', cuff: '#17181c' },
+  military: { skin: '#c18a74', skinShade: '#937062', sleeve: '#5a5844', forearm: '#5a5844', cuff: '#39362d' },
 };
 const ZOMBIE_SCALE = 1.15;
 // Three monster types for the zombie modes. Big yellow hits twice as hard and is slow;
@@ -588,7 +590,7 @@ let map1CollisionMeshes = [];
 let map2Assets = null;
 const extraMapAssets = new Map();
 // Character models: male soldier, female soldier, Chun-Li, secret Miku (fan character), the Forest soldier bots and three zombie variants.
-const charGltfs = { man: null, woman: null, chunli: null, miku: null, enemy: null, zombies: [] };
+const charGltfs = { man: null, woman: null, chunli: null, military: null, miku: null, enemy: null, zombies: [] };
 let mikuUnlocked = readMikuCookie();
 let charChoice = 'man';
 let zombieModelSerial = 0;
@@ -597,7 +599,7 @@ let gunLocalMatrix = null;
 const gunLocalCache = new Map();
 try {
   const storedChar = localStorage.getItem(CHAR_KEY);
-  if (storedChar === 'man' || storedChar === 'woman' || storedChar === 'chunli') charChoice = storedChar;
+  if (storedChar === 'man' || storedChar === 'woman' || storedChar === 'chunli' || storedChar === 'military') charChoice = storedChar;
   else if (storedChar === 'miku' && mikuUnlocked) charChoice = 'miku';
 } catch { /* storage is optional */ }
 let rangeRoot = null;
@@ -1054,11 +1056,12 @@ function loadAll() {
 
   Promise.all([
     loadGltf(ASSETS.map, 'map'),
-    charLoad(ASSETS.charMan, 0.2),
-    charLoad(ASSETS.charWoman, 0.2),
-    charLoad(ASSETS.charMiku, 0.15),
-    charLoad(ASSETS.charChunli, 0.2),
-    charLoad(ASSETS.charEnemy, 0.2),
+    charLoad(ASSETS.charMan, 0.16),
+    charLoad(ASSETS.charWoman, 0.16),
+    charLoad(ASSETS.charMiku, 0.13),
+    charLoad(ASSETS.charChunli, 0.16),
+    charLoad(ASSETS.charMilitary, 0.18),
+    charLoad(ASSETS.charEnemy, 0.16),
     ...ASSETS.zombies.map((u) => charLoad(u, 0.05 / ASSETS.zombies.length)),
     loadGltf(ASSETS.collision, 'collision'),
     gridPromise,
@@ -1068,7 +1071,7 @@ function loadAll() {
     loadGltf(ASSETS.mapIndustrial, 'imported'),
     loadGltf(ASSETS.mapTdm, 'imported'),
   ])
-    .then(([mapGltf, manGltf, womanGltf, mikuGltf, chunliGltf, enemyGltf, ...rest]) => {
+    .then(([mapGltf, manGltf, womanGltf, mikuGltf, chunliGltf, militaryGltf, enemyGltf, ...rest]) => {
       const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
       // gunsPromise resolves undefined, so keep its slot before the weapon pack and map glTFs.
       const [collisionGltf, gridData, , wpGltf, resoGltf, indGltf, tdmGltf] = rest.slice(ASSETS.zombies.length);
@@ -1079,6 +1082,7 @@ function loadAll() {
       womanGltf.variant = 'soldier_f';
       mikuGltf.variant = 'miku';
       chunliGltf.variant = 'chunli';
+      militaryGltf.variant = 'military_man';
       enemyGltf.variant = 'enemy_soldier';
       const zNames = ['zombie_basic', 'zombie_chubby', 'zombie_arm'];
       zombieGltfs.forEach((g, i) => { g.variant = zNames[i] || `zombie_${i}`; });
@@ -1086,6 +1090,7 @@ function loadAll() {
       charGltfs.woman = womanGltf;
       charGltfs.miku = mikuGltf;
       charGltfs.chunli = chunliGltf;
+      charGltfs.military = militaryGltf;
       charGltfs.enemy = enemyGltf;
       charGltfs.zombies = zombieGltfs;
       map1Assets = { mapGltf, collisionGltf, gridData };
@@ -1243,7 +1248,7 @@ function updateMikuGunSkin() {
 // Show the chosen character (man, woman or unlocked Miku) as the third-person player body.
 function applyPlayerModel(gender) {
   if (!playerRoot) return;
-  const g = gender === 'woman' ? 'woman' : gender === 'chunli' && charGltfs.chunli ? 'chunli' : gender === 'miku' && mikuUnlocked && charGltfs.miku ? 'miku' : 'man';
+  const g = gender === 'woman' ? 'woman' : gender === 'chunli' && charGltfs.chunli ? 'chunli' : gender === 'military' && charGltfs.military ? 'military' : gender === 'miku' && mikuUnlocked && charGltfs.miku ? 'miku' : 'man';
   const gltf = charGltfs[g] || charGltfs.man;
   if (!gltf) return;
   if (emote) { emote = null; updateEmoteButtons(); }
@@ -1302,7 +1307,7 @@ function setCharacter(gender, save = true) {
   if (g === 'miku' && (!mikuUnlocked || !charGltfs.miku)) g = charChoice === 'miku' ? 'man' : charChoice;
   charChoice = g;
   if (save) { try { localStorage.setItem(CHAR_KEY, g); } catch { /* storage is optional */ } }
-  if (charGltfs.man && charGltfs.woman && (g !== 'miku' || charGltfs.miku) && (g !== 'chunli' || charGltfs.chunli)) applyPlayerModel(g);
+  if (charGltfs.man && charGltfs.woman && (g !== 'miku' || charGltfs.miku) && (g !== 'chunli' || charGltfs.chunli) && (g !== 'military' || charGltfs.military)) applyPlayerModel(g);
   updateCharUi();
   window.__nightfall.character = g;
   return g;
@@ -1338,6 +1343,7 @@ function renderCharPreviews() {
   const lin2srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
   const previewChars = ['man', 'woman'];
   if (charGltfs.chunli) previewChars.push('chunli');
+  if (charGltfs.military) previewChars.push('military');
   if (charGltfs.miku) previewChars.push('miku');
   for (const g of previewChars) {
     const gltf = charGltfs[g];
@@ -6463,6 +6469,8 @@ function updateCharUi() {
     ? 'Selected: Hatsune Miku (fan character). Your choice is saved on this device. In third person she is your body; armed enemies and bots use the Forest soldier model.'
     : charChoice === 'chunli'
       ? 'Selected: Chun-Li. Your choice is saved on this device. In third person she is your body; armed enemies and bots use the Forest soldier model.'
+      : charChoice === 'military'
+        ? 'Selected: Military Man. Your choice is saved on this device. In third person he is your body; armed enemies and bots use the Forest soldier model.'
       : charChoice === 'woman'
         ? 'Selected: woman soldier. Your choice is saved on this device. In third person she is your body; armed enemies and bots use the Forest soldier model.'
         : 'Selected: man soldier. Your choice is saved on this device. In third person he is your body; armed enemies and bots use the Forest soldier model.';

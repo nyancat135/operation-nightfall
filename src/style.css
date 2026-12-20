@@ -2123,7 +2123,7 @@ body.gungame .wp-icon { display: none; }
 }
 .char-card.active .char-badge { opacity: 1; }
 .char-note { max-width: 700px; margin: 0 0 14px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
-.char-card-miku { grid-column: 1 / -1; flex-direction: row; align-items: stretch; cursor: default; }
+.char-card-miku { grid-column: span 2; flex-direction: row; align-items: stretch; cursor: default; }
 .char-card-miku .char-shot-wrap {
   position: relative; flex: 0 0 210px; width: 210px; height: auto; min-height: 210px;
   border-bottom: 0; border-right: 1px solid rgba(255, 214, 166, 0.14);
@@ -2166,7 +2166,7 @@ body.gungame .wp-icon { display: none; }
 @media (max-width: 560px) {
   .char-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .char-shot-wrap { height: 170px; }
-  .char-card-miku { flex-direction: column; }
+  .char-card-miku { grid-column: 1 / -1; flex-direction: column; }
   .char-card-miku .char-shot-wrap {
     flex: 0 0 auto; width: 100%; height: 170px; min-height: 0;
     border-right: 0; border-bottom: 1px solid rgba(255, 214, 166, 0.14);
