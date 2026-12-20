@@ -116,6 +116,18 @@ for (const def of ALL_WEAPON_DEFS) {
 const wpModels = new Map();   // wpModel name -> { template: Group, info }
 const WP_TOP_Y = 0.055;
 
+// Handgun grips for the weapon pack models, measured from the model vertices (gun space).
+// The pack handguns are real size, so each handgun def gets its own hand offsets: the right
+// palm sits on the grip and the left palm wraps over it on the left side, a little lower
+// and forward. Longer guns keep the hand offsets from their category definitions.
+const WP_HANDGUN_GRIP = {
+  ThirdPersonM9: { right: [0.0, -0.047, 0.080], left: [-0.018, -0.061, 0.066] },
+  ThirdPersonG18: { right: [0.0, -0.068, 0.070], left: [-0.018, -0.082, 0.056] },
+  ThirdPersonM1917: { right: [0.0, -0.070, 0.102], left: [-0.018, -0.084, 0.088] },
+  ThirdPersonDesertEagle: { right: [0.0, -0.080, 0.102], left: [-0.018, -0.094, 0.088] },
+  ThirdPersonM1873: { right: [0.0, -0.072, 0.182], left: [-0.018, -0.086, 0.168] },
+};
+
 function prepareWpModel(name, scene) {
   if (wpModels.has(name)) return wpModels.get(name);
   const src = scene.getObjectByName(name);
@@ -187,6 +199,14 @@ export function setupWeaponPackGltf(gltf) {
     if (!rec) continue;
     def.sightY = rec.info.topY;
     def.adsPos = [0, -(rec.info.topY * (def.viewScale || 1)), def.adsPos[2]];
+    if (def.cat === 'pistol' || def.cat === 'revolver') {
+      const grip = WP_HANDGUN_GRIP[def.wpModel];
+      if (grip) {
+        def.handgun = true;
+        def.rightHand = grip.right.slice();
+        def.leftHand = grip.left.slice();
+      }
+    }
   }
 }
 
@@ -371,11 +391,10 @@ export function buildWeaponModel(def) {
   return group;
 }
 
-/* Miku-only gun skin, used on every gun: teal furniture, teal-tinted lens, dark grey/black
-   metal and small light grey/white accents. Materials are cloned per part key and swapped on
-   the player's gun models only, so other characters, bots and gun pickups keep the normal look.
-   Every gun also gets a white band sized from the front cross-section of its own model
-   (the AK-47 keeps its two known bands: handguard band and stock stripe). */
+/* Miku-only gun skin, used on every gun: teal furniture, teal-tinted lens and dark grey/black
+   metal. Materials are cloned per part key and swapped on the player's gun models only, so
+   other characters, bots and gun pickups keep the normal look. Guns have no white accent
+   bands or boxes (removed in v34). */
 const MIKU_GUN_MATS = {
   wood: { color: 0x2fc4ba, metalness: 0.32, roughness: 0.42, emissive: 0x0a3331, emissiveIntensity: 0.35, name: 'MikuGunTeal' },
   woodDark: { color: 0x1a8284, metalness: 0.35, roughness: 0.45, emissive: 0x062220, emissiveIntensity: 0.3, name: 'MikuGunTealDark' },
@@ -388,7 +407,6 @@ const MIKU_GUN_MATS = {
   lensBlue: { color: 0x0d4744, metalness: 0.3, roughness: 0.2, emissive: 0x1f9f96, emissiveIntensity: 0.55, name: 'MikuGunLens' },
 };
 const mikuGunMatCache = new Map();
-let mikuGunWhiteMat = null;
 
 function getMikuGunMat(key, baseMat) {
   const spec = MIKU_GUN_MATS[key];
@@ -408,83 +426,6 @@ function getMikuGunMat(key, baseMat) {
   return mat;
 }
 
-function getMikuGunWhiteMat() {
-  if (!mikuGunWhiteMat) {
-    mikuGunWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xe8f1f0, metalness: 0.72, roughness: 0.28, emissive: 0x223b3a, emissiveIntensity: 0.35,
-      envMapIntensity: 1.2, name: 'MikuGunWhite',
-    });
-  }
-  return mikuGunWhiteMat;
-}
-
-// One white accent band per pack model, measured from the vertices in a thin slice near the front.
-const mikuAccentSpecs = new Map();
-function getMikuAccentSpec(modelName) {
-  if (mikuAccentSpecs.has(modelName)) return mikuAccentSpecs.get(modelName);
-  const info = PACK_MODELS[modelName];
-  const parts = packParts.get(modelName) || [];
-  let spec = [];
-  if (info) {
-    const len = info.len || ((info.maxZ || 0.5) - (info.minZ || -0.5)) || 0.5;
-    const z = (typeof info.muzzleZ === 'number' ? info.muzzleZ : (info.minZ || -0.5)) + THREE.MathUtils.clamp(len * 0.32, 0.09, 0.22);
-    const depth = THREE.MathUtils.clamp(len * 0.045, 0.03, 0.052);
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, n = 0;
-    for (let pass = 0; pass < 2 && !n; pass++) {
-      const half = pass === 0 ? depth * 0.5 + 0.028 : len * 0.16;
-      for (const p of parts) {
-        const pos = p.geo && p.geo.attributes && p.geo.attributes.position;
-        if (!pos) continue;
-        for (let i = 0; i < pos.count; i++) {
-          const pz = pos.getZ(i);
-          if (Math.abs(pz - z) > half) continue;
-          const x = pos.getX(i), y = pos.getY(i);
-          if (x < minX) minX = x;
-          if (x > maxX) maxX = x;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-          n++;
-        }
-      }
-    }
-    if (n) {
-      const w = Math.min(maxX - minX + 0.01, 0.14);
-      const h = Math.min(maxY - minY + 0.01, 0.22);
-      spec = [{ w: +w.toFixed(4), h: +h.toFixed(4), d: +depth.toFixed(4), x: +((minX + maxX) / 2).toFixed(4), y: +((minY + maxY) / 2).toFixed(4), z: +z.toFixed(4) }];
-    } else {
-      spec = [{ w: Math.min((info.halfW || 0.03) * 2 + 0.016, 0.12), h: 0.055, d: 0.038, x: 0, y: +((info.topY || 0) - 0.02).toFixed(4), z: +z.toFixed(4) }];
-    }
-  }
-  mikuAccentSpecs.set(modelName, spec);
-  return spec;
-}
-
-function buildMikuGunAccents(group) {
-  const g = new THREE.Group();
-  g.name = 'MikuGunAccents';
-  const white = getMikuGunWhiteMat();
-  const model = group.userData.model;
-  if (group.userData.wpModel && group.userData.wpInfo) {
-    const wi = group.userData.wpInfo;
-    const d = Math.min(0.034, Math.max(0.02, wi.len * 0.05));
-    const z = wi.muzzleZ + wi.len * 0.36;
-    addRBox(g, white, Math.min(0.11, wi.halfW * 2 + 0.014), Math.min(0.055, wi.len * 0.1 + 0.018), d, 0, 0.012, z, Math.min(0.01, d * 0.3));
-    g.userData.accentCount = 1;
-    return g;
-  }
-  if (model === 'assaultrifle-2') {
-    // AK-47: light grey/white band around the front handguard and stripe on both sides of the stock.
-    addRBox(g, white, 0.037, 0.10, 0.034, 0, 0.006, -0.405, 0.005);
-    addRBox(g, white, 0.033, 0.026, 0.075, 0, -0.058, 0.225, 0.004);
-    g.userData.accentCount = 2;
-    return g;
-  }
-  const spec = getMikuAccentSpec(model);
-  for (const a of spec) addRBox(g, white, a.w, a.h, a.d, a.x, a.y, a.z, Math.min(0.012, a.d * 0.3));
-  g.userData.accentCount = spec.length;
-  return g;
-}
-
 /* Turn the Miku gun skin on or off for one player gun model (viewmodel or third-person). */
 export function setMikuGunSkin(group, on) {
   if (!group) return;
@@ -497,12 +438,9 @@ export function setMikuGunSkin(group, on) {
     o.userData.mikuSkinned = !!on;
   });
   if (!any) return;
-  let acc = group.getObjectByName('MikuGunAccents');
-  if (!acc) {
-    acc = buildMikuGunAccents(group);
-    group.add(acc);
-  }
-  acc.visible = !!on;
+  // No white accent box on any gun: drop an old accent group if one is still attached.
+  const old = group.getObjectByName('MikuGunAccents');
+  if (old && old.parent) old.parent.remove(old);
 }
 
 /* Skin state of one player gun model (for tests and debugging). */
@@ -520,11 +458,9 @@ export function getMikuGunSkinState(group) {
       });
     }
   });
-  const acc = group.getObjectByName('MikuGunAccents');
   return {
     parts, skinned: parts.length > 0 && parts.every((p) => p.miku),
-    accentsVisible: !!(acc && acc.visible), accentCount: acc ? (acc.userData.accentCount || acc.children.length) : 0,
-    accentName: acc ? acc.name : null, scopeParts, model: group.userData.model || null,
+    accentsVisible: false, accentCount: 0, accentName: null, scopeParts, model: group.userData.model || null,
   };
 }
 
@@ -575,13 +511,15 @@ export function buildHands(def) {
   if (def.rightHand) {
     const r = makeHand(M, 'right');
     r.position.set(def.rightHand[0], def.rightHand[1], def.rightHand[2]);
-    r.rotation.set(-0.28, 0.05, 0.12);
+    const rr = def.handRightRot || [-0.28, 0.05, 0.12];
+    r.rotation.set(rr[0], rr[1], rr[2]);
     g.add(r);
   }
   if (def.leftHand) {
     const l = makeHand(M, 'left');
     l.position.set(def.leftHand[0], def.leftHand[1], def.leftHand[2]);
-    l.rotation.set(0.18, -0.08, -0.14);
+    const lr = def.handLeftRot || [0.18, -0.08, -0.14];
+    l.rotation.set(lr[0], lr[1], lr[2]);
     g.add(l);
   }
   return g;

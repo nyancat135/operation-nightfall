@@ -2195,7 +2195,7 @@ function updateThirdPersonGun(dt) {
     const reloadK = weapon.reloading > 0 && def.reloadTime ? Math.sin(Math.min(1, 1 - weapon.reloading / def.reloadTime) * Math.PI) : 0;
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const bobAmt = player.grounded ? Math.min(1, speed / SPRINT_SPEED) : 0;
-    const sidearm = def.type === 'gun' && def.leftHand && def.leftHand[2] > -0.05;
+    const sidearm = def.type === 'gun' && (def.handgun || (def.leftHand && def.leftHand[2] > -0.05));
     const knife = def.type === 'knife';
     let px, py, pz, rx, ry, rz;
     if (sidearm) {
@@ -9631,8 +9631,9 @@ window.__nightfall = {
       char: charChoice, skinOn: charChoice === 'miku', gunCount: guns.length,
       allViewSkinned: guns.every((g) => g.view && g.view.skinned),
       allThirdSkinned: guns.every((g) => g.third && g.third.skinned),
-      allViewAccents: guns.every((g) => g.view && g.view.accentsVisible && g.view.accentCount > 0),
-      allThirdAccents: guns.every((g) => g.third && g.third.accentsVisible && g.third.accentCount > 0),
+      allViewAccents: false,
+      allThirdAccents: false,
+      whiteAccentBoxes: guns.reduce((n, g) => n + (g.view ? g.view.accentCount : 0) + (g.third ? g.third.accentCount : 0), 0),
       materialNames: [...new Set(guns.flatMap((g) => (g.view ? g.view.parts.map((p) => p.mat) : [])))].sort(),
       guns, audio: getGunSoundState(),
     };
