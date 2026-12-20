@@ -109,6 +109,7 @@ const FP_MIN_PITCH = -1.3;
 const FP_MAX_PITCH = 1.3;
 const FP_EYE = 1.64;
 const DRAW_TIME = 0.36;
+const INSPECT_TIME = 1.9;
 const JUMP_BUFFER = 0.14;
 const COYOTE_TIME = 0.1;
 const TOUCH_STICK_RADIUS = 48;
@@ -177,6 +178,7 @@ const weaponSlotButtons = [...document.querySelectorAll('.wslot')];
 const btnView = $('#btnView');
 const btnHolster = $('#btnHolster');
 const btnReload = $('#btnReload');
+const btnInspect = $('#btnInspect');
 const crosshairEl = $('#crosshair');
 const hitMarkerEl = $('#hitMarker');
 const scopeOverlay = $('#scopeOverlay');
@@ -697,6 +699,9 @@ const cam = {
 
 const view = { first: false, fpPitch: 0, bob: 0, shake: 0 };
 let dbgWallK = 1;
+let dbgInspectK = 0;
+let dbgLastShot = null;
+let dbgPreShotAim = null;
 const lookDelta = { x: 0, y: 0 };
 
 const ammo = ALL_WEAPON_DEFS.map((d) => ({ mag: d.magSize || 0, reserve: d.reserve || 0 }));
@@ -723,6 +728,7 @@ const weapon = {
   cycleDur: 0,
   shotsFired: 0,
   holdK: 0,
+  inspectT: 0,
   get def() { return ALL_WEAPON_DEFS[this.index]; },
 };
 
@@ -1559,6 +1565,7 @@ function selectWeapon(i) {
   if (weapon.index === i && weapon.drawn) return;
   weapon.index = i;
   weapon.reloading = 0;
+  weapon.inspectT = 0;
   weapon.cooldown = Math.max(weapon.cooldown, 0.12);
   weapon.autoReloadAt = 0;
   weapon.drawn = true;
@@ -1579,7 +1586,19 @@ function pulseWeaponPanel() {
   weaponPanel.classList.add('pick');
 }
 
+function startInspect() {
+  if (!started || player.downT > 0 || medkitT > 0 || !weapon.drawn) return false;
+  if (!view.first) {
+    showToast('Inspect works in first person. Press V to switch.', 1800);
+    return false;
+  }
+  if (weapon.reloading > 0 || weapon.drawT > 0) return false;
+  weapon.inspectT = INSPECT_TIME;
+  return true;
+}
+
 function toggleHolster() {
+  weapon.inspectT = 0;
   if (weapon.drawn) {
     weapon.drawn = false;
     weapon.reloading = 0;
@@ -1636,6 +1655,7 @@ function startReload() {
   const a = ammo[weapon.index];
   if (!weapon.drawn || def.type !== 'gun' || weapon.reloading > 0 || weapon.drawT > 0) return;
   if (a.mag >= def.magSize || a.reserve <= 0) return;
+  weapon.inspectT = 0;
   weapon.reloading = def.reloadTime;
   weapon.autoReloadAt = 0;
   playReload(def.reloadTime, isMikuGun(def) ? mikuGunSound(def) : null);
@@ -1680,6 +1700,8 @@ function tryFire() {
   const def = weapon.def;
   const a = ammo[weapon.index];
   if (medkitT > 0) return;
+  // Firing is never blocked by an inspect: the first shot cancels it and returns to the hold.
+  if (weapon.inspectT > 0) weapon.inspectT = 0;
   if (!weapon.drawn || weapon.reloading > 0 || weapon.drawT > 0 || weapon.cooldown > 0) return;
   if (def.type === 'knife') {
     swingKnife();
@@ -1707,17 +1729,9 @@ function tryFire() {
   const adsK = 1 - weapon.ads * 0.35;
   const rp = def.recoilPitch * burstK * (0.85 + Math.random() * 0.3) * adsK;
   const ry = (Math.sin(weapon.burst * 1.9 + 0.4) * 0.7 + (Math.random() - 0.5) * 0.6) * def.recoilYaw * adsK;
-  if (view.first) {
-    view.fpPitch = Math.min(FP_MAX_PITCH, view.fpPitch + rp);
-    cam.yaw += ry;
-    weapon.recoilBackP += rp * 0.55;
-    weapon.recoilBackY += ry * 0.55;
-  } else {
-    cam.pitch = Math.max(CAM_MIN_PITCH, cam.pitch - rp * 0.9);
-    cam.yaw += ry;
-    weapon.recoilBackP -= rp * 0.5;
-    weapon.recoilBackY += ry * 0.5;
-  }
+  // Remember the aim point before the shot. The bullet uses this aim; the recoil kick moves the view
+  // only after the shot, so the bullet always goes to the red dot / crosshair, never above it.
+  dbgPreShotAim = { pitch: view.first ? view.fpPitch : cam.pitch, yaw: cam.yaw };
   weapon.cycle = def.cycleTime || 0.12;
   weapon.cycleDur = weapon.cycle;
   view.shake = Math.min(1, view.shake + (def.shake || 0.2));
@@ -1729,6 +1743,18 @@ function tryFire() {
   const spreadRad = THREE.MathUtils.degToRad(spreadDeg);
   const pellets = def.pellets || 1;
   for (let p = 0; p < pellets; p++) fireBullet(def, spreadRad);
+  // Apply the recoil kick after the shot, so the bullet never lifts above the aim point.
+  if (view.first) {
+    view.fpPitch = Math.min(FP_MAX_PITCH, view.fpPitch + rp);
+    cam.yaw += ry;
+    weapon.recoilBackP += rp * 0.55;
+    weapon.recoilBackY += ry * 0.55;
+  } else {
+    cam.pitch = Math.max(CAM_MIN_PITCH, cam.pitch - rp * 0.9);
+    cam.yaw += ry;
+    weapon.recoilBackP -= rp * 0.5;
+    weapon.recoilBackY += ry * 0.5;
+  }
   if (gameMode === 'multiplayer') mpFlushShot(def);
   if (a.mag === 0 && a.reserve > 0) weapon.autoReloadAt = elapsed + 0.4;
 }
@@ -1834,6 +1860,15 @@ function fireBullet(def, spreadRad) {
   } else {
     start.set(player.pos.x, player.pos.y + 1.38, player.pos.z).addScaledVector(forward, 0.5).addScaledVector(right, 0.18);
   }
+  dbgLastShot = {
+    id: def.id, spreadDeg: +THREE.MathUtils.radToDeg(spreadRad).toFixed(4),
+    origin: origin.toArray().map((v) => +v.toFixed(4)),
+    aimDir: forward.toArray().map((v) => +v.toFixed(5)),
+    dir: dir.toArray().map((v) => +v.toFixed(5)),
+    hitKind, hitDist: +hitDist.toFixed(3), hitPoint: hitPoint.toArray().map((v) => +v.toFixed(4)),
+    preAim: dbgPreShotAim ? { pitch: dbgPreShotAim.pitch, yaw: dbgPreShotAim.yaw } : null,
+    fpPitch: +view.fpPitch.toFixed(4), yaw: +cam.yaw.toFixed(4),
+  };
   spawnTracer(start, hitPoint);
   if (hitKind === 'wall' || hitKind === 'ground') spawnImpact(hitPoint, hitNormal, hitKind);
 }
@@ -1989,6 +2024,10 @@ function updateWeapons(dt) {
   const adsHeld = !emoteMenuOpen && !portraitBlocked && !down && medkitT <= 0 && weapon.drawn && def.type === 'gun' && !weapon.reloading && weapon.drawT <= 0 && (mouseAds || adsTouch || padAds || dbgAdsHold === true);
   weapon.ads = dbgAdsHold != null ? dbgAdsHold : THREE.MathUtils.damp(weapon.ads, adsHeld ? 1 : 0, 12, dt);
   if (weapon.ads < 0.002) weapon.ads = 0;
+  if (weapon.inspectT > 0) {
+    if (!weapon.drawn || !view.first || weapon.reloading > 0 || weapon.drawT > 0 || adsHeld || medkitT > 0 || player.downT > 0) weapon.inspectT = 0;
+    else weapon.inspectT = Math.max(0, weapon.inspectT - dt);
+  }
 
   const padFire = pad.active && !!pad.down[7];
   const fireInputNow = mouseFire || !!keys[settings.keybinds.fire] || touchFire || padFire || (pad.active && !!pad.down[6]);
@@ -2007,6 +2046,7 @@ function updateWeapons(dt) {
 }
 
 function updateViewmodel(dt) {
+  dbgInspectK = 0;
   const def = weapon.def;
   const show = view.first && weapon.drawn && medkitT <= 0;
   // While a scope is up, hide the gun model so the lens view is clean.
@@ -2096,6 +2136,23 @@ function updateViewmodel(dt) {
     rz += s * 0.55 * dirSign;
     px -= s * 0.10;
     pz -= s * 0.14;
+  }
+
+  if (weapon.inspectT > 0) {
+    // Weapon inspect: lift the gun toward the center, tip the muzzle up a little and turn it
+    // to show its side, then ease back to the normal hold. The hands are part of the gun model,
+    // so the gun stays in the hands for the whole motion.
+    const p = THREE.MathUtils.clamp(1 - weapon.inspectT / INSPECT_TIME, 0, 1);
+    const ease = (t) => { t = THREE.MathUtils.clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    const k = ease(p / 0.16) * (1 - ease((p - 0.82) / 0.18));
+    const turn = k * (0.3 + 0.7 * ease((p - 0.12) / 0.4));
+    px -= 0.085 * k;
+    py += 0.06 * k;
+    pz -= 0.05 * k;
+    rx += 0.16 * k;
+    ry += 0.95 * turn;
+    rz += 0.42 * turn;
+    dbgInspectK = k;
   }
 
   if (wallK < 1) {
@@ -7366,6 +7423,7 @@ const KEY_ACTIONS = [
   { id: 'reload', label: 'Reload', key: 'KeyR' },
   { id: 'holster', label: 'Draw / holster', key: 'KeyG' },
   { id: 'view', label: 'First / third person', key: 'KeyV' },
+  { id: 'inspect', label: 'Inspect weapon', key: 'KeyI' },
   { id: 'nextWeapon', label: 'Next weapon', key: 'KeyE' },
   { id: 'prevWeapon', label: 'Previous weapon', key: 'KeyQ' },
   { id: 'emotes', label: 'Emote menu', key: 'KeyB' },
@@ -7491,7 +7549,7 @@ function updateShortHint() {
   } else if (inputMode.current === 'pad') {
     shortHintEl.textContent = 'L stick move · R stick look · RT fire · LT aim · A jump / pick up · L3 sprint · LB/RB weapon · Y holster · X reload · Back view · B emote menu';
   } else {
-    shortHintEl.textContent = `${fmtKey(kb.forward)}${fmtKey(kb.left)}${fmtKey(kb.back)}${fmtKey(kb.right)} move · LMB fire · RMB aim · ${fmtKey(kb.slot1)}–${fmtKey(kb.slot5)} guns · ${fmtKey(kb.emotes)} emotes · ${fmtKey(kb.holster)} draw · ${fmtKey(kb.view)} view · ${fmtKey(kb.settings)} settings`;
+    shortHintEl.textContent = `${fmtKey(kb.forward)}${fmtKey(kb.left)}${fmtKey(kb.back)}${fmtKey(kb.right)} move · LMB fire · RMB aim · ${fmtKey(kb.slot1)}–${fmtKey(kb.slot5)} guns · ${fmtKey(kb.emotes)} emotes · ${fmtKey(kb.holster)} draw · ${fmtKey(kb.view)} view · ${fmtKey(kb.inspect)} inspect · ${fmtKey(kb.settings)} settings`;
   }
 }
 
@@ -8022,6 +8080,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === b.holster) toggleHolster();
   if (e.code === b.reload) startReload();
+  if (e.code === b.inspect) startInspect();
   if (e.code === b.view) setFirstPerson(!view.first);
   if (gameMode === 'battlefield' && e.code === 'KeyE' && bfTryPickup()) return;
   if (e.code === b.prevWeapon) cycleWeapon(-1);
@@ -8338,6 +8397,12 @@ btnReload.addEventListener('click', () => {
   startReload();
   btnReload.blur();
 });
+if (btnInspect) {
+  btnInspect.addEventListener('click', () => {
+    startInspect();
+    btnInspect.blur();
+  });
+}
 pickupPromptEl?.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   e.preventDefault();
@@ -8975,6 +9040,7 @@ function updateHud(dt, moving, sprinting) {
     btnHolster.querySelector('span').textContent = holsterLabel;
   }
   hitsEl.textContent = `HITS ${hits}`;
+  if (btnInspect) btnInspect.classList.toggle('active', weapon.inspectT > 0);
   weaponPanel.classList.toggle('holstered', !weapon.drawn);
   const activeSlot = gameMode === 'battlefield' ? bf.carried.indexOf(weapon.index) : weapon.index;
   for (let i = 0; i < weaponSlotButtons.length; i++) {
@@ -9231,6 +9297,7 @@ window.__nightfall = {
         drawT: +weapon.drawT.toFixed(2),
         ads: +weapon.ads.toFixed(2),
         cooldown: +weapon.cooldown.toFixed(2),
+        inspect: +weapon.inspectT.toFixed(2),
       },
       hits,
       score,
@@ -9322,6 +9389,12 @@ window.__nightfall = {
   toggleHolster,
   setFirstPerson,
   startReload,
+  inspect() { return startInspect(); },
+  getInspectState() {
+    const p = weapon.inspectT > 0 ? THREE.MathUtils.clamp(1 - weapon.inspectT / INSPECT_TIME, 0, 1) : 0;
+    return { active: weapon.inspectT > 0, t: +weapon.inspectT.toFixed(3), dur: INSPECT_TIME, p: +p.toFixed(3), k: +dbgInspectK.toFixed(3), view: view.first ? 'first' : 'third', drawn: weapon.drawn, index: weapon.index, id: weapon.def.id, btnActive: !!(btnInspect && btnInspect.classList.contains('active')) };
+  },
+  getLastShot() { return dbgLastShot ? JSON.parse(JSON.stringify(dbgLastShot)) : null; },
   fire() {
     weapon.cooldown = 0;
     tryFire();
@@ -9696,6 +9769,7 @@ window.__nightfall = {
       mag: ammo[weapon.index].mag, reserve: ammo[weapon.index].reserve, shotsFired: weapon.shotsFired,
       fov: +camera.fov.toFixed(1), scoped: document.body.classList.contains('scoped'), viewRootVisible: !!(viewRoot && viewRoot.visible),
       fpPitch: +view.fpPitch.toFixed(3), yaw: +cam.yaw.toFixed(3), holdK: +weapon.holdK.toFixed(2), kick: +weapon.kick.toFixed(2), wallK: +dbgWallK.toFixed(2),
+      inspectT: +weapon.inspectT.toFixed(3), inspectK: +dbgInspectK.toFixed(3),
       dragRight: !!dragRight, locked: document.pointerLockElement === canvas,
     };
   },

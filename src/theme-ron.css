@@ -874,6 +874,7 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
 }
 .wp-btn kbd { border: 0; background: transparent; color: #ff5a52; }
 .wp-btn:hover { background: rgba(255, 46, 46, 0.14); border-color: #ff5a52; }
+.wp-btn.active { background: rgba(255, 46, 46, 0.22); border-color: #ff5a52; color: #fff; }
 .emote {
   border-radius: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);

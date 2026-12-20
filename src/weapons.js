@@ -128,6 +128,33 @@ const WP_HANDGUN_GRIP = {
   ThirdPersonM1873: { right: [0.0, -0.072, 0.182], left: [-0.018, -0.086, 0.168] },
 };
 
+// First-person hold for the pack sniper rifles. Their models are about 1.1 m long and their
+// stock reached back past the camera at the old rifle offset, while the forearm went up into
+// the stock. The gun now sits further forward, and both hands hold it from below with the
+// forearms angled down and back, away from the stock. Measured from each model's vertices.
+const WP_FP_SNIPER_HOLD = {
+  ThirdPersonAWP: {
+    viewPos: [0.115, -0.175, -0.80], adsZ: -0.74,
+    rightHand: [0.004, -0.128, 0.15], handRightRot: [0.42, 0.08, 0.2],
+    leftHand: [-0.016, -0.09, -0.03], handLeftRot: [0.5, -0.1, -0.28],
+  },
+  ThirdPersonM24: {
+    viewPos: [0.125, -0.18, -0.80], adsZ: -0.74,
+    rightHand: [0.004, -0.205, 0.13], handRightRot: [0.52, 0.08, 0.2],
+    leftHand: [-0.018, -0.185, -0.20], handLeftRot: [0.45, -0.1, -0.26],
+  },
+  ThirdPersonKAR98K: {
+    viewPos: [0.12, -0.175, -0.82], adsZ: -0.76,
+    rightHand: [0.004, -0.122, 0.14], handRightRot: [0.48, 0.08, 0.2],
+    leftHand: [-0.016, -0.088, -0.18], handLeftRot: [0.5, -0.1, -0.26],
+  },
+  ThirdPersonM82B: {
+    viewPos: [0.115, -0.18, -0.80], adsZ: -0.74,
+    rightHand: [0.004, -0.205, 0.16], handRightRot: [0.42, 0.08, 0.2],
+    leftHand: [-0.02, -0.112, -0.17], handLeftRot: [0.48, -0.1, -0.26],
+  },
+};
+
 function prepareWpModel(name, scene) {
   if (wpModels.has(name)) return wpModels.get(name);
   const src = scene.getObjectByName(name);
@@ -205,6 +232,21 @@ export function setupWeaponPackGltf(gltf) {
         def.handgun = true;
         def.rightHand = grip.right.slice();
         def.leftHand = grip.left.slice();
+      }
+    }
+    if (def.id === 'sniper' || def.cat === 'sniper') {
+      const hold = WP_FP_SNIPER_HOLD[def.wpModel];
+      if (hold) {
+        def.sniperHold = true;
+        def.viewPos = hold.viewPos.slice();
+        // First-person hands only: the third-person both-hand IK keeps the rifle hand offsets
+        // from its category definition (unchanged since v34).
+        def.fpRightHand = hold.rightHand.slice();
+        def.fpLeftHand = hold.leftHand.slice();
+        def.handRightRot = hold.handRightRot.slice();
+        def.handLeftRot = hold.handLeftRot.slice();
+        // Keep the stock in front of the camera while aiming in; the scope overlay hides the gun at full zoom.
+        def.adsPos[2] = hold.adsZ;
       }
     }
   }
@@ -508,16 +550,18 @@ export function setHandLook(look) {
 export function buildHands(def) {
   const M = getGunMats();
   const g = new THREE.Group();
-  if (def.rightHand) {
+  const rh = def.fpRightHand || def.rightHand;
+  const lh = def.fpLeftHand || def.leftHand;
+  if (rh) {
     const r = makeHand(M, 'right');
-    r.position.set(def.rightHand[0], def.rightHand[1], def.rightHand[2]);
+    r.position.set(rh[0], rh[1], rh[2]);
     const rr = def.handRightRot || [-0.28, 0.05, 0.12];
     r.rotation.set(rr[0], rr[1], rr[2]);
     g.add(r);
   }
-  if (def.leftHand) {
+  if (lh) {
     const l = makeHand(M, 'left');
-    l.position.set(def.leftHand[0], def.leftHand[1], def.leftHand[2]);
+    l.position.set(lh[0], lh[1], lh[2]);
     const lr = def.handLeftRot || [0.18, -0.08, -0.14];
     l.rotation.set(lr[0], lr[1], lr[2]);
     g.add(l);

@@ -990,9 +990,10 @@ body.input-pad .ec-pad { display: inline; }
   letter-spacing: 0.12em;
   color: var(--muted);
 }
-.wp-actions { display: flex; gap: 5px; margin-top: 7px; }
+.wp-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .wp-btn {
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1011,6 +1012,9 @@ body.input-pad .ec-pad { display: inline; }
 }
 .wp-btn kbd { height: 17px; min-width: 17px; padding: 0 3px; font-size: 9px; border: 0; background: transparent; color: var(--amber); }
 .wp-btn:hover { background: rgba(255, 190, 110, 0.16); border-color: rgba(255, 190, 110, 0.45); }
+/* Inspect sits on its own full-width row so it is easy to tap on a phone. */
+#btnInspect { flex-basis: 100%; }
+.wp-btn.active { background: rgba(255, 190, 110, 0.22); border-color: rgba(255, 190, 110, 0.72); color: #fff3e0; }
 
 .weapon-panel.pick { animation: wpPick 0.28s ease-out; }
 @keyframes wpPick {
