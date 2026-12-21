@@ -985,6 +985,39 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
 .touch-btn.medkit .tk-count { border-radius: 0; background: #ff2e2e; }
 .touch-btn.medkit.active { border-color: #fff; background: linear-gradient(180deg, rgba(120, 20, 20, 0.95), rgba(40, 8, 8, 0.95)); box-shadow: 0 0 0 3px rgba(255, 90, 82, 0.35), 0 0 22px rgba(255, 46, 46, 0.45); }
 
+/* V40: on touch screens the gun buttons sit in a small grid under the gun slots
+   in the weapon panel (old panel button style), not as round floating buttons. */
+.wp-btn.wp-touch-only { display: none; }
+body.input-touch #hud .wp-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 5px;
+}
+body.input-touch #hud .wp-actions .wp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 3px;
+  gap: 2px;
+  font-size: 8px;
+  letter-spacing: 0.02em;
+  touch-action: none;
+}
+body.input-touch #hud .wp-actions #btnInspect { flex-basis: auto; }
+#hud .wp-btn.wp-fire {
+  background: rgba(201, 20, 20, 0.62);
+  border-color: #ff5a52;
+  color: #fff;
+}
+#hud .wp-btn.wp-fire.active,
+#hud .wp-btn.wp-fire.aiming {
+  background: #c91414;
+  border-color: #fff;
+  color: #fff;
+}
+
 /* ---------------- Phone landscape and short screens ---------------- */
 @media (max-height: 900px), (max-width: 760px) {
   #overlay h1 { font-size: clamp(36px, 5.2vw, 64px); }
@@ -1171,13 +1204,13 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .mission-chip { top: 42px; left: 8px; right: auto; transform: scale(var(--ui-scale, 1)); transform-origin: top left; max-width: calc(100vw - 190px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; font-size: 8px; }
   #hud .panel.weapon-panel { top: 40px; right: 6px; width: 166px; padding: 6px 7px; }
   #hud .wp-foot { display: none; }
-  /* V38: keep the panel buttons (VIEW / DRAW / RELOAD / INSPECT) on narrow screens.
-     Touch screens use the RELOAD and SWAP touch buttons instead. */
+  /* V38/V40: keep the panel buttons (VIEW / DRAW / RELOAD / INSPECT) on narrow screens.
+     Touch screens show all gun buttons in a small grid under the gun slots. */
   #hud .wp-actions { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 4px; }
   #hud .wp-btn { height: 22px; padding: 0 3px; font-size: 7px; gap: 2px; letter-spacing: .03em; }
   #hud .wp-btn kbd { display: none; }
   #hud #btnInspect { flex-basis: auto; }
-  body.input-touch #hud .wp-actions { display: none; }
+  body.input-touch #hud .wp-actions .wp-btn { height: 22px; padding: 0 2px; font-size: 7px; gap: 2px; letter-spacing: .02em; }
   #hud .wp-icon { width: 34px; height: 20px; }
   #hud .wp-head { font-size: 9px; }
   #hud .wp-ammo { font-size: 19px; }
@@ -1349,12 +1382,14 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .wslot-name { font-size: 7px; line-height: 1.02; }
   #hud .wslot kbd { top: 0; left: 1px; padding: 0 1px; font-size: 6px; line-height: 1.1; }
   #hud .wp-foot { display: none; }
-  /* V38: compact panel buttons on short screens for mouse and keyboard use. */
+  /* V38/V40: compact panel buttons on short screens. On touch, all gun buttons sit in
+     a small 3-column grid under the gun slots. */
   #hud .wp-actions { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 3px; }
   #hud .wp-btn { height: 21px; padding: 0 3px; font-size: 7px; gap: 2px; letter-spacing: .03em; }
   #hud .wp-btn kbd { display: none; }
   #hud #btnInspect { flex-basis: auto; }
-  body.input-touch #hud .wp-actions { display: none; }
+  body.input-touch #hud .wp-actions { gap: 3px; margin-top: 3px; }
+  body.input-touch #hud .wp-actions .wp-btn { height: 23px; padding: 0 2px; font-size: 7px; gap: 2px; letter-spacing: .02em; }
   #hud .gg-strip { margin-top: 3px; padding: 4px 5px; }
   #hud .gg-top { font-size: 8px; }
   #hud .gg-row { margin-top: 2px; font-size: 8px; gap: 4px; }
@@ -1404,6 +1439,7 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
 @media (max-height: 560px) and (max-width: 640px) {
   #hud .panel.weapon-panel { width: 170px; }
   #hud .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
+  body.input-touch #hud .wp-actions .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
   #hud .wp-icon { width: 28px; height: 16px; }
   #hud .wp-ammo { font-size: 16px; }
   #hud .wslot { height: 34px; }
@@ -1432,6 +1468,7 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .mission-chip { top: 40px; }
   #hud .panel.weapon-panel { top: 38px; width: 158px; }
   #hud .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
+  body.input-touch #hud .wp-actions .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
   #hud .wp-head { font-size: 8.5px; }
   #hud .wp-slots { gap: 2px; }
   #hud .wp-icon { width: 24px; height: 14px; }
@@ -1456,7 +1493,9 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #overlay .overlay-inner { padding: 4px 0 5px; }
   #overlay.on-mp .title-wrap { display: none; }
   #hud .mission-chip { top: 39px; }
-  #hud .panel.weapon-panel { top: 38px; }
+  #hud .panel.weapon-panel { top: 36px; }
+  body.input-touch #hud .wp-actions { gap: 2px; }
+  body.input-touch #hud .wp-actions .wp-btn { height: 19px; }
   body.input-touch .touch-actions { bottom: 22px; }
   body.input-touch .touch-btn { width: 56px; height: 56px; font-size: 9px; }
   body.input-touch .touch-btn.medium { width: 44px; height: 44px; font-size: 8px; }

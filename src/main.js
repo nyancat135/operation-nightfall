@@ -144,9 +144,6 @@ const touchSprint = $('#touchSprint');
 const touchFireBtn = $('#touchFire');
 const touchAdsBtn = $('#touchAds');
 const touchMedkitBtn = $('#touchMedkit');
-const touchReloadBtn = $('#touchReload');
-const touchSwapBtn = $('#touchSwap');
-const touchViewBtn = $('#touchView');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
 const btnMedkit = $('#btnMedkit');
@@ -182,6 +179,7 @@ const btnView = $('#btnView');
 const btnHolster = $('#btnHolster');
 const btnReload = $('#btnReload');
 const btnInspect = $('#btnInspect');
+const btnSwap = $('#btnSwap');
 const crosshairEl = $('#crosshair');
 const hitMarkerEl = $('#hitMarker');
 const scopeOverlay = $('#scopeOverlay');
@@ -8804,6 +8802,12 @@ if (btnInspect) {
     btnInspect.blur();
   });
 }
+if (btnSwap) {
+  btnSwap.addEventListener('click', () => {
+    cycleWeapon(1);
+    btnSwap.blur();
+  });
+}
 pickupPromptEl?.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   e.preventDefault();
@@ -8828,39 +8832,10 @@ touchSprint.addEventListener('pointerdown', (e) => {
   touchSprint.classList.toggle('active', sprintTouch);
 });
 
-// RELOAD and SWAP touch buttons: quick reload and next-gun change on phones.
-function flashTouchButton(btn) {
-  if (!btn) return;
-  btn.classList.add('active');
-  setTimeout(() => btn.classList.remove('active'), 140);
-}
-if (touchReloadBtn) {
-  touchReloadBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    startReload();
-    flashTouchButton(touchReloadBtn);
-    touchReloadBtn.blur();
-  });
-}
-if (touchSwapBtn) {
-  touchSwapBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    cycleWeapon(1);
-    flashTouchButton(touchSwapBtn);
-    touchSwapBtn.blur();
-  });
-}
-if (touchViewBtn) {
-  touchViewBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    setFirstPerson(!view.first);
-    flashTouchButton(touchViewBtn);
-    touchViewBtn.blur();
-  });
-}
-
-// FIRE / ADS buttons use pointer events, so drag-aim also works on touch laptops and test browsers.
+// V40: FIRE sits in the weapon panel button row under the gun slots (old small button style).
+// It uses pointer events, so hold-to-fire and drag-aim also work on touch laptops and test browsers.
 touchFireBtn.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   e.preventDefault();
   touchFire = true;
   touchFireBtn.classList.add('active');
@@ -8880,6 +8855,7 @@ const endFire = (e) => {
     touchFireAim.active = false;
     touchFireAim.id = null;
   }
+  touchFireBtn.blur();
 };
 touchFireBtn.addEventListener('pointerup', endFire);
 touchFireBtn.addEventListener('pointercancel', endFire);
