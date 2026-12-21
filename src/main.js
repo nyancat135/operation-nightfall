@@ -146,6 +146,7 @@ const touchAdsBtn = $('#touchAds');
 const touchMedkitBtn = $('#touchMedkit');
 const touchReloadBtn = $('#touchReload');
 const touchSwapBtn = $('#touchSwap');
+const touchViewBtn = $('#touchView');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
 const btnMedkit = $('#btnMedkit');
@@ -8847,6 +8848,14 @@ if (touchSwapBtn) {
     cycleWeapon(1);
     flashTouchButton(touchSwapBtn);
     touchSwapBtn.blur();
+  });
+}
+if (touchViewBtn) {
+  touchViewBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    setFirstPerson(!view.first);
+    flashTouchButton(touchViewBtn);
+    touchViewBtn.blur();
   });
 }
 
