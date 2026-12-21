@@ -1170,7 +1170,14 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .top-right { gap: 4px; }
   #hud .mission-chip { top: 42px; left: 8px; right: auto; transform: scale(var(--ui-scale, 1)); transform-origin: top left; max-width: calc(100vw - 190px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; font-size: 8px; }
   #hud .panel.weapon-panel { top: 40px; right: 6px; width: 166px; padding: 6px 7px; }
-  #hud .wp-actions, #hud .wp-foot { display: none; }
+  #hud .wp-foot { display: none; }
+  /* V38: keep the panel buttons (VIEW / DRAW / RELOAD / INSPECT) on narrow screens.
+     Touch screens use the RELOAD and SWAP touch buttons instead. */
+  #hud .wp-actions { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 4px; }
+  #hud .wp-btn { height: 22px; padding: 0 3px; font-size: 7px; gap: 2px; letter-spacing: .03em; }
+  #hud .wp-btn kbd { display: none; }
+  #hud #btnInspect { flex-basis: auto; }
+  body.input-touch #hud .wp-actions { display: none; }
   #hud .wp-icon { width: 34px; height: 20px; }
   #hud .wp-head { font-size: 9px; }
   #hud .wp-ammo { font-size: 19px; }
@@ -1341,7 +1348,13 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .wslot-icon { height: 17px; padding: 0; border-radius: 2px; }
   #hud .wslot-name { font-size: 7px; line-height: 1.02; }
   #hud .wslot kbd { top: 0; left: 1px; padding: 0 1px; font-size: 6px; line-height: 1.1; }
-  #hud .wp-actions, #hud .wp-foot { display: none; }
+  #hud .wp-foot { display: none; }
+  /* V38: compact panel buttons on short screens for mouse and keyboard use. */
+  #hud .wp-actions { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 3px; }
+  #hud .wp-btn { height: 21px; padding: 0 3px; font-size: 7px; gap: 2px; letter-spacing: .03em; }
+  #hud .wp-btn kbd { display: none; }
+  #hud #btnInspect { flex-basis: auto; }
+  body.input-touch #hud .wp-actions { display: none; }
   #hud .gg-strip { margin-top: 3px; padding: 4px 5px; }
   #hud .gg-top { font-size: 8px; }
   #hud .gg-row { margin-top: 2px; font-size: 8px; gap: 4px; }
@@ -1390,6 +1403,7 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
 
 @media (max-height: 560px) and (max-width: 640px) {
   #hud .panel.weapon-panel { width: 170px; }
+  #hud .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
   #hud .wp-icon { width: 28px; height: 16px; }
   #hud .wp-ammo { font-size: 16px; }
   #hud .wslot { height: 34px; }
@@ -1417,6 +1431,7 @@ body.ui-edit [data-ui-el] { outline-color: #ff3b30; }
   #hud .brand { padding: 4px 6px; }
   #hud .mission-chip { top: 40px; }
   #hud .panel.weapon-panel { top: 38px; width: 158px; }
+  #hud .wp-btn { font-size: 6.5px; padding: 0 2px; gap: 1px; }
   #hud .wp-head { font-size: 8.5px; }
   #hud .wp-slots { gap: 2px; }
   #hud .wp-icon { width: 24px; height: 14px; }

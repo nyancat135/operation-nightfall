@@ -144,6 +144,8 @@ const touchSprint = $('#touchSprint');
 const touchFireBtn = $('#touchFire');
 const touchAdsBtn = $('#touchAds');
 const touchMedkitBtn = $('#touchMedkit');
+const touchReloadBtn = $('#touchReload');
+const touchSwapBtn = $('#touchSwap');
 const emoteMenuEl = $('#emoteMenu');
 const btnEmotes = $('#btnEmotes');
 const btnMedkit = $('#btnMedkit');
@@ -8824,6 +8826,29 @@ touchSprint.addEventListener('pointerdown', (e) => {
   sprintTouch = !sprintTouch;
   touchSprint.classList.toggle('active', sprintTouch);
 });
+
+// RELOAD and SWAP touch buttons: quick reload and next-gun change on phones.
+function flashTouchButton(btn) {
+  if (!btn) return;
+  btn.classList.add('active');
+  setTimeout(() => btn.classList.remove('active'), 140);
+}
+if (touchReloadBtn) {
+  touchReloadBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    startReload();
+    flashTouchButton(touchReloadBtn);
+    touchReloadBtn.blur();
+  });
+}
+if (touchSwapBtn) {
+  touchSwapBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    cycleWeapon(1);
+    flashTouchButton(touchSwapBtn);
+    touchSwapBtn.blur();
+  });
+}
 
 // FIRE / ADS buttons use pointer events, so drag-aim also works on touch laptops and test browsers.
 touchFireBtn.addEventListener('pointerdown', (e) => {
