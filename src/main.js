@@ -137,6 +137,7 @@ const speedEl = $('#speed');
 const fpsEl = $('#fps');
 const hintToast = $('#hintToast');
 const fatalEl = $('#fatal');
+const glLostEl = $('#glLost');
 const stickBase = $('#stickBase');
 const stickKnob = $('#stickKnob');
 const touchJump = $('#touchJump');
@@ -235,9 +236,19 @@ const NOLOCK = params.has('nolock');
 const LOWFX = params.has('lowfx');
 const NOADAPT = params.has('hq');
 const NORENDER = params.has('norender');
+// iPhone and iPad Safari (WebKit) has strict GPU memory limits and touch rules. Keep these
+// fixes on iOS only, so Android phones and computers keep the same look and speed.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+if (IS_IOS) document.body.classList.add('is-ios');
 
 function showFatal(message) {
   fatalEl.textContent = message;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'fatal-reload';
+  btn.textContent = 'RELOAD';
+  btn.addEventListener('click', () => window.location.reload());
+  fatalEl.appendChild(btn);
   fatalEl.classList.remove('hidden');
 }
 
@@ -248,10 +259,31 @@ let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 } catch (err) {
-  showFatal('WebGL is not available in this browser, so the 3D map cannot be shown.');
-  throw err;
+  // Second try without antialiasing: an iPhone can refuse the first WebGL 2 context
+  // when memory is low or another heavy page is open.
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'default' });
+  } catch (err2) {
+    showFatal('This browser cannot open the 3D view (WebGL 2). On an iPhone or iPad, update iOS to 15 or newer, close other tabs, then tap Reload.');
+    throw err2;
+  }
 }
-let pixelCap = isTouch ? 1.5 : 2.0;
+// iOS can close the 3D view to free memory (for example after switching apps). Three.js
+// restores the context by itself; show a clear message with a reload button if it does not.
+if (glLostEl) {
+  let glLostTimer = 0;
+  canvas.addEventListener('webglcontextlost', () => {
+    clearTimeout(glLostTimer);
+    glLostTimer = setTimeout(() => glLostEl.classList.remove('hidden'), 2500);
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    clearTimeout(glLostTimer);
+    glLostEl.classList.add('hidden');
+  });
+  const glReload = document.getElementById('glLostReload');
+  if (glReload) glReload.addEventListener('click', () => window.location.reload());
+}
+let pixelCap = isTouch ? (IS_IOS ? 1.25 : 1.5) : 2.0;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -564,7 +596,8 @@ scene.add(fill);
 
 const sun = new THREE.DirectionalLight(0xffb066, 3.45);
 sun.castShadow = true;
-sun.shadow.mapSize.set(isTouch ? 2048 : 4096, isTouch ? 2048 : 4096);
+const shadowSize = IS_IOS ? 1024 : (isTouch ? 2048 : 4096);
+sun.shadow.mapSize.set(shadowSize, shadowSize);
 sun.shadow.camera.left = -26;
 sun.shadow.camera.right = 26;
 sun.shadow.camera.top = 26;
@@ -1023,6 +1056,51 @@ function updateProgress() {
   }
 }
 
+/* iPhone and iPad Safari reload a tab when WebGL textures take too much memory
+   (WebKit memory-pressure reloads). Before the models are used, keep base colour maps at
+   1024 px and the other maps at 512 px on iOS only, and free the decoded bitmaps. */
+const texShrink = { images: 0, savedMB: 0 };
+const TEX_KEYS = ['normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'bumpMap', 'lightMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'sheenRoughnessMap', 'transmissionMap', 'thicknessMap', 'specularIntensityMap', 'specularColorMap'];
+function shrinkTexture(tex, max, seen) {
+  if (!tex || !tex.isTexture || seen.has(tex) || tex.isCompressedTexture) return;
+  seen.add(tex);
+  const img = tex.image;
+  if (!img || Array.isArray(img)) return;
+  const w = img.videoWidth || img.naturalWidth || img.width || 0;
+  const h = img.videoHeight || img.naturalHeight || img.height || 0;
+  const big = Math.max(w, h);
+  if (!big || big <= max) return;
+  const k = max / big;
+  const cw = Math.max(1, Math.round(w * k));
+  const ch = Math.max(1, Math.round(h * k));
+  try {
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d');
+    if (!g) return;
+    g.drawImage(img, 0, 0, cw, ch);
+    tex.image = c;
+    tex.needsUpdate = true;
+    if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.close) img.close();
+    texShrink.images += 1;
+    texShrink.savedMB += ((w * h) - (cw * ch)) * 4 * (4 / 3) / 1048576;
+  } catch (e) { /* keep the original texture if it cannot be drawn to a canvas */ }
+}
+function shrinkGltfTextures(gltf) {
+  if (!IS_IOS || !gltf || !gltf.scene) return;
+  const seen = new Set();
+  gltf.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+    for (const m of mats) {
+      if (!m) continue;
+      shrinkTexture(m.map, 1024, seen);
+      for (const key of TEX_KEYS) shrinkTexture(m[key], 512, seen);
+    }
+  });
+}
+
 function loadAll() {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -1089,6 +1167,9 @@ function loadAll() {
       const zombieGltfs = rest.slice(0, ASSETS.zombies.length);
       // gunsPromise resolves undefined, so keep its slot before the weapon pack and map glTFs.
       const [collisionGltf, gridData, , wpGltf, resoGltf, indGltf, tdmGltf] = rest.slice(ASSETS.zombies.length);
+      if (IS_IOS) {
+        for (const g of [mapGltf, manGltf, womanGltf, mikuGltf, chunliGltf, militaryGltf, enemyGltf, ...zombieGltfs, wpGltf, resoGltf, indGltf, tdmGltf]) shrinkGltfTextures(g);
+      }
       progress.grid = 1;
       progress.guns = 1;
       progress.chars = 1;
@@ -8507,6 +8588,16 @@ window.addEventListener('pointerdown', (e) => {
   else if (e.pointerType === 'mouse') setInputMode('kbm');
 }, true);
 window.addEventListener('touchstart', () => setInputMode('touch'), { passive: true });
+if (IS_IOS) {
+  // iOS starts Web Audio only inside a touch. Open it on the first touch so the first shot has sound.
+  const unlockAudio = () => {
+    initAudio();
+    window.removeEventListener('pointerdown', unlockAudio, true);
+    window.removeEventListener('touchend', unlockAudio, true);
+  };
+  window.addEventListener('pointerdown', unlockAudio, true);
+  window.addEventListener('touchend', unlockAudio, true);
+}
 let lastMouseX = null, lastMouseY = null;
 window.addEventListener('mousemove', (e) => {
   const moved = lastMouseX === null ? 0 : Math.abs(e.clientX - lastMouseX) + Math.abs(e.clientY - lastMouseY);
@@ -10183,6 +10274,7 @@ window.__nightfall = {
       calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, points: renderer.info.render.points, lines: renderer.info.render.lines,
       geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0,
       composer: !!composer, pixelRatio: +renderer.getPixelRatio().toFixed(2), fps: fpsEl.textContent,
+      ios: IS_IOS, pixelCap, texShrunk: texShrink.images, texSavedMB: +texShrink.savedMB.toFixed(1),
     };
   },
   getInputState() {
@@ -10297,6 +10389,6 @@ window.addEventListener('appinstalled', () => {
 });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {});
   });
 }

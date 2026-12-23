@@ -27,6 +27,8 @@ export function initAudio() {
   if (!AC) return;
   try {
     ctx = new AC();
+    // iOS Safari keeps a new Web Audio context suspended until a touch or tap resumes it.
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     master = ctx.createGain();
     applyGain();
     const comp = ctx.createDynamicsCompressor();
